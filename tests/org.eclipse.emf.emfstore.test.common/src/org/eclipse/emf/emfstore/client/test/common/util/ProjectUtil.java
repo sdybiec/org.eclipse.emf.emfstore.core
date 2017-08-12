@@ -22,12 +22,12 @@ import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.test.common.TestConflictResolver;
 import org.eclipse.emf.emfstore.client.test.common.dsl.CreateAPI;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
@@ -99,8 +99,8 @@ public class ProjectUtil {
 	}
 
 	public static void deleteRemoteProjects(ESServer server, ESUsersession usersession) throws IOException,
-	FatalESException,
-	ESException {
+		FatalESException,
+		ESException {
 		for (final ESRemoteProject project : server.getRemoteProjects(usersession)) {
 			project.delete(usersession, new NullProgressMonitor());
 		}
@@ -121,7 +121,7 @@ public class ProjectUtil {
 	}
 
 	public static void deleteLocalProjects(IProgressMonitor monitor) throws IOException, ESException {
-		for (final ESLocalProject lp : ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects()) {
+		for (final ESLocalProject lp : ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()) {
 			lp.delete(monitor);
 		}
 	}
@@ -190,7 +190,7 @@ public class ProjectUtil {
 		// @Override
 		// protected ProjectSpace doRun() {
 		// try {
-		// ((ESWorkspaceProviderImpl) ESWorkspaceProvider.INSTANCE)
+		// ((ESWorkspaceProviderImpl) ESWorkspaceProviderImpl.getInstance())
 		// .setConnectionManager(getConnectionMock());
 		// // TODO: TQ
 		// final ESLocalProject checkout = projectSpace.toAPI().getRemoteProject().checkout(
@@ -240,7 +240,7 @@ public class ProjectUtil {
 
 	public static ESLocalProject tag(ESLocalProject localProject, ESPrimaryVersionSpec versionSpec, String branchName,
 		String tag)
-			throws ESException {
+		throws ESException {
 		final ESTagVersionSpec tagVersionSpec = CreateAPI.tagVersionSpec(branchName, tag);
 		localProject.addTag(versionSpec, tagVersionSpec, nullProgressMonitor());
 		return localProject;

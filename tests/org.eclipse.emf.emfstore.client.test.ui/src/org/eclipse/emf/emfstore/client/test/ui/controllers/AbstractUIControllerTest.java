@@ -19,7 +19,6 @@ import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspace;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.exceptions.ESServerNotFoundException;
 import org.eclipse.emf.emfstore.client.test.ui.AllUITestsWithMock;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
@@ -43,7 +42,7 @@ public abstract class AbstractUIControllerTest extends SWTBotTestCase {
 
 	private final SWTWorkbenchBot bot = new SWTWorkbenchBot();
 
-	private final ESWorkspace workspace = ESWorkspaceProvider.INSTANCE.getWorkspace();
+	private final ESWorkspace workspace = ESWorkspaceProviderImpl.getInstance().getWorkspace();
 	private ESLocalProject localProject;
 	private ESLocalProject checkedoutCopy;
 	private ESServer server;
@@ -53,7 +52,7 @@ public abstract class AbstractUIControllerTest extends SWTBotTestCase {
 	@Before
 	public void setUp() throws Exception {
 		server = ESServer.FACTORY.createServer("localhost", 8080, KeyStoreManager.DEFAULT_CERTIFICATE);
-		server = ESWorkspaceProvider.INSTANCE.getWorkspace().addServer(server);
+		server = ESWorkspaceProviderImpl.getInstance().getWorkspace().addServer(server);
 		try {
 			usersession = server.login("super", "super");
 		} catch (final ESException e) {
@@ -89,7 +88,7 @@ public abstract class AbstractUIControllerTest extends SWTBotTestCase {
 								iter.remove();
 							}
 						}
-						ESWorkspaceProvider.INSTANCE.getWorkspace().removeServer(server);
+						ESWorkspaceProviderImpl.getInstance().getWorkspace().removeServer(server);
 					} catch (final ESException e) {
 						setException(e);
 					} catch (final ESServerNotFoundException e) {
@@ -115,14 +114,14 @@ public abstract class AbstractUIControllerTest extends SWTBotTestCase {
 	}
 
 	protected static void deleteLocalProjects() throws IOException, FatalESException, ESException {
-		for (final ESLocalProject project : ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects()) {
+		for (final ESLocalProject project : ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()) {
 			project.delete(new NullProgressMonitor());
 		}
 	}
 
 	protected static void deleteRemoteProjects(ESUsersession usersession) throws IOException, FatalESException,
-	ESException {
-		for (final ESRemoteProject project : ESWorkspaceProvider.INSTANCE.getWorkspace().getServers().get(0)
+		ESException {
+		for (final ESRemoteProject project : ESWorkspaceProviderImpl.getInstance().getWorkspace().getServers().get(0)
 			.getRemoteProjects(usersession)) {
 			project.delete(usersession, new NullProgressMonitor());
 		}

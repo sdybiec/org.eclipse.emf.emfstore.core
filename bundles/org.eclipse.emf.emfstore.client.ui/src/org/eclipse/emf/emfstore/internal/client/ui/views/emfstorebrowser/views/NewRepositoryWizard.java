@@ -16,8 +16,8 @@ import java.text.MessageFormat;
 import java.util.concurrent.Callable;
 
 import org.eclipse.emf.emfstore.client.ESServer;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
@@ -104,7 +104,7 @@ public class NewRepositoryWizard extends Wizard implements INewWizard {
 	@Override
 	public boolean performFinish() {
 		if (mainPage.canFlipToNextPage()) {
-			final ESWorkspaceImpl workspace = (ESWorkspaceImpl) ESWorkspaceProvider.INSTANCE.getWorkspace();
+			final ESWorkspaceImpl workspace = (ESWorkspaceImpl) ESWorkspaceProviderImpl.getInstance().getWorkspace();
 			final ESServer editedServer = mainPage.getServer();
 
 			if (isEdit) {

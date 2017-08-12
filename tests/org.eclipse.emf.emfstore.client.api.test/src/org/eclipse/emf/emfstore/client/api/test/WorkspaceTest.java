@@ -23,8 +23,8 @@ import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESWorkspace;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.exceptions.ESServerNotFoundException;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
 import org.junit.After;
@@ -40,7 +40,7 @@ public class WorkspaceTest {
 
 	@BeforeClass
 	public static void setUpBeforeClass() {
-		workspace = ESWorkspaceProvider.INSTANCE.getWorkspace();
+		workspace = ESWorkspaceProviderImpl.getInstance().getWorkspace();
 	}
 
 	@Before

@@ -15,6 +15,7 @@ package org.eclipse.emf.emfstore.internal.client.configuration;
 
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.emfstore.client.provider.ESClientVersionProvider;
+import org.eclipse.emf.emfstore.common.ClientStandaloneSupport;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionElement;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.internal.server.model.ClientVersionInfo;
@@ -54,8 +55,12 @@ public class VersioningInfo {
 			return clientVersionInfo;
 		}
 
-		final Bundle emfStoreBundle = Platform.getBundle("org.eclipse.emf.emfstore.client");
-		versionId = (String) emfStoreBundle.getHeaders().get(org.osgi.framework.Constants.BUNDLE_VERSION);
+		if (ClientStandaloneSupport.isRunningInOSGI()) {
+			final Bundle emfStoreBundle = Platform.getBundle("org.eclipse.emf.emfstore.client");
+			versionId = (String) emfStoreBundle.getHeaders().get(org.osgi.framework.Constants.BUNDLE_VERSION);
+		} else {
+			versionId = ClientStandaloneSupport.getClientVersion();
+		}
 		clientVersionInfo.setVersion(versionId);
 
 		return clientVersionInfo;

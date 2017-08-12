@@ -94,4 +94,5 @@ public interface ConnectionManager extends EMFStore {
 	 *             in case of a failure
 	 */
 	String getVersion(ServerInfo serverInfo) throws ESException;
+
 }

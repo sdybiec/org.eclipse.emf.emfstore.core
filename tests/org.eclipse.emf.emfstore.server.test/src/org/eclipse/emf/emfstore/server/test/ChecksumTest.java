@@ -28,7 +28,6 @@ import java.util.concurrent.Callable;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithLoggedInUserMock;
@@ -199,7 +198,8 @@ public class ChecksumTest extends ESTestWithLoggedInUserMock {
 		final ESPrimaryVersionSpec commit = commitWithoutCommand(getLocalProject());
 		assertEquals(1, ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects().size());
 
-		final ESLocalProject restoredProject = ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().get(0);
+		final ESLocalProject restoredProject = ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()
+			.get(0);
 		final long computedChecksum = computeChecksum(restoredProject);
 
 		assertTrue(ModelUtil.areEqual(

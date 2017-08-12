@@ -16,9 +16,9 @@ import java.util.concurrent.Callable;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspace;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallableWithException;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.common.api.AbstractAPIImpl;
@@ -51,7 +51,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#getServer()
 	 */
 	public ESServer getServer() {
-		return RunESCommand.runWithResult(new Callable<ESServer>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<ESServer>() {
 			public ESServer call() throws Exception {
 				if (toInternalAPI().getServerInfo() == null) {
 					return null;
@@ -69,7 +69,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#getUsername()
 	 */
 	public String getUsername() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getUsername();
 			}
@@ -83,7 +83,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#getPassword()
 	 */
 	public String getPassword() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getPassword();
 			}
@@ -195,7 +195,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#getSessionId()
 	 */
 	public ESSessionId getSessionId() {
-		return RunESCommand.runWithResult(new Callable<ESSessionId>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<ESSessionId>() {
 			public ESSessionId call() throws Exception {
 				return toInternalAPI().getSessionId().toAPI();
 			}
@@ -226,7 +226,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#delete()
 	 */
 	public void delete() throws ESException {
-		final ESWorkspace workspace = ESWorkspaceProvider.INSTANCE.getWorkspace();
+		final ESWorkspace workspace = ESWorkspaceProviderImpl.getInstance().getWorkspace();
 		final ESWorkspaceImpl workspaceImpl = ESWorkspaceImpl.class.cast(workspace);
 		RunESCommand.WithException.run(ESException.class, new ESVoidCallableWithException<ESException>() {
 			@Override

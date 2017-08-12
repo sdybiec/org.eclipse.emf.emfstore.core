@@ -555,9 +555,14 @@ public final class ServerConfiguration {
 	 */
 	@SuppressWarnings("cast")
 	public static String getServerVersion() {
-		final Bundle emfStoreBundle = Platform.getBundle(SERVER_BUNDLE_KEY);
-		final String emfStoreVersionString = (String) emfStoreBundle.getHeaders().get(
-			org.osgi.framework.Constants.BUNDLE_VERSION);
+		String emfStoreVersionString;
+		if (ServerStandaloneSupport.isRunningInOSGI()) {
+			final Bundle emfStoreBundle = Platform.getBundle(SERVER_BUNDLE_KEY);
+			emfStoreVersionString = (String) emfStoreBundle.getHeaders().get(
+				org.osgi.framework.Constants.BUNDLE_VERSION);
+		} else {
+			emfStoreVersionString = ServerStandaloneSupport.getServerVersion();
+		}
 		return emfStoreVersionString;
 	}
 

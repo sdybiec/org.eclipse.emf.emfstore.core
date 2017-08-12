@@ -22,7 +22,6 @@ import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.xmi.XMLResource;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.fuzzy.emf.ESEMFDataProvider;
@@ -69,8 +68,8 @@ public abstract class FuzzyProjectTest {
 	private final Map<String, Object> options = new HashMap<String, Object>() {
 		{
 			put(ESEMFDataProvider.MUTATOR_EDITINGDOMAIN,
-				((ESWorkspaceProviderImpl) ESWorkspaceProvider.INSTANCE)
-				.getEditingDomain());
+				((ESWorkspaceProviderImpl) ESWorkspaceProviderImpl.getInstance())
+					.getEditingDomain());
 		}
 	};
 
@@ -100,7 +99,7 @@ public abstract class FuzzyProjectTest {
 		RunESCommand.run(new ESVoidCallable() {
 			@Override
 			public void run() {
-				final ESWorkspaceImpl esWorkspaceImpl = (ESWorkspaceImpl) ESWorkspaceProvider.INSTANCE
+				final ESWorkspaceImpl esWorkspaceImpl = (ESWorkspaceImpl) ESWorkspaceProviderImpl.getInstance()
 					.getWorkspace();
 				final WorkspaceBase workspace = (WorkspaceBase) esWorkspaceImpl.toInternalAPI();
 				projectSpace = workspace.createLocalProject("testProject", project, false);
@@ -129,7 +128,7 @@ public abstract class FuzzyProjectTest {
 		RunESCommand.run(new Callable<Void>() {
 			public Void call() throws Exception {
 				try {
-					final ESWorkspaceImpl currentWorkspace = (ESWorkspaceImpl) ESWorkspaceProvider.INSTANCE
+					final ESWorkspaceImpl currentWorkspace = (ESWorkspaceImpl) ESWorkspaceProviderImpl.getInstance()
 						.getWorkspace();
 					final EList<ProjectSpace> projectSpaces = currentWorkspace.toInternalAPI().getProjectSpaces();
 					if (projectSpace != null
@@ -181,7 +180,7 @@ public abstract class FuzzyProjectTest {
 		mmc.seteStructuralFeaturesToIgnore(util
 			.getEStructuralFeaturesToIgnore());
 		mmc.seteClassesToIgnore(util.getEClassesToIgnore());
-		mmc.setEditingDomain(((ESWorkspaceProviderImpl) ESWorkspaceProvider.INSTANCE)
+		mmc.setEditingDomain(((ESWorkspaceProviderImpl) ESWorkspaceProviderImpl.getInstance())
 			.getEditingDomain());
 		mmc.setMinObjectsCount(util.getMinObjectsCount());
 		return mmc;

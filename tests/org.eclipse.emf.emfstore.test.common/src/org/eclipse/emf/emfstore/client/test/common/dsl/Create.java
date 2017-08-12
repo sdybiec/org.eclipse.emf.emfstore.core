@@ -21,7 +21,6 @@ import org.eclipse.emf.emfstore.bowling.Player;
 import org.eclipse.emf.emfstore.bowling.Tournament;
 import org.eclipse.emf.emfstore.bowling.TournamentType;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.TestSessionProvider2;
 import org.eclipse.emf.emfstore.client.test.common.builders.BOOL.TRUE;
 import org.eclipse.emf.emfstore.client.test.common.builders.UserBuilder;
@@ -62,7 +61,7 @@ public final class Create {
 	}
 
 	public static ESLocalProject project(final String projectName) {
-		return ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject(projectName);
+		return ESWorkspaceProviderImpl.getInstance().getWorkspace().createLocalProject(projectName);
 	}
 
 	public static ACOrgUnitId user(UserBuilder<TRUE, TRUE, TRUE> userBuilder) throws ESException {

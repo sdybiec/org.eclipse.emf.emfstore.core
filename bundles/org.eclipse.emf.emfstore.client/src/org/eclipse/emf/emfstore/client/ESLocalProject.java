@@ -68,6 +68,27 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * Commits any local changes.
 	 * </p>
 	 * <p>
+	 * <b>NOTE</b>: The commit will be executed in headless mode, so no callback can be specified. If clients would like
+	 * to influence the commit behavior, they should use {@link #commit(String, ESCommitCallback, IProgressMonitor)}.
+	 * </p>
+	 * <p>
+	 * This method throws a {@link org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException} runtime
+	 * exception if the project hasn't been shared yet
+	 * </p>
+	 *
+	 * @param monitor a progress monitor to track the progress of the commit
+	 *
+	 * @return the new base version, if the commit was successful, otherwise the old base version
+	 *
+	 * @throws ESException in case any error occurs during commit
+	 */
+	ESPrimaryVersionSpec commit(String transactionId, IProgressMonitor monitor) throws ESException;
+
+	/**
+	 * <p>
+	 * Commits any local changes.
+	 * </p>
+	 * <p>
 	 * <p>
 	 * <b>NOTE</b>: If no callback is specified the return value will be used to indicate whether the commit was
 	 * successful or not. This enables the the headless execution of the commit.
@@ -90,6 +111,36 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * @throws ESException in case any other error occurs during commit
 	 */
 	ESPrimaryVersionSpec commit(String logMessage, ESCommitCallback callback, IProgressMonitor monitor)
+		throws ESUpdateRequiredException, ESException;
+
+	/**
+	 * <p>
+	 * Commits any local changes.
+	 * </p>
+	 * <p>
+	 * <p>
+	 * <b>NOTE</b>: If no callback is specified the return value will be used to indicate whether the commit was
+	 * successful or not. This enables the the headless execution of the commit.
+	 * </p>
+	 * <p>
+	 * This method throws a {@link org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException} runtime
+	 * exception if the project hasn't been shared yet
+	 * </p>
+	 *
+	 * @param logMessage
+	 *            a message describing the changes being committed
+	 * @param callback
+	 *            an optional {@link ESCommitCallback}
+	 * @param monitor
+	 *            an {@link IProgressMonitor} instance that is used to track the progress of the commit
+	 *
+	 * @return the new base version, if the commit was successful, otherwise the old base version
+	 *
+	 * @throws ESUpdateRequiredException in case the local working copy is outdated and an update is required
+	 * @throws ESException in case any other error occurs during commit
+	 */
+	ESPrimaryVersionSpec commit(String transactionId, String logMessage, ESCommitCallback callback,
+		IProgressMonitor monitor)
 		throws ESUpdateRequiredException, ESException;
 
 	/**
@@ -142,6 +193,10 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * @throws ESException in case update fails for any other reason
 	 */
 	ESPrimaryVersionSpec update(IProgressMonitor monitor) throws ChangeConflictException, ESException;
+
+	String lock(Long acquireLockTimeout, IProgressMonitor monitor) throws ESException;
+
+	Boolean unlock(String transactionId, IProgressMonitor monitor) throws ESException;
 
 	/**
 	 * <p>

@@ -235,22 +235,25 @@ public class EMFStoreController implements IApplication, Runnable {
 	}
 
 	private void initLogging() {
-		Platform.getLog(Platform.getBundle(EMFSTORE_COMMON_BUNDLE)).addLogListener(new
-			ILogListener() {
+		if (ServerStandaloneSupport.isRunningInOSGI()) {
+			Platform.getLog(Platform.getBundle(EMFSTORE_COMMON_BUNDLE)).addLogListener(new ILogListener() {
 
-			public void logging(IStatus status, String plugin) {
-				if (status.getSeverity() == IStatus.INFO) {
-					System.out.println(status.getMessage());
-				} else if (!status.isOK()) {
-					System.err.println(status.getMessage());
-					final Throwable exception = status.getException();
-					if (exception != null) {
-						exception.printStackTrace(System.err);
+				public void logging(IStatus status, String plugin) {
+					if (status.getSeverity() == IStatus.INFO) {
+						System.out.println(status.getMessage());
+					} else if (!status.isOK()) {
+						System.err.println(status.getMessage());
+						final Throwable exception = status.getException();
+						if (exception != null) {
+							exception.printStackTrace(System.err);
+						}
 					}
 				}
-			}
 
-		});
+			});
+		} else {
+
+		}
 	}
 
 	private void handleStartupListener() {
@@ -295,7 +298,8 @@ public class EMFStoreController implements IApplication, Runnable {
 					try {
 						FileUtil.copyFile(new URL("platform:/plugin/" //$NON-NLS-1$
 							+ element.getIConfigurationElement().getNamespaceIdentifier() + "/" + attribute) //$NON-NLS-1$
-						.openConnection().getInputStream(), targetFile);
+								.openConnection().getInputStream(),
+							targetFile);
 						return;
 					} catch (final IOException e) {
 						ModelUtil.logWarning(
@@ -604,6 +608,14 @@ public class EMFStoreController implements IApplication, Runnable {
 	 */
 	public AccessControl getAccessControl() {
 		return accessControl;
+	}
+
+	public EMFStore getEmfStore() {
+		return emfStore;
+	}
+
+	public AdminEmfStore getAdminEmfStore() {
+		return adminEmfStore;
 	}
 
 	/**

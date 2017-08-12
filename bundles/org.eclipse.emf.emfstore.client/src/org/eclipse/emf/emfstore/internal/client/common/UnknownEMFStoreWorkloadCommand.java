@@ -19,6 +19,7 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -43,8 +44,7 @@ public abstract class UnknownEMFStoreWorkloadCommand<T> {
 	 * Singleton.
 	 */
 	private static class SingletonHolder {
-		private static ScopedWorkspaceThreadPoolExecutor executor =
-			new ScopedWorkspaceThreadPoolExecutor();
+		private static ScopedWorkspaceThreadPoolExecutor executor = new ScopedWorkspaceThreadPoolExecutor();
 	}
 
 	/**
@@ -68,41 +68,48 @@ public abstract class UnknownEMFStoreWorkloadCommand<T> {
 	 */
 	public T execute() throws ESException {
 
-		double factor = 1.05;
-		final Future<T> future = SingletonHolder.executor.submit(new Callable<T>() {
-			public T call() throws Exception {
-				return run(monitor);
-			}
-		});
+		T result;
 
-		T result = null;
-		boolean resultReceived = false;
+		if (Configuration.getClientBehavior().isSupportMultipleWorkspaces()) {
+			// Deadlock occurs when this runs in separate thread
+			result = run(monitor);
+		} else {
+			double factor = 1.05;
+			final Future<T> future = SingletonHolder.executor.submit(new Callable<T>() {
+				public T call() throws Exception {
+					return run(monitor);
+				}
+			});
 
-		while (!resultReceived) {
+			result = null;
+			boolean resultReceived = false;
 
-			try {
-				result = future.get(new Double(pollingInterval).intValue(), TimeUnit.MILLISECONDS);
-				resultReceived = true;
-			} catch (final InterruptedException e) {
-				WorkspaceUtil.logException(e.getMessage(), e);
-				throw new ESException(Messages.UnknownEMFStoreWorkloadCommand_CommandInterrupted, e);
-			} catch (final ExecutionException e) {
-				if (AccessControlException.class.isInstance(e.getCause())) {
-					WorkspaceUtil.log(e.getCause().getMessage(), IStatus.WARNING);
-				} else {
+			while (!resultReceived) {
+
+				try {
+					result = future.get(new Double(pollingInterval).intValue(), TimeUnit.MILLISECONDS);
+					resultReceived = true;
+				} catch (final InterruptedException e) {
 					WorkspaceUtil.logException(e.getMessage(), e);
+					throw new ESException(Messages.UnknownEMFStoreWorkloadCommand_CommandInterrupted, e);
+				} catch (final ExecutionException e) {
+					if (AccessControlException.class.isInstance(e.getCause())) {
+						WorkspaceUtil.log(e.getCause().getMessage(), IStatus.WARNING);
+					} else {
+						WorkspaceUtil.logException(e.getMessage(), e);
+					}
+					if (e.getCause() instanceof ESException) {
+						throw (ESException) e.getCause();
+					}
+					throw new ESException(e.getCause().getMessage());
+				} catch (final TimeoutException e) {
+					// do nothing
 				}
-				if (e.getCause() instanceof ESException) {
-					throw (ESException) e.getCause();
-				}
-				throw new ESException(e.getCause().getMessage());
-			} catch (final TimeoutException e) {
-				// do nothing
+				pollingInterval = pollingInterval * factor;
+				factor += 0.002;
+				monitor.worked(1);
+				worked++;
 			}
-			pollingInterval = pollingInterval * factor;
-			factor += 0.002;
-			monitor.worked(1);
-			worked++;
 		}
 
 		return result;

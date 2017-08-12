@@ -101,6 +101,9 @@ public class DefaultESAuthorizationService implements ESAuthorizationService {
 			MethodId.TRANSMITPROPERTY,
 			MethodId.UPLOADFILECHUNK,
 			MethodId.CREATEVERSION,
+			MethodId.CREATEVERSIONANDUNLOCKPROJECT,
+			MethodId.LOCKPROJECT,
+			MethodId.UNLOCKPROJECT,
 			MethodId.UPLOADCHANGEPACKAGEFRAGMENT,
 			MethodId.GETBRANCHES);
 
@@ -235,7 +238,7 @@ public class DefaultESAuthorizationService implements ESAuthorizationService {
 	 */
 	public boolean checkProjectAdminAccessForOrgUnit(ESSessionId sessionId, ESOrgUnitId orgUnitId,
 		Set<ESGlobalProjectId> projectIds)
-			throws AccessControlException {
+		throws AccessControlException {
 
 		checkSession(sessionId);
 		cleanupPARole(orgUnitId);

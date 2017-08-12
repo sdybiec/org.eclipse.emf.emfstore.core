@@ -19,7 +19,6 @@ import java.util.Map;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.exceptions.ESServerStartFailedException;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
@@ -89,7 +88,7 @@ public abstract class ESTestWithServer extends ESTest {
 	}
 
 	protected static void deleteRemoteProjects() throws IOException, FatalESException, ESException {
-		for (final ESRemoteProject project : ESWorkspaceProvider.INSTANCE.getWorkspace().getServers().get(0)
+		for (final ESRemoteProject project : ESWorkspaceProviderImpl.getInstance().getWorkspace().getServers().get(0)
 			.getRemoteProjects()) {
 			project.delete(new NullProgressMonitor());
 		}

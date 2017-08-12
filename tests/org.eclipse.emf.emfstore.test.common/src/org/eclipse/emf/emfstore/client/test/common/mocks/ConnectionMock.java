@@ -114,7 +114,7 @@ public class ConnectionMock implements ConnectionManager {
 		final PrimaryVersionSpec baseVersionSpec, final AbstractChangePackage changePackage,
 		final BranchVersionSpec targetBranch,
 		final PrimaryVersionSpec sourceVersion, final LogMessage logMessage)
-			throws ESException, InvalidVersionSpecException {
+		throws ESException, InvalidVersionSpecException {
 
 		AbstractChangePackage cp = changePackage;
 		final SessionId clonedSessionId = checkSessionId(sessionId);
@@ -130,7 +130,7 @@ public class ConnectionMock implements ConnectionManager {
 
 	public PrimaryVersionSpec resolveVersionSpec(final SessionId sessionId, final ProjectId projectId,
 		final VersionSpec versionSpec)
-			throws ESException {
+		throws ESException {
 
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 		return ModelUtil.clone(
@@ -158,7 +158,7 @@ public class ConnectionMock implements ConnectionManager {
 
 	public List<HistoryInfo> getHistoryInfo(final SessionId sessionId, final ProjectId projectId,
 		final HistoryQuery<?> historyQuery)
-			throws ESException {
+		throws ESException {
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 		return ModelUtil.clone(
 			emfStore.getHistoryInfo(
@@ -169,7 +169,7 @@ public class ConnectionMock implements ConnectionManager {
 
 	public void addTag(final SessionId sessionId, final ProjectId projectId, final PrimaryVersionSpec versionSpec,
 		final TagVersionSpec tag)
-			throws ESException {
+		throws ESException {
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 		emfStore.addTag(
 			clonedSessionId,
@@ -180,7 +180,7 @@ public class ConnectionMock implements ConnectionManager {
 
 	public void removeTag(final SessionId sessionId, final ProjectId projectId, final PrimaryVersionSpec versionSpec,
 		final TagVersionSpec tag)
-			throws ESException {
+		throws ESException {
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 		emfStore.removeTag(
 			clonedSessionId,
@@ -191,7 +191,7 @@ public class ConnectionMock implements ConnectionManager {
 
 	public ProjectInfo createEmptyProject(final SessionId sessionId, final String name, final String description,
 		final LogMessage logMessage)
-			throws ESException {
+		throws ESException {
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 		final ProjectInfo projectInfo = emfStore.createEmptyProject(clonedSessionId, name, description,
 			ModelUtil.clone(logMessage));
@@ -251,7 +251,7 @@ public class ConnectionMock implements ConnectionManager {
 
 	public FileTransferInformation uploadFileChunk(final SessionId sessionId, final ProjectId projectId,
 		final FileChunk fileChunk)
-			throws ESException {
+		throws ESException {
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 		return emfStore.uploadFileChunk(clonedSessionId, ModelUtil.clone(projectId), fileChunk);
 	}
@@ -264,7 +264,7 @@ public class ConnectionMock implements ConnectionManager {
 
 	public void transmitProperty(final SessionId sessionId, final OrgUnitProperty changedProperty, final ACUser user,
 		final ProjectId projectId)
-			throws ESException {
+		throws ESException {
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 		emfStore.transmitProperty(
 			clonedSessionId,
@@ -326,7 +326,7 @@ public class ConnectionMock implements ConnectionManager {
 	 */
 	public String uploadChangePackageFragment(final SessionId sessionId, final ProjectId projectId,
 		final ChangePackageEnvelope envelope)
-			throws ESException {
+		throws ESException {
 
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 
@@ -344,7 +344,7 @@ public class ConnectionMock implements ConnectionManager {
 	 */
 	public ChangePackageEnvelope downloadChangePackageFragment(final SessionId sessionId, final String proxyId,
 		final int fragmentIndex)
-			throws ESException {
+		throws ESException {
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 		return ModelUtil.clone(
 			emfStore.downloadChangePackageFragment(
@@ -359,5 +359,55 @@ public class ConnectionMock implements ConnectionManager {
 			throw new AccessControlException();
 		}
 		return clonedSessionId;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#lockProject(org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId, java.lang.Long)
+	 */
+	public String lockProject(SessionId sessionId, ProjectId projectId, Long acquireLockTimeout) throws ESException {
+		final SessionId clonedSessionId = checkSessionId(sessionId);
+		return emfStore.lockProject(clonedSessionId,
+			ModelUtil.clone(projectId), acquireLockTimeout);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#unlockProject(org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId, java.lang.String)
+	 */
+	public Boolean unlockProject(SessionId sessionId, ProjectId projectId, String transactionId) throws ESException {
+		final SessionId clonedSessionId = checkSessionId(sessionId);
+		return emfStore.unlockProject(clonedSessionId,
+			ModelUtil.clone(projectId), transactionId);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#createVersionAndUnlockProject(org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage, java.lang.String)
+	 */
+	public PrimaryVersionSpec createVersionAndUnlockProject(SessionId sessionId, ProjectId projectId,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage, String transactionId) throws ESException {
+		AbstractChangePackage cp = changePackage;
+		final SessionId clonedSessionId = checkSessionId(sessionId);
+
+		if (FileBasedChangePackage.class.isInstance(changePackage)) {
+			cp = FileBasedChangePackage.class.cast(changePackage).toInMemoryChangePackage();
+		}
+
+		return ModelUtil.clone(emfStore.createVersionAndUnlockProject(clonedSessionId, ModelUtil.clone(projectId),
+			ModelUtil.clone(baseVersionSpec), ModelUtil.clone(cp), ModelUtil.clone(targetBranch),
+			ModelUtil.clone(sourceVersion), ModelUtil.clone(logMessage), transactionId));
 	}
 }

@@ -18,7 +18,6 @@ import java.util.Iterator;
 
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.exceptions.ESServerNotFoundException;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Delete;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
@@ -161,7 +160,7 @@ public class ESTestWithLoggedInUser extends ESTestWithServer {
 								iter.remove();
 							}
 						}
-						ESWorkspaceProvider.INSTANCE.getWorkspace().removeServer(server);
+						ESWorkspaceProviderImpl.getInstance().getWorkspace().removeServer(server);
 					} catch (final ESException e) {
 						setException(e);
 					} catch (final ESServerNotFoundException e) {

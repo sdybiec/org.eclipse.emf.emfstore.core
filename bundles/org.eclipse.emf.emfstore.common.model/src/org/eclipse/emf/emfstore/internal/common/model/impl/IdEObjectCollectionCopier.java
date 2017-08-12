@@ -59,6 +59,9 @@ public class IdEObjectCollectionCopier extends Copier {
 		}
 
 		final ModelElementId eObjectId = orgProject.getModelElementId(eObject);
+		if (eObjectId == null) {
+			System.out.println("id is null for eObject " + eObject); //$NON-NLS-1$
+		}
 		eObjectToIdMap.put(copiedEObject, eObjectId.getId());
 		idToEObjectMap.put(eObjectId.getId(), copiedEObject);
 

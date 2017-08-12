@@ -1,18 +1,18 @@
 /*******************************************************************************
  * Copyright (c) 2012-2013 EclipseSource Muenchen GmbH and others.
- * 
+ *
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
  * http://www.eclipse.org/legal/epl-v10.html
- * 
+ *
  * Contributors:
  * Edgar Mueller - initial API and implementation
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client.test.ui.controllers;
 
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.ui.controller.UIRevertCommitController;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
@@ -28,7 +28,7 @@ public class UIRevertCommitControllerTest extends AbstractUIControllerTestWithCo
 	@Test
 	public void testController() throws ESException {
 		assertEquals(0, getLocalProject().getModelElements().size());
-		final int localProjectsSize = ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().size();
+		final int localProjectsSize = ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects().size();
 		final ESPrimaryVersionSpec baseVersion = getLocalProject().getBaseVersion();
 		createPlayerAndCommit();
 		UIThreadRunnable.asyncExec(new VoidResult() {
@@ -44,13 +44,14 @@ public class UIRevertCommitControllerTest extends AbstractUIControllerTestWithCo
 		final SWTBotShell shell = getBot().shell("Confirmation");
 		shell.bot().button("OK").click();
 
-		final ESLocalProject clonedProject = ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects()
+		final ESLocalProject clonedProject = ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()
 			.get(localProjectsSize);
 
 		getBot().waitUntil(new DefaultCondition() {
 			// BEGIN SUPRESS CATCH EXCEPTION
 			public boolean test() throws Exception {
-				return localProjectsSize + 1 == ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().size()
+				return localProjectsSize + 1 == ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()
+					.size()
 					&& clonedProject.getModelElements().size() == 0;
 			}
 

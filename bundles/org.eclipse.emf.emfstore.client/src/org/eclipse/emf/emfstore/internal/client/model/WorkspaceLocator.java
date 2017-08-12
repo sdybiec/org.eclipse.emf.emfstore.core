@@ -59,8 +59,11 @@ public final class WorkspaceLocator {
 			ModelUtil.logException(Messages.ESWorkspaceProviderImpl_WorkspaceInit_Failed, e);
 			throw e;
 		}
-		ws.notifyPostWorkspaceInitiators();
 		return ws;
+	}
+
+	public static ESWorkspaceProviderImpl removeWorkspaceProvider(String workspaceProviderId) {
+		return WORKSPACE_PROVIDER_MAP.remove(workspaceProviderId);
 	}
 
 	/**

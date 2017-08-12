@@ -1,11 +1,11 @@
 /*******************************************************************************
  * Copyright (c) 2014 EclipseSource Muenchen GmbH and others.
- * 
+ *
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
  * http://www.eclipse.org/legal/epl-v10.html
- * 
+ *
  * Contributors:
  * Edgar Mueller - initial API and implementation
  ******************************************************************************/
@@ -14,8 +14,8 @@ package org.eclipse.emf.emfstore.client.test.common.dsl;
 import java.util.concurrent.Callable;
 
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.server.model.ESLogMessage;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESBranchVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
@@ -46,7 +46,7 @@ public final class CreateAPI {
 	public static ESLocalProject project(final String name) {
 		return RunESCommand.runWithResult(new Callable<ESLocalProject>() {
 			public ESLocalProject call() throws Exception {
-				return ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject(name);
+				return ESWorkspaceProviderImpl.getInstance().getWorkspace().createLocalProject(name);
 			}
 		});
 	}

@@ -51,6 +51,7 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 	private final String logMessage;
 	private final ESCommitCallback callback;
 	private final BranchVersionSpec branch;
+	private String transactionId = null;
 
 	/**
 	 * Constructor.
@@ -69,6 +70,27 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 	public CommitController(ProjectSpaceBase projectSpace, String logMessage, ESCommitCallback callback,
 		IProgressMonitor monitor) {
 		this(projectSpace, null, logMessage, callback, monitor);
+	}
+
+	/**
+	 * Constructor.
+	 *
+	 * @param projectSpace
+	 *            the project space whose pending changes should be commited
+	 * @param logMessage
+	 *            a log message documenting the commit
+	 * @param callback
+	 *            an callback that will be called during and at the end of the
+	 *            commit. May be <code>null</code>.
+	 * @param monitor
+	 *            an {@link IProgressMonitor} that will be used to inform
+	 *            clients about the commit progress. May be <code>null</code>.
+	 */
+	public CommitController(String transactionId, ProjectSpaceBase projectSpace, String logMessage,
+		ESCommitCallback callback,
+		IProgressMonitor monitor) {
+		this(projectSpace, null, logMessage, callback, monitor);
+		this.transactionId = transactionId;
 	}
 
 	/**
@@ -167,7 +189,7 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 			}
 		}
 
-		final PrimaryVersionSpec newBaseVersion = performCommit(branch, localChangePackage);
+		final PrimaryVersionSpec newBaseVersion = performCommit(transactionId, branch, localChangePackage);
 
 		// TODO reimplement with ObserverBus and think about subtasks for commit
 		getProgressMonitor().worked(35);
@@ -238,6 +260,28 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		return newBaseVersion;
 	}
 
+	private PrimaryVersionSpec performCommit(final String transactionId, final BranchVersionSpec branch,
+		final AbstractChangePackage changePackage)
+		throws ESException {
+
+		// Branching case: branch specifier added
+		final PrimaryVersionSpec newBaseVersion = new UnknownEMFStoreWorkloadCommand<PrimaryVersionSpec>(
+			getProgressMonitor()) {
+			@Override
+			public PrimaryVersionSpec run(IProgressMonitor monitor) throws ESException {
+				return getConnectionManager().createVersionAndUnlockProject(
+					getUsersession().getSessionId(),
+					getProjectSpace().getProjectId(),
+					getProjectSpace().getBaseVersion(),
+					changePackage,
+					branch,
+					getProjectSpace().getMergedVersion(),
+					changePackage.getLogMessage(), transactionId);
+			}
+		}.execute();
+		return newBaseVersion;
+	}
+
 	private void setLogMessage(final String logMessage, final AbstractChangePackage changePackage) {
 		RunESCommand.run(new Callable<Void>() {
 			public Void call() throws Exception {
@@ -294,4 +338,9 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		}
 		return false;
 	}
+
+	public String getTransactionId() {
+		return transactionId;
+	}
+
 }

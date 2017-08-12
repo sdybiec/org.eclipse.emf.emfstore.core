@@ -91,6 +91,11 @@ public class Behavior {
 	 */
 	public static final String OPERATION_MODIFIER = "operationModifier"; //$NON-NLS-1$
 
+	/*
+	 * Provides support for storing multiple named workspaces in their own directories
+	 */
+	public static final String SUPPORT_MULTIPLE_WORKSPACES = "supportMultipleWorkspaces"; //$NON-NLS-1$
+
 	private static Boolean isAutoSaveActive;
 	private static Boolean isRerecordingActive;
 	private static Boolean isCutOffIncomingCrossReferencesActive;
@@ -99,6 +104,7 @@ public class Behavior {
 	private static Boolean isUseMemoryChangePackageActive;
 	private static Optional<Integer> changePackageFragmentSize;
 	private static ESOperationModifier operationModifier;
+	private static Boolean isSupportMultipleWorkspaces = Boolean.FALSE;
 
 	private ESChecksumErrorHandler checksumErrorHandler;
 
@@ -313,6 +319,14 @@ public class Behavior {
 	 */
 	public void setChangePackageFragmentSize(Optional<Integer> fragmentSize) {
 		changePackageFragmentSize = fragmentSize;
+	}
+
+	public Boolean isSupportMultipleWorkspaces() {
+		return isSupportMultipleWorkspaces;
+	}
+
+	public void setSupportMultipleWorkspaces(Boolean isSupportMultipleWorkspaces) {
+		Behavior.isSupportMultipleWorkspaces = isSupportMultipleWorkspaces;
 	}
 
 	/**

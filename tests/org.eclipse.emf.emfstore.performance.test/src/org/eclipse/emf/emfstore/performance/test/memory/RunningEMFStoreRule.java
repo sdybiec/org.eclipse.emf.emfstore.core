@@ -18,6 +18,7 @@ import org.eclipse.emf.emfstore.client.ESWorkspace;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.exceptions.ESServerNotFoundException;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
@@ -76,7 +77,7 @@ public class RunningEMFStoreRule extends ExternalResource {
 		CommonUtil.setTesting(true);
 		Configuration.getClientBehavior().setAutoSave(false);
 
-		workspace = ESWorkspaceProvider.INSTANCE.getWorkspace();
+		workspace = ESWorkspaceProviderImpl.getInstance().getWorkspace();
 		server = ESServer.FACTORY.createServer("RunningEMFStoreRuleStore",
 				"localhost", 8080, KeyStoreManager.DEFAULT_CERTIFICATE);
 		server = workspace.addServer(server);

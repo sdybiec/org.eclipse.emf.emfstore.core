@@ -131,6 +131,26 @@ public class XmlRpcEmfStoreImpl implements EMFStore {
 
 	/**
 	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#createVersionAndReleaseLock(java.lang.String,
+	 *      org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage)
+	 */
+	public PrimaryVersionSpec createVersionAndUnlockProject(SessionId sessionId,
+		ProjectId projectId, PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage,
+		BranchVersionSpec targetBranch, PrimaryVersionSpec sourceVersion, LogMessage logMessage, String transactionId)
+		throws ESException {
+		return getEmfStore().createVersionAndUnlockProject(sessionId, projectId, baseVersionSpec,
+			changePackage, targetBranch, sourceVersion, logMessage, transactionId);
+	}
+
+	/**
+	 * {@inheritDoc}
 	 */
 	public PrimaryVersionSpec createVersion(SessionId sessionId, ProjectId projectId,
 		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
@@ -152,7 +172,7 @@ public class XmlRpcEmfStoreImpl implements EMFStore {
 	 */
 	public FileChunk downloadFileChunk(SessionId sessionId, ProjectId projectId,
 		FileTransferInformation fileInformation)
-			throws ESException {
+		throws ESException {
 		return getEmfStore().downloadFileChunk(sessionId, projectId, fileInformation);
 	}
 
@@ -162,6 +182,26 @@ public class XmlRpcEmfStoreImpl implements EMFStore {
 	public ProjectHistory exportProjectHistoryFromServer(SessionId sessionId, ProjectId projectId)
 		throws ESException {
 		return getEmfStore().exportProjectHistoryFromServer(sessionId, projectId);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#lockProject(org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId, long)
+	 */
+	public String lockProject(SessionId sessionId, ProjectId projectId, Long acquireLockTimeout) throws ESException {
+		return getEmfStore().lockProject(sessionId, projectId, acquireLockTimeout);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#unlockProject(org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId)
+	 */
+	public Boolean unlockProject(SessionId sessionId, ProjectId projectId, String transactionId) throws ESException {
+		return getEmfStore().unlockProject(sessionId, projectId, transactionId);
 	}
 
 	/**

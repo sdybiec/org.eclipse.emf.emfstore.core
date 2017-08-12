@@ -24,8 +24,8 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
@@ -65,7 +65,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getName()
 	 */
 	public String getName() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getName();
 			}
@@ -94,7 +94,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getPort()
 	 */
 	public int getPort() {
-		return RunESCommand.runWithResult(new Callable<Integer>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<Integer>() {
 			public Integer call() throws Exception {
 				return toInternalAPI().getPort();
 			}
@@ -123,7 +123,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getURL()
 	 */
 	public String getURL() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getUrl();
 			}
@@ -152,7 +152,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getCertificateAlias()
 	 */
 	public String getCertificateAlias() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getCertificateAlias();
 			}
@@ -181,7 +181,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getLastUsersession()
 	 */
 	public ESUsersession getLastUsersession() {
-		return RunESCommand.runWithResult(new Callable<ESUsersession>() {
+		return RunESCommand.runReadOnlyWithResult(new Callable<ESUsersession>() {
 			public ESUsersession call() throws Exception {
 				if (toInternalAPI().getLastUsersession() == null) {
 					return null;
@@ -227,7 +227,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 */
 	public ESUsersession login(String name, String password) throws ESException {
 
-		final ESWorkspaceImpl workspace = (ESWorkspaceImpl) ESWorkspaceProvider.INSTANCE.getWorkspace();
+		final ESWorkspaceImpl workspace = (ESWorkspaceImpl) ESWorkspaceProviderImpl.getInstance().getWorkspace();
 		workspace.addServer(this);
 
 		final Usersession usersession = ModelFactory.eINSTANCE.createUsersession();
@@ -236,8 +236,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 		usersession.setPassword(password);
 		final ESUsersessionImpl esSession = usersession.toAPI();
 
-		final EMFStoreCommandWithException<ESException> cmd =
-			new EMFStoreCommandWithException<ESException>() {
+		final EMFStoreCommandWithException<ESException> cmd = new EMFStoreCommandWithException<ESException>() {
 			@Override
 			protected void doRun() {
 				workspace.toInternalAPI().getUsersessions().add(usersession);

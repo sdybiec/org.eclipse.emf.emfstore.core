@@ -20,7 +20,9 @@ import java.util.List;
 import java.util.UUID;
 
 import org.apache.commons.lang.StringUtils;
+import org.apache.commons.transaction.locking.LockException;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.ESCollections;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -31,6 +33,7 @@ import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
+import org.eclipse.emf.emfstore.internal.server.core.lockmanager.ProjectLockManager;
 import org.eclipse.emf.emfstore.internal.server.exceptions.BranchInfoMissingException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
@@ -133,7 +136,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 	private PrimaryVersionSpec resolveAncestorVersionSpec(ProjectHistory projectHistory,
 		AncestorVersionSpec versionSpec)
-			throws InvalidVersionSpecException {
+		throws InvalidVersionSpecException {
 
 		Version currentSource = getVersion(projectHistory, versionSpec.getSource());
 		Version currentTarget = getVersion(projectHistory, versionSpec.getTarget());
@@ -343,6 +346,16 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		return UUID.nameUUIDFromBytes(projectId.getBytes()).toString();
 	}
 
+	@ESMethod(MethodId.CREATEVERSIONANDUNLOCKPROJECT)
+	public PrimaryVersionSpec createVersionAndUnlockProject(SessionId sessionId,
+		ProjectId projectId,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage, String transactionId) throws ESException {
+		final PrimaryVersionSpec spec = lockedCreateVersion(sessionId, projectId, baseVersionSpec,
+			changePackage, targetBranch, sourceVersion, logMessage, transactionId);
+		return spec;
+	}
+
 	/**
 	 * Create a new version.
 	 *
@@ -365,6 +378,47 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 */
 	@ESMethod(MethodId.CREATEVERSION)
 	public PrimaryVersionSpec createVersion(SessionId sessionId, ProjectId projectId,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
+		final String transactionId = EcoreUtil.generateUUID();
+		final PrimaryVersionSpec spec = lockedCreateVersion(sessionId, projectId, baseVersionSpec,
+			changePackage, targetBranch, sourceVersion, logMessage, transactionId);
+		return spec;
+	}
+
+	private PrimaryVersionSpec lockedCreateVersion(SessionId sessionId, ProjectId projectId,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage, String transactionId) throws ESException {
+		PrimaryVersionSpec spec;
+
+		if (transactionId == null) {
+			transactionId = EcoreUtil.generateUUID();
+		}
+		try {
+			// ModelUtil.logInfo("createVersion() acquiring lock for owner = " + sessionId.getId() + " and project "
+			// //$NON-NLS-1$ //$NON-NLS-2$
+			// + projectId.getId() + ": " + logMessage.getMessage()); //$NON-NLS-1$
+			transactionId = doLockProject(transactionId, sessionId, projectId, defaultAcquireTimeoutMilliseconds);
+			if (transactionId != null) {
+				spec = doCreateVersion(sessionId, projectId, baseVersionSpec, changePackage, targetBranch,
+					sourceVersion,
+					logMessage);
+			} else {
+				throw new ESException("Project is locked and lock timeout wait period exceeded " //$NON-NLS-1$
+					+ defaultAcquireTimeoutMilliseconds + " milliseconds"); //$NON-NLS-1$
+			}
+		} catch (final InterruptedException ex) {
+			throw new ESException(
+				"Unable to acquire project lock to create version for project id = " + projectId.getId(), ex); //$NON-NLS-1$
+		} finally {
+			// ModelUtil.logInfo("createVersion() releasing lock for owner = " + sessionId.getId() + " and project "
+			// + projectId.getId() + ": " + logMessage.getMessage());
+			doUnlockProject(sessionId, projectId, transactionId);
+		}
+		return spec;
+	}
+
+	private PrimaryVersionSpec doCreateVersion(SessionId sessionId, ProjectId projectId,
 		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
 		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
 
@@ -522,7 +576,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 	private void rollback(final ProjectHistory projectHistory, final BranchInfo baseBranch,
 		final Version baseVersion, Version newVersion, BranchInfo newBranch, final FatalESException e)
-			throws StorageException {
+		throws StorageException {
 		projectHistory.getVersions().remove(newVersion);
 
 		if (newBranch == null) {
@@ -696,6 +750,77 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		} else {
 			getResourceHelper().deleteProjectState(previousHeadVersion, projectId);
 		}
+	}
+
+	@ESMethod(MethodId.LOCKPROJECT)
+	public String lockProject(SessionId sessionId, ProjectId projectId, Long acquireLockTimeout)
+		throws ESException {
+		String transactionId;
+		try {
+			// ModelUtil.logInfo("lockProject() acquiring lock for owner = " + sessionId.getId() + " and project "
+			// + projectId.getId());
+			transactionId = doLockProject(sessionId, projectId, acquireLockTimeout);
+		} catch (final InterruptedException ex) {
+			transactionId = null;
+		}
+		return transactionId;
+	}
+
+	@ESMethod(MethodId.UNLOCKPROJECT)
+	public Boolean unlockProject(SessionId sessionId, ProjectId projectId, String transactionId)
+		throws ESException {
+		// ModelUtil.logInfo("unlockProject() releasing lock for owner = " + sessionId.getId() + " and project "
+		// + projectId.getId());
+		return doUnlockProject(sessionId, projectId, transactionId);
+	}
+
+	private String doLockProject(SessionId sessionId, ProjectId projectId, long acquireTimeoutMilliseconds)
+		throws InterruptedException {
+		final String transactionId = EcoreUtil.generateUUID();
+		return doLockProject(transactionId, sessionId, projectId, acquireTimeoutMilliseconds);
+	}
+
+	private String doLockProject(String transactionId, SessionId sessionId, ProjectId projectId,
+		long acquireTimeoutMilliseconds)
+		throws InterruptedException {
+
+		final String ownerId = transactionId;
+		final String resourceId = projectId.getId();
+		final int targetLockLevel = 1;
+		final boolean reentrant = true;
+
+		try {
+			projectLockManager.startGlobalTimeout(ownerId, maximumLockDurationSeconds);
+			projectLockManager.lock(ownerId, resourceId, targetLockLevel, reentrant, acquireTimeoutMilliseconds);
+
+		} catch (final LockException ex) {
+			ModelUtil.logException("Error in doLockProject()", ex);
+			transactionId = null;
+		}
+		return transactionId;
+	}
+
+	private boolean hasProjectLock(SessionId sessionId, ProjectId projectId) {
+		boolean locked;
+
+		final String ownerId = sessionId.getId();
+		final String resourceId = projectId.getId();
+		final int targetLockLevel = 1;
+
+		try {
+			projectLockManager.hasLock(ownerId, resourceId, targetLockLevel);
+			locked = true;
+		} catch (final LockException ex) {
+			locked = false;
+		}
+		return locked;
+	}
+
+	private boolean doUnlockProject(SessionId sessionId, ProjectId projectId, String transactionId) throws ESException {
+		final String ownerId = transactionId;
+		final String resourceId = projectId.getId();
+		final boolean released = projectLockManager.release(ownerId, resourceId);
+		return released;
 	}
 
 	/**
@@ -932,4 +1057,9 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 		return resolvedSpec;
 	}
+
+	private final long maximumLockDurationSeconds = 60000;
+	private final long defaultAcquireTimeoutMilliseconds = 10000;
+	private final ProjectLockManager projectLockManager = new ProjectLockManager();
+
 }

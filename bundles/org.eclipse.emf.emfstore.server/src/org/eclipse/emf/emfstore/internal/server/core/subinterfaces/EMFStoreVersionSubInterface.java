@@ -12,6 +12,7 @@
 package org.eclipse.emf.emfstore.internal.server.core.subinterfaces;
 
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.emf.emfstore.internal.server.ServerStandaloneSupport;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -45,8 +46,13 @@ public class EMFStoreVersionSubInterface extends AbstractSubEmfstoreInterface {
 	 */
 	@ESMethod(MethodId.GETVERSION)
 	public String getVersion() {
-		final Bundle emfStoreBundle = Platform.getBundle("org.eclipse.emf.emfstore.server"); //$NON-NLS-1$
-		final String versionId = emfStoreBundle.getHeaders().get(org.osgi.framework.Constants.BUNDLE_VERSION);
+		String versionId;
+		if (ServerStandaloneSupport.isRunningInOSGI()) {
+			final Bundle emfStoreBundle = Platform.getBundle("org.eclipse.emf.emfstore.server"); //$NON-NLS-1$
+			versionId = emfStoreBundle.getHeaders().get(org.osgi.framework.Constants.BUNDLE_VERSION);
+		} else {
+			versionId = ServerStandaloneSupport.getServerVersion();
+		}
 		return versionId;
 	}
 }

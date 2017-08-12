@@ -27,6 +27,7 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
@@ -56,7 +57,6 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.X
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.WorkspaceImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
-import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.client.provider.ClientXMIResourceSetProvider;
 import org.eclipse.emf.emfstore.internal.client.startup.ClientHrefMigrator;
@@ -179,6 +179,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 				try {
 					defaultInstance = new ESWorkspaceProviderImpl(DEFAULT_WORKSPACE_ID);
 					defaultInstance.initialize();
+					defaultInstance.loadWorkspace();
 					// BEGIN SUPRESS CATCH EXCEPTION
 				} catch (final RuntimeException e) {
 					// END SURPRESS CATCH EXCEPTION
@@ -205,13 +206,27 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 * @return the WorkspaceProvider associated this workspaceIdentifier
 	 */
 	public static ESWorkspaceProviderImpl getInstance(String workspaceProviderId) {
-		if (WorkspaceLocator.hasId(workspaceProviderId)) {
-			return WorkspaceLocator.getWorkspaceById(workspaceProviderId);
+		ESWorkspaceProviderImpl ws;
+		if (hasWorkspace(workspaceProviderId)) {
+			ws = WorkspaceLocator.getWorkspaceById(workspaceProviderId);
+			WS_THREAD_LOCAL.set(ws);
+		} else {
+			ws = WorkspaceLocator.createWorkspaceProviderFor(workspaceProviderId);
+			WS_THREAD_LOCAL.set(ws);
+			ws.loadWorkspace();
+			ws.notifyPostWorkspaceInitiators();
 		}
 
-		final ESWorkspaceProviderImpl ws = WorkspaceLocator.createWorkspaceProviderFor(workspaceProviderId);
-		WS_THREAD_LOCAL.set(ws);
 		return ws;
+	}
+
+	public static boolean hasWorkspace(String workspaceProviderId) {
+		return WorkspaceLocator.hasId(workspaceProviderId);
+	}
+
+	public static void clearThreadLocalWorkspaceProvider() {
+		WS_THREAD_LOCAL.set(null);
+		WS_THREAD_LOCAL.remove();
 	}
 
 	/**
@@ -259,6 +274,13 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 			});
 			currentWorkspace = null;
 		}
+		WS_THREAD_LOCAL.set(null);
+		WS_THREAD_LOCAL.remove();
+		final String nameToRemove = getName();
+		final ESWorkspaceProviderImpl removed = WorkspaceLocator.removeWorkspaceProvider(nameToRemove);
+		if (removed == null) {
+			System.err.println("Unable to remove workspace '" + nameToRemove + "' from WorkspaceLocator");
+		}
 	}
 
 	/**
@@ -270,11 +292,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 		return currentWorkspace == null;
 	}
 
-	/**
-	 * (Re-)Initializes the workspace. Loads workspace from persistent storage
-	 * if present. There is always one current Workspace.
-	 */
-	public void load() {
+	private ESResourceSetProvider getResourceSetProvider() {
 		final ESExtensionPoint extensionPoint = new ESExtensionPoint(
 			"org.eclipse.emf.emfstore.client.resourceSetProvider", //$NON-NLS-1$
 			true, new ESPriorityComparator("priority", true)); //$NON-NLS-1$
@@ -282,22 +300,41 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 		final ESResourceSetProvider resourceSetProvider = extensionPoint.getElementWithHighestPriority().getClass(
 			"class", //$NON-NLS-1$
 			ESResourceSetProvider.class);
+		return resourceSetProvider;
+	}
 
+	/**
+	 * (Re-)Initializes the workspace. Loads workspace from persistent storage
+	 * if present. There is always one current Workspace.
+	 */
+	public void load() {
+		final ESResourceSetProvider resourceSetProvider = getResourceSetProvider();
 		resourceSet = resourceSetProvider.getResourceSet();
 
 		// register an editing domain on the resource
 		setEditingDomain(createEditingDomain(resourceSet));
 
-		final URI workspaceURI = ESClientURIUtil.createWorkspaceURI();
+		// loadWorkspace();
+	}
+
+	private void loadWorkspace() {
+
+		URI workspaceURI;
+		if (Configuration.getClientBehavior().isSupportMultipleWorkspaces()) {
+			workspaceURI = createWorkspaceURI();
+		} else {
+			workspaceURI = ESClientURIUtil.createWorkspaceURI();
+		}
 		final Workspace workspace;
 		final Resource resource;
 
+		final URI normalizedURI = resourceSet.getURIConverter().normalize(workspaceURI);
 		if (!resourceSet.getURIConverter().exists(workspaceURI, null)) {
 			workspace = createNewWorkspace(resourceSet, workspaceURI);
 		} else {
 			// hrefs are persisted differently in 1.1+ in comparison to 1.0
 			// migrate, if needed, before loading
-			if (resourceSetProvider instanceof ClientXMIResourceSetProvider) {
+			if (getResourceSetProvider() instanceof ClientXMIResourceSetProvider) {
 				if (!new ClientHrefMigrator().migrate()) {
 					throw new RuntimeException(Messages.ESWorkspaceProviderImpl_Migration_Failed);
 				}
@@ -321,16 +358,35 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 
 		workspace.setResourceSet(resourceSet);
 
-		RunESCommand.run(new Callable<Void>() {
-			public Void call() throws Exception {
+		getEditingDomain().getCommandStack().execute(new ChangeCommand(resourceSet) {
+			@Override
+			protected void doExecute() {
 				workspace.init();
-				return null;
 			}
 		});
+
+		/*
+		 * RunESCommand.run(new Callable<Void>() {
+		 * public Void call() throws Exception {
+		 * workspace.init();
+		 * return null;
+		 * }
+		 * });
+		 */
 
 		currentWorkspace = workspace;
 
 		getObserverBus().register(this);
+	}
+
+	private URI createWorkspaceURI() {
+		URI workspaceURI;
+		if (id != null && id.length() > 0) {
+			workspaceURI = ESClientURIUtil.createWorkspaceURI(id);
+		} else {
+			workspaceURI = ESClientURIUtil.createWorkspaceURI();
+		}
+		return workspaceURI;
 	}
 
 	/**
@@ -449,11 +505,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 * @return the workspace
 	 */
 	public ESWorkspaceImpl getWorkspace() {
-		return RunESCommand.runWithResult(new Callable<ESWorkspaceImpl>() {
-			public ESWorkspaceImpl call() throws Exception {
-				return getInternalWorkspace().toAPI();
-			}
-		});
+		return getInternalWorkspace().toAPI();
 	}
 
 	/**
@@ -461,12 +513,15 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 *
 	 * @return the workspace
 	 */
-	public Workspace getInternalWorkspace() {
-
+	public synchronized Workspace getInternalWorkspace() {
 		if (currentWorkspace == null) {
-			load();
+			RunESCommand.run(new Callable<Void>() {
+				public Void call() throws Exception {
+					loadWorkspace();
+					return null;
+				}
+			});
 		}
-
 		return currentWorkspace;
 	}
 
@@ -591,12 +646,21 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 			}
 		}
 
-		new EMFStoreCommand() {
+		/*
+		 * new EMFStoreCommand() {
+		 * @Override
+		 * protected void doRun() {
+		 * resource.getContents().add(workspace);
+		 * }
+		 * }.run(true);
+		 */
+
+		getEditingDomain().getCommandStack().execute(new ChangeCommand(resourceSet) {
 			@Override
-			protected void doRun() {
+			protected void doExecute() {
 				resource.getContents().add(workspace);
 			}
-		}.run(true);
+		});
 
 		try {
 			resource.save(ModelUtil.getResourceSaveOptions());

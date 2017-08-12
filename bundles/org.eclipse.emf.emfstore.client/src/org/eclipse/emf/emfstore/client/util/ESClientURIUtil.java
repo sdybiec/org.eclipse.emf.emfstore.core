@@ -12,6 +12,8 @@
 package org.eclipse.emf.emfstore.client.util;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.emfstore.internal.client.model.Configuration;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.common.model.IdentifiableElement;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
 
@@ -87,6 +89,10 @@ public final class ESClientURIUtil {
 		return URI.createURI(getClientPrefix() + WORKSPACE_SEGMENT);
 	}
 
+	public static URI createWorkspaceURI(String profile) {
+		return URI.createURI(getClientPrefix(profile) + WORKSPACE_SEGMENT);
+	}
+
 	/**
 	 * Creates an EMFStore URI for addressing the project fragment of a projectspace.
 	 * <p />
@@ -96,7 +102,14 @@ public final class ESClientURIUtil {
 	 * @return the EMFStore URI
 	 */
 	public static URI createProjectURI(IdentifiableElement projectSpace) {
-		return URI.createURI(getProjectspacesPrefix(projectSpace) + PROJECT_SEGMENT);
+		URI projectURI;
+		if (Configuration.getClientBehavior().isSupportMultipleWorkspaces()) {
+			final String profile = getProfile();
+			projectURI = URI.createURI(getProjectspacesPrefix(projectSpace, profile) + PROJECT_SEGMENT);
+		} else {
+			projectURI = URI.createURI(getProjectspacesPrefix(projectSpace) + PROJECT_SEGMENT);
+		}
+		return projectURI;
 	}
 
 	/**
@@ -108,7 +121,14 @@ public final class ESClientURIUtil {
 	 * @return the EMFStore URI
 	 */
 	public static URI createOperationsURI(IdentifiableElement projectSpace) {
-		return URI.createURI(getProjectspacesPrefix(projectSpace) + OPERATIONS_SEGMENT);
+		URI operationsURI;
+		if (Configuration.getClientBehavior().isSupportMultipleWorkspaces()) {
+			final String profile = getProfile();
+			operationsURI = URI.createURI(getProjectspacesPrefix(projectSpace, profile) + OPERATIONS_SEGMENT);
+		} else {
+			operationsURI = URI.createURI(getProjectspacesPrefix(projectSpace) + OPERATIONS_SEGMENT);
+		}
+		return operationsURI;
 	}
 
 	/**
@@ -120,15 +140,46 @@ public final class ESClientURIUtil {
 	 * @return the EMFStore URI
 	 */
 	public static URI createProjectSpaceURI(IdentifiableElement projectSpace) {
-		return URI.createURI(getProjectspacesPrefix(projectSpace) + PROJECTSPACE_SEGMENT);
+		URI projectSpaceURI;
+		if (Configuration.getClientBehavior().isSupportMultipleWorkspaces()) {
+			final String profile = getProfile();
+			projectSpaceURI = URI.createURI(getProjectspacesPrefix(projectSpace, profile) + PROJECTSPACE_SEGMENT);
+		} else {
+			projectSpaceURI = URI.createURI(getProjectspacesPrefix(projectSpace) + PROJECTSPACE_SEGMENT);
+		}
+		return projectSpaceURI;
+	}
+
+	private static String getClientPrefix(String profile) {
+		return SCHEME + "://" + CLIENT_SEGMENT + "/" + profile + "/"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 	}
 
 	private static String getClientPrefix() {
-		return SCHEME + "://" + CLIENT_SEGMENT + "/" + ESServerURIUtil.getProfile() + "/"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		return getClientPrefix(ESServerURIUtil.getProfile());
 	}
 
 	private static String getProjectspacesPrefix(IdentifiableElement projectSpace) {
-		return getClientPrefix() + PROJECTSPACES_SEGMENT + "/" + projectSpace.getIdentifier() + "/"; //$NON-NLS-1$ //$NON-NLS-2$
+		return getClientPrefix() + getProjectspacesSuffix(projectSpace);
+	}
+
+	private static String getProjectspacesPrefix(IdentifiableElement projectSpace, String profile) {
+		return getClientPrefix(profile) + getProjectspacesSuffix(projectSpace);
+	}
+
+	private static String getProjectspacesSuffix(IdentifiableElement projectSpace) {
+		return PROJECTSPACES_SEGMENT + "/" + projectSpace.getIdentifier() + "/"; //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	public static String getProfile() {
+		String profileName;
+		final ESWorkspaceProviderImpl workspaceProvider = ESWorkspaceProviderImpl.getInstance();
+		final String workspaceProviderName = workspaceProvider.getName();
+		if (workspaceProviderName != null && workspaceProviderName.length() > 0) {
+			profileName = workspaceProviderName;
+		} else {
+			profileName = ESServerURIUtil.getProfile();
+		}
+		return profileName;
 	}
 
 }

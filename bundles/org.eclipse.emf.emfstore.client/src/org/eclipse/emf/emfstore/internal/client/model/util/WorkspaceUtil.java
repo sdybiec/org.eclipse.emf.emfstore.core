@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.internal.client.model.util;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.emf.emfstore.client.observer.ESExceptionObserver;
+import org.eclipse.emf.emfstore.common.ClientStandaloneSupport;
 import org.eclipse.emf.emfstore.internal.client.model.Activator;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.IResourceLogger;
@@ -83,14 +84,18 @@ public final class WorkspaceUtil {
 	 * @param statusInt the status constant as defined in {@link IStatus}
 	 */
 	public static void log(String message, Exception exception, int statusInt) {
-		final Activator activator = Activator.getDefault();
-		final Status status = new Status(statusInt, activator.getBundle().getSymbolicName(), statusInt, message,
-			exception);
-		activator.getLog().log(status);
-		// TODO: deactivated, since this alters the result of testing expected exceptions
-		// if (CommonUtil.isTesting() && exception != null) {
-		// throw new RuntimeException(exception);
-		// }
+		if (ClientStandaloneSupport.isRunningInOSGI()) {
+			final Activator activator = Activator.getDefault();
+			final Status status = new Status(statusInt, activator.getBundle().getSymbolicName(), statusInt, message,
+				exception);
+			activator.getLog().log(status);
+			// TODO: deactivated, since this alters the result of testing expected exceptions
+			// if (CommonUtil.isTesting() && exception != null) {
+			// throw new RuntimeException(exception);
+			// }
+		} else {
+			ClientStandaloneSupport.log(message, exception, statusInt);
+		}
 	}
 
 	/**
@@ -100,9 +105,13 @@ public final class WorkspaceUtil {
 	 * @param statusInt the status constant as defined in {@link IStatus}
 	 */
 	public static void log(String message, int statusInt) {
-		final Activator activator = Activator.getDefault();
-		final Status status = new Status(statusInt, activator.getBundle().getSymbolicName(), message);
-		activator.getLog().log(status);
+		if (ClientStandaloneSupport.isRunningInOSGI()) {
+			final Activator activator = Activator.getDefault();
+			final Status status = new Status(statusInt, activator.getBundle().getSymbolicName(), message);
+			activator.getLog().log(status);
+		} else {
+			ClientStandaloneSupport.log(message, null, statusInt);
+		}
 	}
 
 	/**

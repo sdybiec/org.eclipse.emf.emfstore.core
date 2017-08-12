@@ -1,11 +1,11 @@
 /*******************************************************************************
  * Copyright (c) 2012-2013 EclipseSource Muenchen GmbH and others.
- * 
+ *
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
  * http://www.eclipse.org/legal/epl-v10.html
- * 
+ *
  * Contributors:
  * JulianSommerfeldt
  ******************************************************************************/
@@ -16,8 +16,8 @@ import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.fuzzy.emf.ESEMFDataProvider;
-import org.eclipse.emf.emfstore.fuzzy.emf.junit.ESFuzzyRunner;
 import org.eclipse.emf.emfstore.fuzzy.emf.junit.Annotations.DataProvider;
+import org.eclipse.emf.emfstore.fuzzy.emf.junit.ESFuzzyRunner;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.impl.WorkspaceImpl;
@@ -28,9 +28,9 @@ import org.junit.runner.RunWith;
 
 /**
  * Class to test serialization functionality of the {@link ESWorkspaceProvider}.
- * 
+ *
  * @author Julian Sommerfeldt
- * 
+ *
  */
 @RunWith(ESFuzzyRunner.class)
 @DataProvider(ESEMFDataProvider.class)
@@ -59,12 +59,12 @@ public class SerializationTest extends FuzzyProjectTest {
 		projectSpace.save();
 
 		// dispose and reinit WorkspaceManager
-		((ESWorkspaceProviderImpl) ESWorkspaceProvider.INSTANCE).dispose();
+		((ESWorkspaceProviderImpl) ESWorkspaceProviderImpl.getInstance()).dispose();
 		ESWorkspaceProviderImpl.init();
 
 		// reload projectSpaces and check for valid state
-		final EList<ProjectSpace> projectSpaces = ((WorkspaceImpl) ESWorkspaceProvider.INSTANCE
-			.getWorkspace()).getProjectSpaces();
+		final EList<ProjectSpace> projectSpaces = ((WorkspaceImpl) ESWorkspaceProviderImpl.getInstance()
+			.getWorkspace().toInternalAPI()).getProjectSpaces();
 		if (projectSpaces.size() != 1) {
 			throw new IllegalStateException(
 				"There must be exactly one projectSpace in the workspace! Current value: "

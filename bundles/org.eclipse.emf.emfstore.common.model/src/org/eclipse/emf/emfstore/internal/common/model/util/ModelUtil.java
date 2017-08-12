@@ -462,9 +462,10 @@ public final class ModelUtil {
 			for (final Map.Entry<Object, Object> entry : resourceSaveOptions.entrySet()) {
 				logInfo("\t" + entry.getKey() + ": " + entry.getValue()); //$NON-NLS-1$ //$NON-NLS-2$
 			}
+			resourceSaveOptions.put(XMLResource.OPTION_USE_CACHED_LOOKUP_TABLE, new ArrayList<Object>());
 		}
 		// force re-init of list
-		resourceSaveOptions.put(XMLResource.OPTION_USE_CACHED_LOOKUP_TABLE, new ArrayList<Object>());
+		// resourceSaveOptions.put(XMLResource.OPTION_USE_CACHED_LOOKUP_TABLE, new ArrayList<Object>());
 		return resourceSaveOptions;
 	}
 
@@ -772,7 +773,7 @@ public final class ModelUtil {
 	@SuppressWarnings("unchecked")
 	public static <T extends EObject> T loadEObjectFromResource(EClass eClass, URI resourceURI,
 		boolean checkConstraints)
-			throws IOException {
+		throws IOException {
 
 		final ResourceSet resourceSet = getResourceSetForURI(resourceURI);
 

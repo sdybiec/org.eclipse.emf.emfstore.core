@@ -1,11 +1,11 @@
 /*******************************************************************************
  * Copyright (c) 2012-2013 EclipseSource Muenchen GmbH and others.
- * 
+ *
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
  * http://www.eclipse.org/legal/epl-v10.html
- * 
+ *
  * Contributors:
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client.api.test;
@@ -19,9 +19,9 @@ import java.util.List;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESWorkspace;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithRemoteProject;
 import org.eclipse.emf.emfstore.client.test.common.util.ProjectUtil;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.ESBranchInfo;
 import org.eclipse.emf.emfstore.server.model.ESHistoryInfo;
@@ -71,7 +71,7 @@ public class RemoteProjectTest extends ESTestWithRemoteProject {
 				getRemoteProject().getHeadVersion(new NullProgressMonitor()),
 				new NullProgressMonitor());
 
-			final ESWorkspace ws = ESWorkspaceProvider.INSTANCE.getWorkspace();
+			final ESWorkspace ws = ESWorkspaceProviderImpl.getInstance().getWorkspace();
 			// one project is always available
 			assertEquals(1, ws.getLocalProjects().size());
 
@@ -169,7 +169,8 @@ public class RemoteProjectTest extends ESTestWithRemoteProject {
 			getUsersession(),
 			ESHistoryQuery.FACTORY
 				.pathQuery(getRemoteProject().getHeadVersion(monitor),
-					getRemoteProject().getHeadVersion(monitor), true, true), monitor);
+					getRemoteProject().getHeadVersion(monitor), true, true),
+			monitor);
 		assertEquals(1, historyInfos.size());
 	}
 
@@ -179,7 +180,8 @@ public class RemoteProjectTest extends ESTestWithRemoteProject {
 		final List<? extends ESHistoryInfo> historyInfos = getRemoteProject().getHistoryInfos(
 			ESHistoryQuery.FACTORY.pathQuery(
 				getRemoteProject().getHeadVersion(monitor),
-				getRemoteProject().getHeadVersion(monitor), true, true), monitor);
+				getRemoteProject().getHeadVersion(monitor), true, true),
+			monitor);
 		assertEquals(1, historyInfos.size());
 	}
 

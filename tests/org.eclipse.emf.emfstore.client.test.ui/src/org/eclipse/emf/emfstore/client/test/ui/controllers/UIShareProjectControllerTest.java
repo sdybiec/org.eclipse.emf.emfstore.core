@@ -12,7 +12,6 @@
 package org.eclipse.emf.emfstore.client.test.ui.controllers;
 
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.observer.ESShareObserver;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.ui.controller.UICreateLocalProjectController;
@@ -86,7 +85,7 @@ public class UIShareProjectControllerTest extends AbstractUIControllerTest {
 	}
 
 	private void createLocalProject() {
-		final int localProjectsSize = ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().size();
+		final int localProjectsSize = ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects().size();
 		UIThreadRunnable.asyncExec(new VoidResult() {
 			public void run() {
 				final UICreateLocalProjectController localProjectController = new UICreateLocalProjectController(
@@ -102,7 +101,8 @@ public class UIShareProjectControllerTest extends AbstractUIControllerTest {
 
 			// BEGIN SUPRESS CATCH EXCEPTION
 			public boolean test() throws Exception {
-				return localProjectsSize + 1 == ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().size();
+				return localProjectsSize + 1 == ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()
+					.size();
 			}
 
 			// END SURPRESS CATCH EXCEPTION

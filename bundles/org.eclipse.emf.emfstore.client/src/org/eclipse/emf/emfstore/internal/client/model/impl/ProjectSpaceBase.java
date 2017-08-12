@@ -66,7 +66,9 @@ import org.eclipse.emf.emfstore.internal.client.model.changeTracking.notificatio
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.controller.CommitController;
+import org.eclipse.emf.emfstore.internal.client.model.controller.LockController;
 import org.eclipse.emf.emfstore.internal.client.model.controller.ShareController;
+import org.eclipse.emf.emfstore.internal.client.model.controller.UnlockController;
 import org.eclipse.emf.emfstore.internal.client.model.controller.UpdateController;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.IllegalProjectSpaceStateException;
@@ -252,7 +254,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 */
 	public void applyChanges(PrimaryVersionSpec baseSpec, List<AbstractChangePackage> incomingChangePackages,
 		AbstractChangePackage myChanges, IProgressMonitor progressMonitor, boolean runChecksumCheckOnBaseSpec)
-			throws ESException {
+		throws ESException {
 
 		// revert local changes
 		notifyPreRevertMyChanges(getLocalChangePackage());
@@ -288,7 +290,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 	private void runChecksumTests(PrimaryVersionSpec baseSpec, List<AbstractChangePackage> incomingChangePackages,
 		IProgressMonitor progressMonitor)
-			throws ESException {
+		throws ESException {
 
 		progressMonitor.subTask(Messages.ProjectSpaceBase_Computing_Checksum);
 
@@ -404,6 +406,29 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		for (final EObject cutElement : cutElements) {
 			getProject().deleteModelElement(cutElement);
 		}
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.ProjectSpace#commit(org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	public PrimaryVersionSpec commit(String transactionId, IProgressMonitor monitor) throws ESException {
+		return new CommitController(transactionId, this, null, null, monitor).execute();
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.ProjectSpace#commit(java.lang.String,
+	 *      org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback, org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	public PrimaryVersionSpec commit(String transactionId, String logMessage, ESCommitCallback callback,
+		IProgressMonitor monitor)
+		throws ESException {
+		return new CommitController(transactionId, this, logMessage, callback, monitor).execute();
 	}
 
 	/**
@@ -1030,7 +1055,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 */
 	public void mergeBranch(final PrimaryVersionSpec branchSpec, final ConflictResolver conflictResolver,
 		final IProgressMonitor monitor)
-			throws ESException {
+		throws ESException {
 
 		if (branchSpec == null || conflictResolver == null) {
 			throw new IllegalArgumentException(Messages.ProjectSpaceBase_Arguments_Must_Not_Be_Null);
@@ -1076,7 +1101,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 */
 	public AbstractChangePackage mergeResolvedConflicts(ChangeConflictSet conflictSet,
 		List<AbstractChangePackage> myChangePackages, List<AbstractChangePackage> theirChangePackages)
-			throws ChangeConflictException {
+		throws ChangeConflictException {
 
 		final Set<AbstractOperation> accceptedMineSet = new LinkedHashSet<AbstractOperation>();
 		final Set<AbstractOperation> rejectedTheirsSet = new LinkedHashSet<AbstractOperation>();
@@ -1484,6 +1509,25 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public PrimaryVersionSpec update(VersionSpec version, ESUpdateCallback callback, IProgressMonitor progress)
 		throws ESException {
 		return new UpdateController(this, version, callback, progress).execute();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.ProjectSpace#lock(java.lang.Long,
+	 *      org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	public String lock(Long acquireLockTimeout, IProgressMonitor monitor) throws ESException {
+		return new LockController(this, acquireLockTimeout, monitor).execute();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.ProjectSpace#unlock(org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	public Boolean unlock(String transactionId, IProgressMonitor monitor) throws ESException {
+		return new UnlockController(this, transactionId, monitor).execute();
 	}
 
 	/**

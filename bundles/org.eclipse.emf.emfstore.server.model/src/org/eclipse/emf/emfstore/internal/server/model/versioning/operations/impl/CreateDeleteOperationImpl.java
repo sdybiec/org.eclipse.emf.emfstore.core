@@ -121,6 +121,9 @@ public class CreateDeleteOperationImpl extends AbstractOperationImpl implements 
 					continue;
 				}
 
+				if (childId == null) {
+					System.out.println();
+				}
 				if (childId.equals(clone.getModelElementId())) {
 					clone.setModelElement(copiedChild);
 				}

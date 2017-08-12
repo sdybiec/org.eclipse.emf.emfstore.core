@@ -1,11 +1,11 @@
 /*******************************************************************************
  * Copyright (c) 2012-2013 EclipseSource Muenchen GmbH and others.
- * 
+ *
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
  * http://www.eclipse.org/legal/epl-v10.html
- * 
+ *
  * Contributors:
  * Edgar Mueller - initial API and implementation
  ******************************************************************************/
@@ -20,10 +20,10 @@ import org.eclipse.emf.emfstore.bowling.BowlingFactory;
 import org.eclipse.emf.emfstore.bowling.Player;
 import org.eclipse.emf.emfstore.bowling.Tournament;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.ui.controller.UIRevertCommitController;
 import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -95,7 +95,7 @@ public class UIRevertCommitControllerTest2 extends AbstractUIControllerTestWithC
 
 	private void revertAndCommit(final ESPrimaryVersionSpec baseVersion) throws ESException {
 
-		final int localProjectsSize = ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().size();
+		final int localProjectsSize = ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects().size();
 
 		UIThreadRunnable.asyncExec(new VoidResult() {
 			public void run() {
@@ -114,7 +114,8 @@ public class UIRevertCommitControllerTest2 extends AbstractUIControllerTestWithC
 			// BEGIN SUPRESS CATCH EXCEPTION
 
 			public boolean test() throws Exception {
-				return localProjectsSize + 1 == ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().size();
+				return localProjectsSize + 1 == ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()
+					.size();
 			}
 
 			// END SUPRESS CATCH EXCEPTION
@@ -124,7 +125,8 @@ public class UIRevertCommitControllerTest2 extends AbstractUIControllerTestWithC
 			}
 		}, timeout());
 
-		final List<ESLocalProject> localProjects = ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects();
+		final List<ESLocalProject> localProjects = ESWorkspaceProviderImpl.getInstance().getWorkspace()
+			.getLocalProjects();
 		final ESLocalProject localProject = localProjects.get(localProjects.size() - 1);
 		localProject.commit(new NullProgressMonitor());
 

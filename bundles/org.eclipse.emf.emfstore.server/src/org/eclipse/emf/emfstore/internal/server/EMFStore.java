@@ -90,6 +90,17 @@ public interface EMFStore extends EMFStoreInterface {
 	 */
 	Project getProject(SessionId sessionId, ProjectId projectId, VersionSpec versionSpec) throws ESException;
 
+	public String lockProject(SessionId sessionId, ProjectId projectId, Long acquireLockTimeout)
+		throws ESException;
+
+	public Boolean unlockProject(SessionId sessionId, ProjectId projectId, String transactionId)
+		throws ESException;
+
+	public PrimaryVersionSpec createVersionAndUnlockProject(SessionId sessionId,
+		ProjectId projectId,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage, String transactionId) throws ESException;
+
 	/**
 	 * Create a new version on the server of the given project.
 	 *
@@ -421,7 +432,7 @@ public interface EMFStore extends EMFStoreInterface {
 	 *         there were more recent versions of these properties on the server
 	 * @throws ESException
 	 *             if any error occurs in the EmfStore
-	 * */
+	 */
 	List<EMFStoreProperty> setEMFProperties(SessionId sessionId, List<EMFStoreProperty> property, ProjectId projectId)
 		throws ESException;
 
@@ -438,7 +449,7 @@ public interface EMFStore extends EMFStoreInterface {
 	 * @throws ESException
 	 *             if any error occurs in the EmfStore
 	 *
-	 * **/
+	 **/
 	List<EMFStoreProperty> getEMFProperties(SessionId sessionId, ProjectId projectId) throws ESException;
 
 	/**

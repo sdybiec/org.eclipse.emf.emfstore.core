@@ -1,11 +1,11 @@
 /*******************************************************************************
  * Copyright (c) 2012-2013 EclipseSource Muenchen GmbH and others.
- * 
+ *
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
  * http://www.eclipse.org/legal/epl-v10.html
- * 
+ *
  * Contributors:
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client.api.test;
@@ -34,7 +34,6 @@ import org.eclipse.emf.emfstore.bowling.Tournament;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESUsersession;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithSharedProject;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Add;
@@ -44,6 +43,7 @@ import org.eclipse.emf.emfstore.client.test.common.util.ProjectUtil;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdFactory;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.Workspace;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -353,7 +353,7 @@ public class SharedProjectTest extends ESTestWithSharedProject {
 		stopEMFStore();
 		startEMFStore();
 
-		for (final ESLocalProject project : ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects()) {
+		for (final ESLocalProject project : ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()) {
 			if (project.getProjectName().equals(SECOND_TEST_PROJECT_NAME)) {
 				final Tournament t = (Tournament) project.getModelElements().get(0);
 				assertEquals(t.getPlayers().size(), 1);
@@ -368,7 +368,7 @@ public class SharedProjectTest extends ESTestWithSharedProject {
 		resource.getContents().add(league);
 		resource.save(ModelUtil.getResourceSaveOptions());
 
-		final ESLocalProject project = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("test"); //$NON-NLS-1$
+		final ESLocalProject project = ESWorkspaceProviderImpl.getInstance().getWorkspace().createLocalProject("test"); //$NON-NLS-1$
 		ProjectUtil.addElement(project, league);
 		project.shareProject(getUsersession(), new NullProgressMonitor());
 

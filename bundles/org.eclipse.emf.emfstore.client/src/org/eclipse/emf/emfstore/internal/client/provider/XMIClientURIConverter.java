@@ -16,8 +16,10 @@ import java.util.HashSet;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.emfstore.client.provider.ESAbstractClientURIConverter;
+import org.eclipse.emf.emfstore.client.util.ESClientURIUtil;
 import org.eclipse.emf.emfstore.internal.client.importexport.impl.ExportImportDataUnits;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
+import org.eclipse.emf.emfstore.internal.common.model.IdentifiableElement;
 
 /**
  * The default URI converter of EMFStore Client. Normalizes EMFStore URIs to file URIs.
@@ -49,31 +51,55 @@ public class XMIClientURIConverter extends ESAbstractClientURIConverter {
 
 	@Override
 	protected URI normalizeWorkspaceURI(String profile) {
-		return URI.createFileURI(Configuration.getFileInfo().getWorkspaceDirectory() + "workspace.ucw"); //$NON-NLS-1$
+		return URI.createFileURI(getWorkspaceDirectory(profile) + "workspace.ucw"); //$NON-NLS-1$
 	}
 
 	@Override
 	protected URI normalizeProjectURI(String profile, String projectId) {
-		return URI.createFileURI(getProjectSpaceDirectory(projectId)
+		return URI.createFileURI(getProjectSpaceDirectory(profile, projectId)
 			+ projectFragmentFileName + projectFragmentExtension);
 	}
 
 	@Override
 	protected URI normalizeOperationsURI(String profile, String projectId) {
-		return URI.createFileURI(getProjectSpaceDirectory(projectId)
+		return URI.createFileURI(getProjectSpaceDirectory(profile, projectId)
 			+ localChangePackageFileName + localChangePackageExtension);
 	}
 
 	@Override
 	protected URI normalizeProjectSpaceURI(String profile, String projectId) {
-		return URI.createFileURI(getProjectSpaceDirectory(projectId)
+		return URI.createFileURI(getProjectSpaceDirectory(profile, projectId)
 			+ projectSpaceFileName + projectSpaceFileExtension);
 	}
 
-	private String getProjectSpaceDirectory(String projectId) {
-		return Configuration.getFileInfo().getWorkspaceDirectory()
+	private String getProjectSpaceDirectory(String profile, String projectId) {
+		return getWorkspaceDirectory(profile)
 			+ PROJECT_SAPCE_DIRECTORY_PREFIX + projectId
 			+ File.separatorChar;
+	}
+
+	public static String getWorkspaceDirectory(String profile) {
+		String directory;
+		if (Configuration.getClientBehavior().isSupportMultipleWorkspaces()) {
+			if (profile != null && profile.length() > 0) {
+				directory = Configuration.getFileInfo().getWorkspaceDirectory() + "ws-" + profile + File.separatorChar;
+			} else {
+				directory = Configuration.getFileInfo().getWorkspaceDirectory();
+			}
+		} else {
+			directory = Configuration.getFileInfo().getWorkspaceDirectory();
+		}
+		return directory;
+	}
+
+	public static String getFileCacheFolder(IdentifiableElement projectSpace) {
+		final String profile = ESClientURIUtil.getProfile();
+		final String workspaceDirectory = getWorkspaceDirectory(profile);
+		final String cacheDirectory = workspaceDirectory + XMIClientURIConverter.PROJECT_SAPCE_DIRECTORY_PREFIX
+			+ projectSpace.getIdentifier()
+			+ File.separatorChar
+			+ "files" + File.separatorChar; //$NON-NLS-1$
+		return cacheDirectory;
 	}
 
 	private HashSet<String> getExtensionsMap() {

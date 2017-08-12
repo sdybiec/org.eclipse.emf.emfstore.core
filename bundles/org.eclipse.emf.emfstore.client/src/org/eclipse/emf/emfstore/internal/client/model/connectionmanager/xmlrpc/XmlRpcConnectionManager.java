@@ -51,7 +51,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  * @author wesendon
  */
 public class XmlRpcConnectionManager extends AbstractConnectionManager<XmlRpcClientManager> implements
-ConnectionManager {
+	ConnectionManager {
 
 	/**
 	 * {@inheritDoc}
@@ -102,6 +102,27 @@ ConnectionManager {
 
 	/**
 	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#createVersionAndReleaseLock(java.lang.String,
+	 *      org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec,
+	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage)
+	 */
+	public PrimaryVersionSpec createVersionAndUnlockProject(SessionId sessionId,
+		ProjectId projectId, PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage,
+		BranchVersionSpec targetBranch, PrimaryVersionSpec sourceVersion, LogMessage logMessage, String transactionId)
+		throws ESException {
+		return getConnectionProxy(sessionId).callWithResult("createVersionAndUnlockProject", PrimaryVersionSpec.class, //$NON-NLS-1$
+			sessionId, projectId, baseVersionSpec, changePackage, targetBranch, sourceVersion,
+			logMessage, transactionId);
+	}
+
+	/**
+	 * {@inheritDoc}
 	 */
 	public PrimaryVersionSpec createVersion(SessionId sessionId, ProjectId projectId,
 		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
@@ -120,7 +141,8 @@ ConnectionManager {
 	/**
 	 * {@inheritDoc}
 	 */
-	public FileChunk downloadFileChunk(SessionId sessionId, ProjectId projectId, FileTransferInformation fileInformation)
+	public FileChunk downloadFileChunk(SessionId sessionId, ProjectId projectId,
+		FileTransferInformation fileInformation)
 		throws ESException {
 		return getConnectionProxy(sessionId).callWithResult("downloadFileChunk", FileChunk.class, sessionId, projectId, //$NON-NLS-1$
 			fileInformation);
@@ -133,6 +155,13 @@ ConnectionManager {
 		throws ESException {
 		return getConnectionProxy(sessionId).callWithResult("exportProjectHistoryFromServer", ProjectHistory.class, //$NON-NLS-1$
 			sessionId, projectId);
+	}
+
+	public List<AbstractChangePackage> lockProjectAndGetChanges(SessionId sessionId, ProjectId projectId,
+		VersionSpec source,
+		VersionSpec target) throws InvalidVersionSpecException, ESException {
+		return getConnectionProxy(sessionId).callWithListResult("lockProjectAndGetChanges", AbstractChangePackage.class, //$NON-NLS-1$
+			sessionId, projectId, source, target);
 	}
 
 	/**
@@ -335,6 +364,29 @@ ConnectionManager {
 				sessionId,
 				proxyId,
 				fragmentIndex);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#lockProject(org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId, long)
+	 */
+	public String lockProject(SessionId sessionId, ProjectId projectId, Long acquireLockTimeout)
+		throws ESException {
+		return getConnectionProxy(sessionId).callWithResult("lockProject", String.class, sessionId, //$NON-NLS-1$
+			projectId, acquireLockTimeout);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#unlockProject(org.eclipse.emf.emfstore.internal.server.model.SessionId,
+	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId, java.lang.String)
+	 */
+	public Boolean unlockProject(SessionId sessionId, ProjectId projectId, String transactionId) throws ESException {
+		return getConnectionProxy(sessionId).callWithResult("unlockProject", Boolean.class, sessionId, //$NON-NLS-1$
+			projectId, transactionId);
 	}
 
 }

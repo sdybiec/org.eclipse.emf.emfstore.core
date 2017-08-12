@@ -20,11 +20,11 @@ import org.eclipse.emf.emfstore.bowling.Player;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESWorkspace;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.exceptions.ESServerStartFailedException;
 import org.eclipse.emf.emfstore.common.ESSystemOutProgressMonitor;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.server.ESConflict;
 import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -82,7 +82,7 @@ public class Application implements IApplication {
 	public static void runClient(ESServer server) throws ESException {
 		System.out.println("Client starting..."); //$NON-NLS-1$
 
-		final ESWorkspace workspace = ESWorkspaceProvider.INSTANCE.getWorkspace();
+		final ESWorkspace workspace = ESWorkspaceProviderImpl.getInstance().getWorkspace();
 		final ESLocalProject demoProject = workspace.getLocalProjects().get(0);
 		final League league = (League) demoProject.getModelElements().get(0);
 		final ESLocalProject demoProjectCopy = workspace.getLocalProjects().get(1);

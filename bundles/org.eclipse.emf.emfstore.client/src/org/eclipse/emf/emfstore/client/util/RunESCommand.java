@@ -11,13 +11,16 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client.util;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.Callable;
 
-import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
-import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommandWithException;
-import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommandWithResult;
-import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommandWithResultAndException;
-import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.edit.domain.EditingDomain;
+import org.eclipse.emf.emfstore.client.provider.DefaultEditingDomainRunner;
+import org.eclipse.emf.emfstore.client.provider.ESEditingDomainRunnerProvider;
+import org.eclipse.emf.emfstore.client.provider.EditingDomainRunner;
+import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 
 /**
  * Utility class for automatically wrapping changes against a model element
@@ -54,34 +57,8 @@ public final class RunESCommand {
 		 */
 		public static <T, E extends Exception> T runWithResult(final Class<E> exceptionType, final Callable<T> callable)
 			throws E {
-			final EMFStoreCommandWithResultAndException<T, E> cmd = new EMFStoreCommandWithResultAndException<T, E>() {
-				@Override
-				protected T doRun() {
-					try {
-						return callable.call();
-						// BEGIN SUPRESS CATCH EXCEPTION
-					} catch (final Exception e) {
-						// END SUPRESS CATCH EXCEPTION
-						if (exceptionType.isInstance(e)) {
-							setException(exceptionType.cast(e));
-						} else if (e instanceof RuntimeException) {
-							throw (RuntimeException) e;
-						} else {
-							throw new RuntimeException(e);
-						}
-					}
-
-					return null;
-				}
-			};
-
-			final T result = cmd.run(false);
-
-			if (cmd.hasException()) {
-				throw cmd.getException();
-			}
-
-			return result;
+			final EditingDomain editingDomain = ESWorkspaceProviderImpl.getInstance().getEditingDomain();
+			return getEditingDomainRunner(editingDomain).runWithResult(exceptionType, callable);
 		}
 
 		/**
@@ -95,31 +72,8 @@ public final class RunESCommand {
 		 */
 		public static <T extends Exception> void run(final Class<T> exceptionType, final Callable<Void> callable)
 			throws T {
-
-			final EMFStoreCommandWithException<T> cmd = new EMFStoreCommandWithException<T>() {
-				@Override
-				protected void doRun() {
-					try {
-						callable.call();
-						// BEGIN SUPRESS CATCH EXCEPTION
-					} catch (final Exception e) {
-						// END SUPRESS CATCH EXCEPTION
-						if (exceptionType.isInstance(e)) {
-							setException(exceptionType.cast(e));
-						} else if (e instanceof RuntimeException) {
-							throw (RuntimeException) e;
-						} else {
-							throw new RuntimeException(e);
-						}
-					}
-				}
-			};
-
-			cmd.run(false);
-
-			if (cmd.hasException()) {
-				throw cmd.getException();
-			}
+			final EditingDomain editingDomain = ESWorkspaceProviderImpl.getInstance().getEditingDomain();
+			getEditingDomainRunner(editingDomain).run(exceptionType, callable);
 		}
 	}
 
@@ -130,19 +84,8 @@ public final class RunESCommand {
 	 *            the callable to be executed
 	 */
 	public static void run(final Callable<Void> callable) {
-		new EMFStoreCommand() {
-			@Override
-			protected void doRun() {
-				try {
-					callable.call();
-					// BEGIN SUPRESS CATCH EXCEPTION
-				} catch (final Exception e) {
-					// END SUPRESS CATCH EXCEPTION
-					// TODO: externalize
-					WorkspaceUtil.logException("Exception occurred during command execution.", e); //$NON-NLS-1$
-				}
-			}
-		}.run(false);
+		final EditingDomain editingDomain = ESWorkspaceProviderImpl.getInstance().getEditingDomain();
+		getEditingDomainRunner(editingDomain).run(callable);
 	}
 
 	/**
@@ -155,19 +98,60 @@ public final class RunESCommand {
 	 * @param <T> the return type of the callable
 	 */
 	public static <T> T runWithResult(final Callable<T> callable) {
-		return new EMFStoreCommandWithResult<T>() {
-			@Override
-			protected T doRun() {
-				try {
-					return callable.call();
-					// BEGIN SUPRESS CATCH EXCEPTION
-				} catch (final Exception e) {
-					// END SUPRESS CATCH EXCEPTION
-					// TODO: externalize
-					WorkspaceUtil.logException("Exception occurred during command execution.", e); //$NON-NLS-1$
-				}
-				return null;
-			}
-		}.run(false);
+		final EditingDomain editingDomain = ESWorkspaceProviderImpl.getInstance().getEditingDomain();
+		return getEditingDomainRunner(editingDomain).runWithResult(callable);
+	}
+
+	/**
+	 * Executes the given {@link Callable} and returns the result.
+	 *
+	 * @param callable
+	 *            the callable to be executed
+	 */
+	public static void runReadOnly(final Callable<Void> callable) {
+		final EditingDomain editingDomain = ESWorkspaceProviderImpl.getInstance().getEditingDomain();
+		getEditingDomainRunner(editingDomain).runReadOnly(callable);
+	}
+
+	/**
+	 * Executes the given {@link Callable} and returns the result.
+	 *
+	 * @param callable
+	 *            the callable to be executed
+	 * @return the return value of the callable
+	 *
+	 * @param <T> the return type of the callable
+	 */
+	public static <T> T runReadOnlyWithResult(final Callable<T> callable) {
+		final EditingDomain editingDomain = ESWorkspaceProviderImpl.getInstance().getEditingDomain();
+		return getEditingDomainRunner(editingDomain).runReadOnlyWithResult(callable);
+	}
+
+	private static Map<EditingDomain, EditingDomainRunner> editingDomainRunnerMap = new HashMap<EditingDomain, EditingDomainRunner>();
+
+	private static EditingDomainRunner getEditingDomainRunner(EditingDomain editingDomain) {
+		EditingDomainRunner editingDomainRunner = editingDomainRunnerMap.get(editingDomain);
+		if (editingDomainRunner == null) {
+			editingDomainRunner = createEditingDomainRunner(editingDomain);
+			editingDomainRunnerMap.put(editingDomain, editingDomainRunner);
+		}
+		return editingDomainRunner;
+	}
+
+	private static EditingDomainRunner createEditingDomainRunner(EditingDomain editingDomain) {
+		final ESEditingDomainRunnerProvider domainRunnerProvider = getDomainRunnerProvider();
+		if (domainRunnerProvider != null) {
+			final EditingDomainRunner editingDomainRunner = domainRunnerProvider.getEditingDomainRunner(editingDomain);
+			editingDomainRunner.setEditingDomain(editingDomain);
+			return editingDomainRunner;
+		}
+
+		return new DefaultEditingDomainRunner();
+	}
+
+	private static ESEditingDomainRunnerProvider getDomainRunnerProvider() {
+		return new ESExtensionPoint("org.eclipse.emf.emfstore.client.editingDomainRunnerProvider") //$NON-NLS-1$
+			.getClass("class", //$NON-NLS-1$
+				ESEditingDomainRunnerProvider.class);
 	}
 }

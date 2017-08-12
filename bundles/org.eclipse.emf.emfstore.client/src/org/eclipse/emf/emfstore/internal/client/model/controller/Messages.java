@@ -21,6 +21,8 @@ import org.eclipse.osgi.util.NLS;
  */
 public final class Messages extends NLS {
 	private static final String BUNDLE_NAME = "org.eclipse.emf.emfstore.internal.client.model.controller.messages"; //$NON-NLS-1$
+	public static String LockController_LockingProject;
+	public static String UnlockController_UnlockingProject;
 	public static String CommitController_BranchAlreadyExists;
 	public static String CommitController_CheckingChanges;
 	public static String CommitController_ChecksumComputationFailed;
