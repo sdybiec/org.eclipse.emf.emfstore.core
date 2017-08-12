@@ -15,7 +15,7 @@ import org.eclipse.core.runtime.Platform;
 
 public class ClientStandaloneSupport {
 
-	private static String VERSION_ID = "1.7.0"; //$NON-NLS-1$
+	private static String VERSION_ID = "1.9.0"; //$NON-NLS-1$
 	private static Boolean isRunningInOSGI;
 
 	public static boolean isRunningInOSGI() {

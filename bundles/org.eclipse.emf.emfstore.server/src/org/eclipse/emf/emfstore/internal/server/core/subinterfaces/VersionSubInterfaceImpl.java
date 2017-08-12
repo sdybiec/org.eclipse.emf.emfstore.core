@@ -33,6 +33,7 @@ import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
+import org.eclipse.emf.emfstore.internal.server.core.helper.ResourceHelper;
 import org.eclipse.emf.emfstore.internal.server.core.lockmanager.ProjectLockManager;
 import org.eclipse.emf.emfstore.internal.server.exceptions.BranchInfoMissingException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -306,6 +307,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 *
 	 * @param sessionId
 	 *            the {@link SessionId} representing the requesting user
+	 * @param projectId the {@link ProjectId} of the associated Project
 	 * @param proxyId
 	 *            the ID that identifies the list of stored fragments
 	 * @param fragmentIndex
@@ -314,7 +316,8 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 * @throws ESException in case the mandatory session adapter is missing
 	 */
 	@ESMethod(MethodId.DOWNLOADCHANGEPACKAGEFRAGMENT)
-	public ChangePackageEnvelope downloadChangePackageFragment(SessionId sessionId, String proxyId, int fragmentIndex)
+	public ChangePackageEnvelope downloadChangePackageFragment(SessionId sessionId, ProjectId projectId, String proxyId,
+		int fragmentIndex)
 		throws ESException {
 
 		final ESSessionId resolvedSession = getAccessControl().getSessions().resolveSessionById(sessionId.getId());
@@ -329,7 +332,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 		final ChangePackageFragmentProviderAdapter adapter = maybeAdapter.get();
 		final ChangePackageEnvelope envelope = VersioningFactory.eINSTANCE.createChangePackageEnvelope();
-		final List<AbstractOperation> fragment = adapter.getFragment(proxyId, fragmentIndex);
+		final List<String> fragment = adapter.getFragment(proxyId, fragmentIndex);
 
 		envelope.getFragment().addAll(fragment);
 		envelope.setFragmentCount(adapter.getFragmentSize(proxyId));
@@ -430,6 +433,11 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		final ACUser user = (ACUser) ESUserImpl.class.cast(copyAndResolveUser).toInternalAPI();
 		sanityCheckObjects(sessionId, projectId, baseVersionSpec, changePackage, logMessage);
 
+		final ProjectHistory projectHistory = getSubInterface(ProjectSubInterfaceImpl.class).getProject(projectId);
+		ModelUtil.logProjectDetails("Creating version on server...", user.getName(), projectHistory.getProjectName(), //$NON-NLS-1$
+			projectHistory.getProjectId().getId(), targetBranch != null ? targetBranch.getBranch() : null,
+			baseVersionSpec.getIdentifier());
+
 		if (FileBasedChangePackage.class.isInstance(changePackage)
 			&& !ServerConfiguration.useFileBasedChangePackageOnServer()) {
 			// File-based change package should never arrive here in production mode
@@ -440,8 +448,15 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 			throw new ESException(Messages.VersionSubInterfaceImpl_FileBasedChangePackageExpected);
 		}
 
-		return internalCreateVersion(projectId, baseVersionSpec, changePackage, targetBranch, sourceVersion,
-			logMessage, user);
+		final PrimaryVersionSpec result = internalCreateVersion(projectId, baseVersionSpec, changePackage, targetBranch,
+			sourceVersion, logMessage, user);
+
+		ModelUtil.logProjectDetails("Creating version on server... done", user.getName(), //$NON-NLS-1$
+			projectHistory.getProjectName(), projectHistory.getProjectId().getId(),
+			targetBranch != null ? targetBranch.getBranch() : null,
+			baseVersionSpec.getIdentifier());
+
+		return result;
 	}
 
 	private PrimaryVersionSpec internalCreateVersion(ProjectId projectId, PrimaryVersionSpec baseVersionSpec,
@@ -509,7 +524,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 				if (newVersion.getAncestorVersion() == null && baseVersion.getProjectState() != null) {
 					// delete projectstate from last revision depending on
 					// persistence policy
-					deleteOldProjectSpaceAccordingToOptions(projectId, baseVersion);
+					deleteOldProjectStateAccordingToOptions(projectId, baseVersion);
 				}
 
 				save(baseVersion);
@@ -648,6 +663,9 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		try {
 			if (ServerConfiguration.isComputeChecksumOnCommitActive()) {
 				computedChecksum = ModelUtil.computeChecksum(projectState);
+				ModelUtil.logProjectDetails(
+					MessageFormat.format("Checksum computation during version create: {0}", computedChecksum), //$NON-NLS-1$
+					user.getName(), projectHistory.getProjectName(), projectHistory.getProjectId().getId(), null, -1);
 			}
 		} catch (final SerializationException exception) {
 			// TODO: clarify what to do in case checksum computation fails + provide ext. point
@@ -730,26 +748,52 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 * @param previousHeadVersion
 	 *            last head version
 	 */
-	private void deleteOldProjectSpaceAccordingToOptions(ProjectId projectId, Version previousHeadVersion) {
+	private void deleteOldProjectStateAccordingToOptions(ProjectId projectId, Version previousHeadVersion) {
+		if (shouldDeleteOldProjectStateAccordingToOptions(projectId, previousHeadVersion, getResourceHelper())) {
+			getResourceHelper().deleteProjectState(previousHeadVersion, projectId);
+		}
+	}
+
+	/**
+	 * Whether a projectstate should be deleted according to the server configuration.
+	 *
+	 * @param projectId project id
+	 * @param previousHeadVersion last head version
+	 * @param resourceHelper the resource helper
+	 * @return <code>true</code> if project state should be deleted, <code>false</code> otherwise
+	 */
+	static boolean shouldDeleteOldProjectStateAccordingToOptions(
+		ProjectId projectId,
+		Version previousHeadVersion,
+		ResourceHelper resourceHelper) {
+
+		final boolean keepBecauseOfTaggedVersion = ServerConfiguration.createProjectStateOnTag()
+			&& !previousHeadVersion.getTagSpecs().isEmpty();
+		if (keepBecauseOfTaggedVersion) {
+			return false;
+		}
+
 		final String property = ServerConfiguration.getProperties().getProperty(
 			ServerConfiguration.PROJECTSTATE_VERSION_PERSISTENCE,
 			ServerConfiguration.PROJECTSPACE_VERSION_PERSISTENCE_DEFAULT);
 
 		if (property.equals(ServerConfiguration.PROJECTSTATE_VERSION_PERSISTENCE_EVERYXVERSIONS)) {
 
-			final int x = getResourceHelper().getXFromPolicy(
+			final int x = resourceHelper.getXFromPolicy(
 				ServerConfiguration.PROJECTSTATE_VERSION_PERSISTENCE_EVERYXVERSIONS_X,
 				ServerConfiguration.PROJECTSTATE_VERSION_PERSISTENCE_EVERYXVERSIONS_X_DEFAULT, false);
 
 			// always save projecstate of first version
 			final int lastVersion = previousHeadVersion.getPrimarySpec().getIdentifier();
 			if (lastVersion != 0 && lastVersion % x != 0) {
-				getResourceHelper().deleteProjectState(previousHeadVersion, projectId);
+				return true;
 			}
 
 		} else {
-			getResourceHelper().deleteProjectState(previousHeadVersion, projectId);
+			return true;
 		}
+
+		return false;
 	}
 
 	@ESMethod(MethodId.LOCKPROJECT)

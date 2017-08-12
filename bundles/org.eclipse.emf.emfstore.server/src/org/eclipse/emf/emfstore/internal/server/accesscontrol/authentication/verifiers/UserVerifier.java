@@ -25,6 +25,8 @@ import org.eclipse.emf.emfstore.server.model.ESClientVersionInfo;
 import org.eclipse.emf.emfstore.server.model.ESOrgUnitProvider;
 import org.eclipse.emf.emfstore.server.model.ESUser;
 
+import com.google.common.base.Optional;
+
 /**
  * @author emueller
  *
@@ -62,14 +64,22 @@ public abstract class UserVerifier extends PasswordVerifier {
 
 		checkClientVersion(clientVersionInfo);
 		final String preparedPassword = preparePassword(password);
+		final String superUser = ServerConfiguration.getProperties()
+			.getProperty(ServerConfiguration.SUPER_USER, ServerConfiguration.SUPER_USER_DEFAULT);
 
-		if (verifySuperUser(username, preparedPassword) || verifyPassword(username, preparedPassword)) {
-			final AuthenticationInformation createAuthenticationInfo = createAuthenticationInfo();
-			createAuthenticationInfo.setResolvedACUser(ModelUtil.clone(findUser(username)));
-			return createAuthenticationInfo.toAPI();
+		if (verifySuperUser(username, preparedPassword)) {
+			return createAuthInfo(username);
+		} else if (!username.equals(superUser) && verifyPassword(username, preparedPassword)) {
+			return createAuthInfo(username);
 		}
 
 		throw new AccessControlException();
+	}
+
+	private ESAuthenticationInformation createAuthInfo(String username) throws AccessControlException {
+		final AuthenticationInformation createAuthenticationInfo = createAuthenticationInfo();
+		createAuthenticationInfo.setResolvedACUser(ModelUtil.clone(findUser(username)));
+		return createAuthenticationInfo.toAPI();
 	}
 
 	/**
@@ -86,21 +96,39 @@ public abstract class UserVerifier extends PasswordVerifier {
 			ServerConfiguration.AUTHENTICATION_MATCH_USERS_IGNORE_CASE, Boolean.FALSE.toString()));
 
 		synchronized (MonitorProvider.getInstance().getMonitor()) {
-			final Set<ESUser> users = orgUnitProvider.getUsers();
-			final Set<ACUser> internal = APIUtil.toInternal(users);
-			for (final ACUser user : internal) {
-				if (ignoreCase) {
-					if (user.getName().equalsIgnoreCase(username)) {
-						return user;
-					}
-				} else {
-					if (user.getName().equals(username)) {
-						return user;
-					}
-				}
+			final Optional<ACUser> user = findExistingUser(orgUnitProvider, username, ignoreCase);
+			if (user.isPresent()) {
+				return user.get();
 			}
 			throw new AccessControlException();
 		}
+	}
+
+	/**
+	 * Checks the given {@link ESOrgUnitProvider} to find a user with the given username.
+	 *
+	 * @param orgUnitProvider the provider
+	 * @param username the username to find
+	 * @param ignoreCase <code>true</code> if the username is not case-sensitive, <code>false</code> otherwise
+	 * @return the user, if found
+	 * @since 1.8.1
+	 */
+	protected static final Optional<ACUser> findExistingUser(ESOrgUnitProvider orgUnitProvider, String username,
+		final Boolean ignoreCase) {
+		final Set<ESUser> users = orgUnitProvider.getUsers();
+		final Set<ACUser> internal = APIUtil.toInternal(users);
+		for (final ACUser user : internal) {
+			if (ignoreCase) {
+				if (user.getName().equalsIgnoreCase(username)) {
+					return Optional.of(user);
+				}
+			} else {
+				if (user.getName().equals(username)) {
+					return Optional.of(user);
+				}
+			}
+		}
+		return Optional.absent();
 	}
 
 }

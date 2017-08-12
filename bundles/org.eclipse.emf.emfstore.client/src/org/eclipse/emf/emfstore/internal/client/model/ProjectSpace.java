@@ -454,11 +454,15 @@ public interface ProjectSpace extends IdentifiableElement, APIDelegate<ESLocalPr
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
 	 *
+<<<<<<< HEAD
 	 * @param changePackage the new value of the '<em>Local Change Package</em>' containment reference.
+=======
+	 * @param value the new value of the '<em>Local Change Package</em>' containment reference.
+>>>>>>> branch 'master' of https://git.eclipse.org/r/emf-store/org.eclipse.emf.emfstore.core
 	 * @see #getLocalChangePackage()
 	 * @generated
 	 */
-	void setLocalChangePackage(AbstractChangePackage changePackage);
+	void setLocalChangePackage(AbstractChangePackage value);
 
 	/**
 	 * Gathers all local operations and canonizes them.

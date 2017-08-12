@@ -23,10 +23,7 @@
    </feature>
    <feature id="org.eclipse.emf.emfstore.mongodb.server.feature" version="0.0.0">
       <category name="org.eclipse.emf.emfstore.other"/>
-   </feature>
-   <feature id="org.eclipse.emf.emfstore.ecore.feature" version="0.0.0">
-      <category name="org.eclipse.emf.emfstore.other"/>
-   </feature>
+   </feature>  
    <feature id="org.eclipse.emf.emfstore.client.transaction.feature" version="0.0.0">
       <category name="org.eclipse.emf.emfstore.other"/>
    </feature>
@@ -46,6 +43,9 @@
       <category name="org.eclipse.emf.emfstore.other"/>
    </feature>
    <feature id="org.eclipse.emf.emfstore.client.ui.rap.feature" version="0.0.0">
+      <category name="org.eclipse.emf.emfstore.other"/>
+   </feature>
+   <feature id="org.eclipse.emf.emfstore.migration.edapt.feature" version="0.0.0">
       <category name="org.eclipse.emf.emfstore.other"/>
    </feature>
    <category-def name="org.eclipse.emf.emfstore.core" label="EMFStore Core Features">

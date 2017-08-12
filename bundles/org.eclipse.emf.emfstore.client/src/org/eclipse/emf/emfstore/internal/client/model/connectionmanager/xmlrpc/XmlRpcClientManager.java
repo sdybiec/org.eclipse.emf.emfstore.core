@@ -11,6 +11,8 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc;
 
+import java.io.File;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -180,7 +182,10 @@ public class XmlRpcClientManager {
 
 		try {
 			final T result = (T) client.execute(serverInterface + "." + methodName, adjustedParams); //$NON-NLS-1$
-			return adjustResult(ESCollections.find(params, SessionId.class), result);
+			return adjustResult(
+				ESCollections.find(params, SessionId.class),
+				ESCollections.find(params, ProjectId.class),
+				result);
 
 		} catch (final XmlRpcException e) {
 			if (e.getCause() instanceof ESException) {
@@ -211,11 +216,11 @@ public class XmlRpcClientManager {
 
 		for (int i = 0; i < params.length; i++) {
 			final Object param = params[i];
-			if (AbstractChangePackage.class.isInstance(param) && !ChangePackageProxy.class.isInstance(param)) {
+			if (FileBasedChangePackage.class.isInstance(param) && !ChangePackageProxy.class.isInstance(param)) {
 				params[i] = uploadInFragments(
 					maybeSessionId.get(),
 					maybeProjectId.get(),
-					AbstractChangePackage.class.cast(param));
+					FileBasedChangePackage.class.cast(param));
 			}
 		}
 
@@ -223,48 +228,73 @@ public class XmlRpcClientManager {
 	}
 
 	@SuppressWarnings({ "rawtypes", "unchecked" })
-	private <T> T adjustResult(final Optional<SessionId> maybeSessionId, final T result) throws ESException {
+	private <T> T adjustResult(
+		final Optional<SessionId> maybeSessionId,
+		final Optional<ProjectId> maybeProjectId,
+		final T result) throws ESException {
 		if (result instanceof Object[]) {
 			final Object[] objects = (Object[]) result;
 			for (int i = 0; i < objects.length; i++) {
 				final Object item = objects[i];
-				objects[i] = adjustResult(maybeSessionId, item);
+				objects[i] = adjustResult(maybeSessionId, maybeProjectId, item);
 			}
 			return (T) objects;
 		} else if (result instanceof List) {
 			final List l = (List) result;
 			for (int i = 0; i < l.size(); i++) {
-				l.set(i, adjustResult(maybeSessionId, result));
+				l.set(i, adjustResult(maybeSessionId, maybeProjectId, result));
 			}
 		} else if (result instanceof ChangePackageProxy) {
-			return (T) downloadAndResolveChangePackage((ChangePackageProxy) result, maybeSessionId);
+			return (T) downloadAndResolveChangePackage((ChangePackageProxy) result, maybeSessionId, maybeProjectId);
 		}
 
 		return result;
 	}
 
 	private AbstractChangePackage downloadAndResolveChangePackage(final ChangePackageProxy proxy,
-		final Optional<SessionId> maybeSession) throws ESException {
+		final Optional<SessionId> maybeSession, Optional<ProjectId> maybeProjectId) throws ESException {
 
 		if (!maybeSession.isPresent()) {
 			throw new ESException(Messages.XmlRpcClientManager_NoValidSessionId);
+		}
+
+		if (!maybeProjectId.isPresent()) {
+			throw new ESException(Messages.XmlRpcClientManager_NoValidProjectId);
 		}
 
 		int fragmentIndex = 0;
 		final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE
 			.createFileBasedChangePackage();
 		changePackage.initialize(FileUtil.createLocationForTemporaryChangePackage());
+		final File file = new File(changePackage.getTempFilePath());
+		FileWriter writer = null;
+		try {
+			writer = new FileWriter(file);
 
-		ChangePackageEnvelope envelope;
-		do {
-			envelope = executeCall("downloadChangePackageFragment", ChangePackageEnvelope.class, new Object[] { //$NON-NLS-1$
-				maybeSession.get(),
+			ChangePackageEnvelope envelope;
+			do {
+				envelope = executeCall("downloadChangePackageFragment", ChangePackageEnvelope.class, new Object[] { //$NON-NLS-1$
+					maybeSession.get(),
+					maybeProjectId.get(),
 					proxy.getId(),
 					fragmentIndex
-			});
-			changePackage.addAll(envelope.getFragment());
-			fragmentIndex += 1;
-		} while (!envelope.isLast());
+				});
+				for (final String s : envelope.getFragment()) {
+					writer.write(s + System.getProperty("line.separator")); //$NON-NLS-1$
+				}
+				fragmentIndex += 1;
+			} while (!envelope.isLast());
+		} catch (final IOException ex) {
+			throw new ESException(Messages.XmlRpcClientManager_DownloadOfFragmentFailed, ex);
+		} finally {
+			if (writer != null) {
+				try {
+					writer.close();
+				} catch (final IOException ex) {
+					throw new ESException(Messages.XmlRpcClientManager_DownloadOfFragmentFailed, ex);
+				}
+			}
+		}
 
 		try {
 			changePackage.setLogMessage(
@@ -277,7 +307,7 @@ public class XmlRpcClientManager {
 	}
 
 	private ChangePackageProxy uploadInFragments(SessionId sessionId,
-		ProjectId projectId, AbstractChangePackage changePackage)
+		ProjectId projectId, FileBasedChangePackage changePackage)
 		throws ESException {
 
 		// get() is guarded
@@ -291,8 +321,7 @@ public class XmlRpcClientManager {
 				proxyId = uploadChangePackageFragment(
 					sessionId,
 					projectId,
-					envelopes.next()
-					);
+					envelopes.next());
 			}
 		} catch (final XmlRpcException ex) {
 			throw new ESException(Messages.XmlRpcClientManager_UploadChangePackageFragmentCallFailed, ex);
@@ -327,7 +356,7 @@ public class XmlRpcClientManager {
 		gzipCompressionEnabled = false;
 		final ESExtensionElement element = new ESExtensionPoint(
 			"org.eclipse.emf.emfstore.common.model.serializationOptions") //$NON-NLS-1$
-			.getFirst();
+				.getFirst();
 
 		if (element != null) {
 			gzipCompressionEnabled = element.getBoolean("GzipCompression"); //$NON-NLS-1$

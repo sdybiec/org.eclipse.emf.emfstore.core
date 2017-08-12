@@ -27,7 +27,7 @@ import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
  */
 public class ServerStandaloneSupport {
 
-	private static String VERSION_ID = "1.7.0"; //$NON-NLS-1$
+	private static String VERSION_ID = "1.9.0"; //$NON-NLS-1$
 	private static Boolean isRunningInOSGI;
 
 	public static boolean isRunningInOSGI() {

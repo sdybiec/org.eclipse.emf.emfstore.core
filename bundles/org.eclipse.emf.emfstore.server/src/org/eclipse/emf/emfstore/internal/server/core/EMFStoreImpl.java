@@ -167,6 +167,7 @@ public class EMFStoreImpl extends AbstractEmfstoreInterface implements Invocatio
 	 */
 	public Object invoke(Object obj, final Method method, final Object[] args) throws ESException {
 		final ESMethodInvocation methodInvocation = new ESMethodInvocation(method.getName(), args);
+		getAccessControl().getAuthorizationService().checkAccess(methodInvocation);
 
 		final Object[] adjustedArgs = adjustParameters(args);
 
@@ -252,10 +253,10 @@ public class EMFStoreImpl extends AbstractEmfstoreInterface implements Invocatio
 				results[i] = adjustResult(sessionId, results[i]);
 			}
 			return results;
-		} else if (AbstractChangePackage.class.isInstance(result) && !ChangePackageProxy.class.isInstance(result)) {
+		} else if (FileBasedChangePackage.class.isInstance(result) && !ChangePackageProxy.class.isInstance(result)) {
 			final ChangePackageProxy changePackageProxy = createAndRegisterChangePackageProxy(
 				sessionId,
-				AbstractChangePackage.class.cast(result));
+				FileBasedChangePackage.class.cast(result));
 			return changePackageProxy;
 		}
 
@@ -275,7 +276,7 @@ public class EMFStoreImpl extends AbstractEmfstoreInterface implements Invocatio
 	 * @return
 	 */
 	private ChangePackageProxy createAndRegisterChangePackageProxy(final SessionId session,
-		final AbstractChangePackage changePackage) {
+		final FileBasedChangePackage changePackage) {
 
 		final ESSessionId resolvedSession = getAccessControl().getSessions().resolveSessionById(session.getId());
 		final SessionId sessionId = APIUtil.toInternal(SessionId.class, resolvedSession);
