@@ -19,8 +19,10 @@ jobs:
           cache: maven
 
       - name: Build and test
-        # The UI test harness needs a display.
-        run: xvfb-run -a mvn -B -e -fae -f releng/emfstore-parent/pom.xml clean verify -Dmaven.javadoc.skip
+        # The UI test harness needs a display. The wrapper pins Maven 3.9.11:
+        # later 3.9 releases reject the classifiers Tycho gives JARs nested
+        # in a bundle (lib/*.jar), which server, client.ui and fuzzy.emf have.
+        run: xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml clean verify -Dmaven.javadoc.skip
 
       - name: Upload test reports
         if: always()
