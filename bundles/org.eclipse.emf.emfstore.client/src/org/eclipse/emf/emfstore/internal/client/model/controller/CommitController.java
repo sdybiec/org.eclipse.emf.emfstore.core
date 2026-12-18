@@ -11,8 +11,12 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.controller;
 
+import java.io.File;
 import java.text.MessageFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.List;
 import java.util.concurrent.Callable;
 
 import org.apache.commons.lang3.StringUtils;
@@ -35,10 +39,14 @@ import org.eclipse.emf.emfstore.internal.server.conflictDetection.ModelElementId
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.util.ChangePackageUtil;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 
@@ -54,6 +62,7 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 	private final String logMessage;
 	private final ESCommitCallback callback;
 	private final BranchVersionSpec branch;
+	private int sentOperationCount;
 
 	/**
 	 * Constructor.
@@ -128,7 +137,12 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 			return getProjectSpace().getBaseVersion();
 		}
 
-		getProjectSpace().cleanCutElements();
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() throws Exception {
+				getProjectSpace().cleanCutElements();
+				return null;
+			}
+		});
 
 		getProgressMonitor().subTask(Messages.CommitController_ResolvingNewVersion);
 
@@ -203,28 +217,80 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		getProjectSpace().getFileTransferManager().uploadQueuedFiles(getProgressMonitor());
 
 		getProgressMonitor().worked(30);
-		getProgressMonitor().subTask(Messages.CommitController_ComputingChecksum);
-
-		handleChecksumProcessing(newBaseVersion);
-
 		getProgressMonitor().subTask(Messages.CommitController_FinalizingCommit);
-
-		RunESCommand.run(new Callable<Void>() {
-			public Void call() throws Exception {
-				getProjectSpace().setBaseVersion(newBaseVersion);
-				getProjectSpace().getLocalChangePackage().clear();
-				getProjectSpace().setMergedVersion(null);
-				getProjectSpace().updateDirtyState();
-				return null;
-			}
-		});
-
-		ESWorkspaceProviderImpl.getObserverBus().notify(ESCommitObserver.class)
-			.commitCompleted(getProjectSpace().toAPI(), newBaseVersion.toAPI(), getProgressMonitor());
+		finalizeCommit(newBaseVersion);
 
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Commit successful", getProjectSpace(), branch, //$NON-NLS-1$
 			getUsersession());
 		return newBaseVersion;
+	}
+
+	/**
+	 * Makes the committed version the new base version, in one write transaction.
+	 *
+	 * <p>
+	 * The server call runs outside any transaction, so the user can keep editing during it. Those
+	 * edits come after the sent operations in the local change package, and the server's checksum
+	 * does not cover them. So they are undone before the checksum check and redone afterwards,
+	 * and only the sent operations are removed from the local change package.
+	 * </p>
+	 *
+	 * @param newBaseVersion the version the server created
+	 * @throws ESException if the checksum does not match and the checksum error handler gives up
+	 */
+	private void finalizeCommit(final PrimaryVersionSpec newBaseVersion) throws ESException {
+		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
+			public Void call() throws Exception {
+				final ProjectSpaceBase projectSpace = getProjectSpace();
+				final List<AbstractOperation> laterOperations = removeOperationsAfterSent(
+					projectSpace.getLocalChangePackage());
+				projectSpace.applyOperations(reversed(laterOperations), false);
+				try {
+					getProgressMonitor().subTask(Messages.CommitController_ComputingChecksum);
+					handleChecksumProcessing(newBaseVersion);
+					// BEGIN SUPRESS CATCH EXCEPTION
+				} catch (final Exception e) {
+					// END SUPRESS CATCH EXCEPTION
+					// The commit stays unfinished, as before: restore the later edits on top.
+					projectSpace.applyOperations(laterOperations, true);
+					throw e;
+				}
+				projectSpace.setBaseVersion(newBaseVersion);
+				projectSpace.getLocalChangePackage().clear();
+				projectSpace.setMergedVersion(null);
+				projectSpace.applyOperations(laterOperations, true);
+				projectSpace.updateDirtyState();
+
+				// Observers ran inside the caller's command before, and may write to the model.
+				ESWorkspaceProviderImpl.getObserverBus().notify(ESCommitObserver.class)
+					.commitCompleted(projectSpace.toAPI(), newBaseVersion.toAPI(), getProgressMonitor());
+				return null;
+			}
+		});
+	}
+
+	/**
+	 * Removes the operations recorded after the snapshot was sent, and returns them in the order
+	 * they were recorded.
+	 */
+	private List<AbstractOperation> removeOperationsAfterSent(AbstractChangePackage localChangePackage) {
+		final int later = localChangePackage.size() - sentOperationCount;
+		if (later <= 0) {
+			return Collections.emptyList();
+		}
+		final List<AbstractOperation> removed = new ArrayList<AbstractOperation>(
+			localChangePackage.removeAtEnd(later));
+		// removeAtEnd returns the last operation first
+		Collections.reverse(removed);
+		return removed;
+	}
+
+	private static List<AbstractOperation> reversed(List<AbstractOperation> operations) {
+		final List<AbstractOperation> reversed = new ArrayList<AbstractOperation>(operations.size());
+		for (int i = operations.size() - 1; i >= 0; i--) {
+			reversed.add(operations.get(i).reverse());
+		}
+		return reversed;
 	}
 
 	private void handleChecksumProcessing(final PrimaryVersionSpec newBaseVersion) throws ESException {
@@ -251,24 +317,65 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Perform commit..", getProjectSpace(), branch, //$NON-NLS-1$
 			getUsersession());
+		// Send a snapshot: edits made while the server call runs go on being recorded into the
+		// local change package and must not be sent, or be half sent.
+		final AbstractChangePackage sentChanges = snapshot(changePackage);
+		sentOperationCount = sentChanges.size();
+
 		// Branching case: branch specifier added
-		final PrimaryVersionSpec newBaseVersion = new UnknownEMFStoreWorkloadCommand<PrimaryVersionSpec>(
-			getProgressMonitor()) {
-			@Override
-			public PrimaryVersionSpec run(IProgressMonitor monitor) throws ESException {
-				return getConnectionManager().createVersion(
-					getUsersession().getSessionId(),
-					getProjectSpace().getProjectId(),
-					getProjectSpace().getBaseVersion(),
-					changePackage,
-					branch,
-					getProjectSpace().getMergedVersion(),
-					changePackage.getLogMessage());
-			}
-		}.execute();
+		final PrimaryVersionSpec newBaseVersion;
+		try {
+			newBaseVersion = new UnknownEMFStoreWorkloadCommand<PrimaryVersionSpec>(
+				getProgressMonitor()) {
+				@Override
+				public PrimaryVersionSpec run(IProgressMonitor monitor) throws ESException {
+					return getConnectionManager().createVersion(
+						getUsersession().getSessionId(),
+						getProjectSpace().getProjectId(),
+						getProjectSpace().getBaseVersion(),
+						sentChanges,
+						branch,
+						getProjectSpace().getMergedVersion(),
+						sentChanges.getLogMessage());
+				}
+			}.execute();
+		} finally {
+			deleteFiles(sentChanges);
+		}
+
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Perform commit.. done", getProjectSpace(), branch, //$NON-NLS-1$
 			getUsersession());
 		return newBaseVersion;
+	}
+
+	private static void deleteFiles(AbstractChangePackage changePackage) {
+		if (changePackage instanceof FileBasedChangePackage) {
+			final FileBasedChangePackage fileBased = (FileBasedChangePackage) changePackage;
+			new File(fileBased.getFilePath()).delete();
+			new File(fileBased.getTempFilePath()).delete();
+		}
+	}
+
+	/**
+	 * Copies the local changes, holding the editing domain so that no edit is recorded meanwhile.
+	 */
+	private AbstractChangePackage snapshot(final AbstractChangePackage changePackage) {
+		return RunESCommand.runWithResult(new Callable<AbstractChangePackage>() {
+			public AbstractChangePackage call() throws Exception {
+				final AbstractChangePackage copy = ChangePackageUtil.createChangePackage(
+					!(changePackage instanceof FileBasedChangePackage));
+				final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+				try {
+					for (final AbstractOperation operation : operations.iterable()) {
+						copy.add(ModelUtil.clone(operation));
+					}
+				} finally {
+					operations.close();
+				}
+				copy.setLogMessage(ModelUtil.clone(changePackage.getLogMessage()));
+				return copy;
+			}
+		});
 	}
 
 	private void setLogMessage(final String logMessage, final AbstractChangePackage changePackage) {

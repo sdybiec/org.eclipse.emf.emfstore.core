@@ -17,11 +17,13 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.Callable;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
 import org.eclipse.emf.emfstore.client.observer.ESUpdateObserver;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.common.UnknownEMFStoreWorkloadCommand;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
@@ -127,6 +129,20 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		getProgressMonitor().subTask(Messages.UpdateController_FetchingChanges);
 
 		final List<AbstractChangePackage> incomingChanges = getIncomingChanges(resolvedVersion);
+
+		// The server calls above run outside any transaction. Everything from here on runs in one
+		// write transaction, so that the local changes cannot change between copying them,
+		// detecting conflicts and applying the merge.
+		return RunESCommand.WithException.runWithResult(ESException.class,
+			new Callable<PrimaryVersionSpec>() {
+				public PrimaryVersionSpec call() throws Exception {
+					return applyIncomingChanges(resolvedVersion, incomingChanges);
+				}
+			});
+	}
+
+	private PrimaryVersionSpec applyIncomingChanges(final PrimaryVersionSpec resolvedVersion,
+		final List<AbstractChangePackage> incomingChanges) throws ESException {
 
 		checkAndRemoveDuplicateOperations(incomingChanges);
 

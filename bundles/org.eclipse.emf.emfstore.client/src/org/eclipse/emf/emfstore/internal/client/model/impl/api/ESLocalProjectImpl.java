@@ -401,20 +401,9 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 
 		checkIsShared();
 
-		final PrimaryVersionSpec versionSpec = RunESCommand.WithException.runWithResult(ESException.class,
-			new Callable<PrimaryVersionSpec>() {
-
-				public PrimaryVersionSpec call()
-					throws Exception {
-					return toInternalAPI()
-						.commit(
-							logMessage,
-							callback,
-							monitor);
-				}
-			});
-
-		return versionSpec.toAPI();
+		// No surrounding command: the commit controller writes to the model in short commands of its
+		// own, so that the server call does not hold the editing domain's write lock.
+		return toInternalAPI().commit(logMessage, callback, monitor).toAPI();
 	}
 
 	/**
@@ -429,27 +418,12 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 		final ESCommitCallback callback, final IProgressMonitor monitor) throws InvalidVersionSpecException,
 		ESUpdateRequiredException, ESException {
 
-		final PrimaryVersionSpec versionSpec = RunESCommand.WithException.runWithResult(ESException.class,
-			new Callable<PrimaryVersionSpec>() {
-
-				public PrimaryVersionSpec call()
-					throws Exception {
-					BranchVersionSpec versionSpec = null;
-					if (branch != null) {
-						versionSpec = ((ESBranchVersionSpecImpl) branch)
-							.toInternalAPI();
-					}
-
-					return toInternalAPI()
-						.commitToBranch(
-							versionSpec,
-							logMessage,
-							callback,
-							monitor);
-				}
-			});
-
-		return versionSpec.toAPI();
+		BranchVersionSpec versionSpec = null;
+		if (branch != null) {
+			versionSpec = ((ESBranchVersionSpecImpl) branch).toInternalAPI();
+		}
+		// No surrounding command, as in commit.
+		return toInternalAPI().commitToBranch(versionSpec, logMessage, callback, monitor).toAPI();
 	}
 
 	/**
@@ -459,12 +433,9 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#update(org.eclipse.core.runtime.IProgressMonitor)
 	 */
 	public ESPrimaryVersionSpec update(final IProgressMonitor monitor) throws ChangeConflictException, ESException {
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<ESPrimaryVersionSpec>() {
-			public ESPrimaryVersionSpec call() throws Exception {
-				final PrimaryVersionSpec versionSpec = toInternalAPI().update(monitor);
-				return versionSpec.toAPI();
-			}
-		});
+		// No surrounding command: the update controller runs its server calls outside a transaction
+		// and its local work in a command of its own.
+		return toInternalAPI().update(monitor).toAPI();
 	}
 
 	/**
@@ -487,16 +458,8 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 			version = versionSpecImpl.toInternalAPI();
 		}
 
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<ESPrimaryVersionSpec>() {
-
-			public ESPrimaryVersionSpec call() throws Exception {
-				final PrimaryVersionSpec primaryVersionSpec = toInternalAPI().update(
-					version,
-					callback,
-					monitor);
-				return primaryVersionSpec.toAPI();
-			}
-		});
+		// No surrounding command, as in update(IProgressMonitor).
+		return toInternalAPI().update(version, callback, monitor).toAPI();
 	}
 
 	/**
