@@ -689,13 +689,16 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 
 		try {
 			operationEmitter = new OperationEmitter(Direction.Backward, new File(getTempFilePath()));
+			// Read one operation per step, from the end: the emitter's offset then marks where the
+			// last removed operation starts. Reading once and adding it n times returned the same
+			// operation n times and removed only one.
 			int counter = n;
-			AbstractOperation operation;
-			final Optional<AbstractOperation> maybeOperation = operationEmitter.tryEmit();
-
-			while (counter > 0 && maybeOperation.isPresent()) {
-				operation = maybeOperation.get();
-				ops.add(operation);
+			while (counter > 0) {
+				final Optional<AbstractOperation> maybeOperation = operationEmitter.tryEmit();
+				if (!maybeOperation.isPresent()) {
+					break;
+				}
+				ops.add(maybeOperation.get());
 				counter -= 1;
 			}
 
