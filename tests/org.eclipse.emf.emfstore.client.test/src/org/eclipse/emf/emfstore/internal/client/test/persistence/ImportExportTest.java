@@ -24,6 +24,7 @@ import org.eclipse.emf.emfstore.client.ESProject;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTest;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
 import org.eclipse.emf.emfstore.client.test.common.util.ProjectUtil;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.importexport.ExportImportControllerExecutor;
 import org.eclipse.emf.emfstore.internal.client.importexport.ExportImportControllerFactory;
 import org.eclipse.emf.emfstore.internal.client.importexport.impl.ExportImportDataUnits;
@@ -52,7 +53,10 @@ public class ImportExportTest extends ESTest {
 	public void testExportImportChangesController() throws IOException {
 		final ProjectSpace copiedProjectSpace = ESWorkspaceProviderImpl.getInstance().getWorkspace()
 			.createLocalProject("Copy").toInternalAPI();
-		copiedProjectSpace.setProject(ModelUtil.clone(getProject()));
+		RunESCommand.run(() -> {
+			copiedProjectSpace.setProject(ModelUtil.clone(getProject()));
+			return null;
+		});
 		final TestElement testElement = Create.testElement("A");
 		ProjectUtil.addElement(getLocalProject(), testElement);
 		assertTrue(getProjectSpace().getLocalChangePackage().size() > 0);

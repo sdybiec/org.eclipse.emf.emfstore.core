@@ -22,6 +22,7 @@ import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.emfstore.bowling.Player;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTest;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.junit.Test;
 
 public class ResourceCrossContainmentTest extends ESTest {
@@ -33,7 +34,10 @@ public class ResourceCrossContainmentTest extends ESTest {
 		final Resource resource = resourceSet.createResource(URI.createFileURI(tempFile.getAbsolutePath()));
 		final Player player = Create.player();
 		resource.getContents().add(player);
-		getLocalProject().getModelElements().add(player);
+		RunESCommand.run(() -> {
+			getLocalProject().getModelElements().add(player);
+			return null;
+		});
 		assertEquals(player.eContainer(), getProject());
 		assertEquals(getProject().eResource(), player.eResource());
 	}

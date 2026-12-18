@@ -21,8 +21,10 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.Connecti
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.model.EMFStoreProperty;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.EMFStore;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.connection.xmlrpc.util.ShareProjectAdapter;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
@@ -52,6 +54,9 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersionSpec;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.ESAuthenticationInformation;
 import org.eclipse.emf.emfstore.server.model.ESSessionId;
@@ -121,12 +126,36 @@ public class ConnectionMock implements ConnectionManager {
 		final SessionId clonedSessionId = checkSessionId(sessionId);
 
 		if (FileBasedChangePackage.class.isInstance(changePackage)) {
-			cp = FileBasedChangePackage.class.cast(changePackage).toInMemoryChangePackage();
+			final FileBasedChangePackage fileBased = FileBasedChangePackage.class.cast(changePackage);
+			if (ServerConfiguration.useFileBasedChangePackageOnServer()) {
+				// Like the XML-RPC upload: the server gets its own file, never the client's.
+				cp = copyForServer(fileBased);
+			} else {
+				cp = fileBased.toInMemoryChangePackage();
+			}
 		}
 
 		return ModelUtil.clone(emfStore.createVersion(clonedSessionId, ModelUtil.clone(projectId),
 			ModelUtil.clone(baseVersionSpec), ModelUtil.clone(cp), ModelUtil.clone(targetBranch),
 			ModelUtil.clone(sourceVersion), ModelUtil.clone(logMessage)));
+	}
+
+	/**
+	 * Copies a client's file-based change package into a new file, as the XML-RPC upload does, so
+	 * the server never reads or moves the client's own file.
+	 */
+	private static FileBasedChangePackage copyForServer(FileBasedChangePackage changePackage) {
+		final FileBasedChangePackage copy = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
+		copy.initialize(FileUtil.createLocationForTemporaryChangePackage());
+		final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+		try {
+			for (final AbstractOperation operation : operations.iterable()) {
+				copy.add(ModelUtil.clone(operation));
+			}
+		} finally {
+			operations.close();
+		}
+		return copy;
 	}
 
 	public PrimaryVersionSpec resolveVersionSpec(final SessionId sessionId, final ProjectId projectId,

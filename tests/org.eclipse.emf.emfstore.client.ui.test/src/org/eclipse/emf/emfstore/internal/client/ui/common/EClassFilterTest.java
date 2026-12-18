@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTest;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Add;
@@ -92,7 +93,7 @@ public class EClassFilterTest extends ESTest {
 		final TestElement testElement = Create.testElement();
 		Add.toProject(getLocalProject(), testElement);
 		Add.toProject(getLocalProject(), Create.testElement());
-		operationHandle.end(NAME, DESC, getProject().getModelElementId(testElement));
+		end(operationHandle, testElement);
 		final List<AbstractOperation> operations = forceGetOperations();
 		assertEquals(1, operations.size());
 		assertFalse(eClassFilter.involvesOnlyFilteredEClasses(getProject(), operations.get(0)));
@@ -106,7 +107,7 @@ public class EClassFilterTest extends ESTest {
 		final TestElement testElement = Create.testElement();
 		Add.toProject(getLocalProject(), testElement);
 		Add.toProject(getLocalProject(), Create.testType());
-		operationHandle.end(NAME, DESC, getProject().getModelElementId(testElement));
+		end(operationHandle, testElement);
 		final List<AbstractOperation> operations = forceGetOperations();
 		assertEquals(1, operations.size());
 		assertFalse(eClassFilter.involvesOnlyFilteredEClasses(getProject(), operations.get(0)));
@@ -120,7 +121,7 @@ public class EClassFilterTest extends ESTest {
 		final TestType testElement = Create.testType();
 		Add.toProject(getLocalProject(), testElement);
 		Add.toProject(getLocalProject(), Create.testElement());
-		operationHandle.end(NAME, DESC, getProject().getModelElementId(testElement));
+		end(operationHandle, testElement);
 		final List<AbstractOperation> operations = forceGetOperations();
 		assertEquals(1, operations.size());
 		assertFalse(eClassFilter.involvesOnlyFilteredEClasses(getProject(), operations.get(0)));
@@ -134,7 +135,7 @@ public class EClassFilterTest extends ESTest {
 		final TestType testElement = Create.testType();
 		Add.toProject(getLocalProject(), testElement);
 		Add.toProject(getLocalProject(), Create.testType());
-		operationHandle.end(NAME, DESC, getProject().getModelElementId(testElement));
+		end(operationHandle, testElement);
 		final List<AbstractOperation> operations = forceGetOperations();
 		assertEquals(1, operations.size());
 		assertFalse(eClassFilter.involvesOnlyFilteredEClasses(getProject(), operations.get(0)));
@@ -148,7 +149,7 @@ public class EClassFilterTest extends ESTest {
 		final TestElement testElement = Create.testElement();
 		Add.toProject(getLocalProject(), testElement);
 		Add.toProject(getLocalProject(), Create.testElement());
-		operationHandle.end(NAME, DESC, getProject().getModelElementId(testElement));
+		end(operationHandle, testElement);
 		final List<AbstractOperation> operations = forceGetOperations();
 		assertEquals(1, operations.size());
 		assertTrue(eClassFilter.involvesOnlyFilteredEClasses(getProject(), operations.get(0)));
@@ -257,7 +258,7 @@ public class EClassFilterTest extends ESTest {
 				return null;
 			}
 		});
-		operationHandle.end(NAME, DESC, getProject().getModelElementId(testElement));
+		end(operationHandle, testElement);
 		final List<AbstractOperation> operations = forceGetOperations();
 		assertEquals(1, operations.size());
 		assertFalse(eClassFilter.involvesOnlyFilteredEClasses(getProject(), operations.get(0)));
@@ -278,7 +279,7 @@ public class EClassFilterTest extends ESTest {
 				return null;
 			}
 		});
-		operationHandle.end(NAME, DESC, getProject().getModelElementId(testElement));
+		end(operationHandle, testElement);
 		final List<AbstractOperation> operations = forceGetOperations();
 		assertEquals(1, operations.size());
 		assertTrue(eClassFilter.involvesOnlyFilteredEClasses(getProject(), operations.get(0)));
@@ -303,6 +304,20 @@ public class EClassFilterTest extends ESTest {
 			}
 		};
 		return filter;
+	}
+
+	/**
+	 * Ends the composite operation inside a command, as real callers do: ending it writes the
+	 * operation into the project, which a transactional editing domain allows only in a write
+	 * transaction.
+	 */
+	private void end(final CompositeOperationHandle operationHandle, final EObject mainElement) {
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() throws Exception {
+				operationHandle.end(NAME, DESC, getProject().getModelElementId(mainElement));
+				return null;
+			}
+		});
 	}
 
 	private static ESClassFilter createTestElementESClassFilter() {

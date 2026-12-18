@@ -16,6 +16,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTest;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.junit.Test;
@@ -34,13 +35,19 @@ public class OneToOneContainmentTest extends ESTest {
 	public void addIssueSolution() {
 
 		final TestElement issue = Create.testElement();
-		getProject().addModelElement(issue);
+		RunESCommand.run(() -> {
+			getProject().addModelElement(issue);
+			return null;
+		});
 
 		assertTrue(getProject().contains(issue));
 		assertEquals(getProject(), ModelUtil.getProject(issue));
 
 		final TestElement solution = Create.testElement();
-		issue.setContainedElement(solution);
+		RunESCommand.run(() -> {
+			issue.setContainedElement(solution);
+			return null;
+		});
 
 		assertTrue(getProject().contains(solution));
 		assertEquals(getProject(), ModelUtil.getProject(solution));
