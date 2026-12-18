@@ -15,6 +15,7 @@ import org.eclipse.emf.emfstore.internal.client.test.caching.AllCachingTests;
 import org.eclipse.emf.emfstore.internal.client.test.common.AllCommonTests;
 import org.eclipse.emf.emfstore.internal.client.test.connectionmanager.SessionManagerTest;
 import org.eclipse.emf.emfstore.internal.client.test.persistence.AllPersistenceTests;
+import org.eclipse.emf.emfstore.internal.client.test.sync.TwoClientsTest;
 import org.eclipse.emf.emfstore.internal.client.test.workspace.AllWorkspaceTests;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -30,7 +31,8 @@ import org.junit.runners.Suite;
 	AllCommonTests.class,
 	AllPersistenceTests.class,
 	AllWorkspaceTests.class,
-	SessionManagerTest.class
+	SessionManagerTest.class,
+	TwoClientsTest.class
 })
 public class AllTests {
 
