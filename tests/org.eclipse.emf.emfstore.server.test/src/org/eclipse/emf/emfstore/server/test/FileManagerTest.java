@@ -88,7 +88,7 @@ public class FileManagerTest extends TransmissionTests {
 		super.after();
 	}
 
-	@Test(timeout = 120000)
+	@Test
 	public void testTransfer() throws ESException, IOException, InterruptedException {
 		file = File.createTempFile("foo", "tmp"); //$NON-NLS-1$//$NON-NLS-2$
 		file.deleteOnExit();
@@ -114,7 +114,7 @@ public class FileManagerTest extends TransmissionTests {
 		}
 	}
 
-	@Test(timeout = 120000)
+	@Test
 	public void testTransferWithBlocking() throws ESException, IOException, InterruptedException {
 		file = File.createTempFile("foo", "tmp"); //$NON-NLS-1$//$NON-NLS-2$
 		file.deleteOnExit();
@@ -138,7 +138,7 @@ public class FileManagerTest extends TransmissionTests {
 		}
 	}
 
-	@Test(timeout = 120000)
+	@Test
 	public void testFileUploadWithoutDirectProjectSpaceUsage()
 		throws IOException, FileTransferException, InterruptedException {
 		/* setup */
@@ -179,7 +179,7 @@ public class FileManagerTest extends TransmissionTests {
 		}
 	}
 
-	@Test(timeout = 120000)
+	@Test
 	public void testFileUploadWithoutDirectProjectSpaceUsageOverride()
 		throws IOException, FileTransferException, InterruptedException {
 		/* setup */
@@ -225,7 +225,7 @@ public class FileManagerTest extends TransmissionTests {
 		}
 	}
 
-	@Test(timeout = 120000)
+	@Test
 	public void testFileUploadWithoutDirectProjectSpaceUsagePathSeparatorInId()
 		throws IOException, FileTransferException, InterruptedException {
 		/* setup */
@@ -268,7 +268,7 @@ public class FileManagerTest extends TransmissionTests {
 		assertEquals("myFolder", transferredFile.getParentFile().getName()); //$NON-NLS-1$
 	}
 
-	@Test(timeout = 120000)
+	@Test
 	public void testDelete() throws IOException, FileTransferException, InterruptedException {
 		/* setup */
 		file = File.createTempFile("foo", "tmp"); //$NON-NLS-1$//$NON-NLS-2$

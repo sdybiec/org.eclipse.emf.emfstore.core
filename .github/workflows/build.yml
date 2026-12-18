@@ -20,7 +20,7 @@ jobs:
 
       - name: Build and test
         # The UI test harness needs a display.
-        run: xvfb-run -a mvn -B -fae -f releng/emfstore-parent/pom.xml clean verify -Dmaven.javadoc.skip
+        run: xvfb-run -a mvn -B -e -fae -f releng/emfstore-parent/pom.xml clean verify -Dmaven.javadoc.skip
 
       - name: Upload test reports
         if: always()
