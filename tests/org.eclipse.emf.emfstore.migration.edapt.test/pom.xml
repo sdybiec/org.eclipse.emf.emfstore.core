@@ -32,7 +32,9 @@
                     <useUIThread>false</useUIThread>
                     <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
                     </argLine>
-                    <testFailureIgnore>true</testFailureIgnore>
+                    <!-- The plain run must pass. -->
+                    <testFailureIgnore>false</testFailureIgnore>
+                    <skip>${emfstore.tests.default.skip}</skip>
                 </configuration>
             </plugin>
         </plugins>

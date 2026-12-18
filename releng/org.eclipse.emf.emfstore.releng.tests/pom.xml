@@ -14,6 +14,13 @@
 	<version>1.10.0-SNAPSHOT</version>
 	<packaging>pom</packaging>
 
+	<properties>
+		<!-- Skip the plain test runs (default-test and the UI integration run). -->
+		<emfstore.tests.default.skip>false</emfstore.tests.default.skip>
+		<!-- Skip the TED, in-memory and server file-based change package runs. -->
+		<emfstore.tests.variants.skip>false</emfstore.tests.variants.skip>
+	</properties>
+
 	<modules>
 		<module>../../tests/org.eclipse.emf.emfstore.fuzzy.emf.test</module>
 	    <module>../../tests/org.eclipse.emf.emfstore.fuzzy.emf.diff.test</module>

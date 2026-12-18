@@ -152,7 +152,9 @@
 				<argLine>
 					${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
 				</argLine>
-				<testFailureIgnore>true</testFailureIgnore>
+				<!-- The plain run must pass. -->
+                    <testFailureIgnore>false</testFailureIgnore>
+                    <skip>${emfstore.tests.default.skip}</skip>
 				<!-- Plugins to be loaded to the osgi runtime -->
 				<dependencies>
 					<dependency>
@@ -314,6 +316,8 @@
 							-Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
 						</argLine>
 						<testFailureIgnore>true</testFailureIgnore>
+                            <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
+                            <skip>${emfstore.tests.variants.skip}</skip>
 
 						<dependencies>
 							<dependency>
@@ -504,6 +508,8 @@
                             <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.inMemoryChangePackage=true -Xms40m -Xmx512m
                             </argLine>
                             <testFailureIgnore>true</testFailureIgnore>
+                            <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
+                            <skip>${emfstore.tests.variants.skip}</skip>
 
                             <dependencies>
                                 <dependency>

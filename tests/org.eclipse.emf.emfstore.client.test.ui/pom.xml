@@ -151,7 +151,9 @@
 					<useUIHarness>true</useUIHarness>
 					<useUIThread>false</useUIThread>
 					<argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m</argLine>
-					<testFailureIgnore>true</testFailureIgnore>
+					<!-- The plain run must pass. -->
+                    <testFailureIgnore>false</testFailureIgnore>
+                    <skip>${emfstore.tests.default.skip}</skip>
 					<!-- Plugins to be loaded to the osgi runtime -->
 					<dependencies>
 						<dependency>
@@ -325,6 +327,8 @@
 							<useUIThread>false</useUIThread>
 							<argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m</argLine>
 							<testFailureIgnore>true</testFailureIgnore>
+                            <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
+                            <skip>${emfstore.tests.variants.skip}</skip>
 
 							<dependencies>
 								<dependency>
@@ -523,6 +527,8 @@
                             <useUIThread>false</useUIThread>
                             <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m -Demfstore.inMemoryChangePackage=true </argLine>
                             <testFailureIgnore>true</testFailureIgnore>
+                            <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
+                            <skip>${emfstore.tests.variants.skip}</skip>
 
                             <dependencies>
                                 <dependency>
@@ -715,7 +721,8 @@
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
                             <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m</argLine>
-                            <testFailureIgnore>true</testFailureIgnore>
+                            <testFailureIgnore>false</testFailureIgnore>
+                            <skip>${emfstore.tests.default.skip}</skip>
                             <dependencies>
                                 <dependency>
                                     <type>eclipse-plugin</type>
@@ -907,6 +914,8 @@
                             <useUIThread>false</useUIThread>
                             <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m -Demfstore.server.fileBasedChangePackage=true</argLine>
                             <testFailureIgnore>true</testFailureIgnore>
+                            <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
+                            <skip>${emfstore.tests.variants.skip}</skip>
 
                             <dependencies>
                                 <dependency>
