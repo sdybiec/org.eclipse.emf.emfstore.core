@@ -13,7 +13,8 @@
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 		<tycho-version>5.0.4</tycho-version>
 		<junit-version>4.8.2</junit-version>
-		<maven-checkstyle-version>2.10</maven-checkstyle-version>
+		<maven-checkstyle-version>3.6.0</maven-checkstyle-version>
+		<checkstyle-version>14.5.0</checkstyle-version>
 		<jacoco-version>0.8.14</jacoco-version>
 		<javadoc-version>2.10.4</javadoc-version>
 		<javadoc-title>EMFStore 1.10.0 API</javadoc-title>
@@ -155,11 +156,7 @@
 						</environment>
 					</environments>
 					<target>
-						<artifact>
-							<groupId>org.eclipse.emf.emfstore</groupId>
-							<artifactId>emfstore</artifactId>
-							<version>${emfstore-version}</version>
-						</artifact>
+						<file>${maven.multiModuleProjectDirectory}/releng/_target/emfstore.target</file>
 					</target>
 				</configuration>
 			</plugin>
@@ -200,12 +197,22 @@
 						<phase>compile</phase>
 					</execution>
 				</executions>
+				<dependencies>
+					<dependency>
+						<groupId>com.puppycrawl.tools</groupId>
+						<artifactId>checkstyle</artifactId>
+						<version>${checkstyle-version}</version>
+					</dependency>
+				</dependencies>
 				<configuration>
 					<failOnViolation>false</failOnViolation>
-					<configLocation>http://download.eclipse.org/ecp/config/esmCheckstyle.xml</configLocation>
-					<suppressionsFileExpression>checkstyle.suppressions.file</suppressionsFileExpression>
-					<suppressionsLocation>http://download.eclipse.org/ecp/config/suppressions.xml</suppressionsLocation>
-					<propertyExpansion>samedir=${basedir}/../../EMFStoreDeveloper/coding</propertyExpansion>
+					<consoleOutput>false</consoleOutput>
+					<sourceDirectories>
+						<sourceDirectory>${project.basedir}/src</sourceDirectory>
+					</sourceDirectories>
+					<configLocation>${maven.multiModuleProjectDirectory}/releng/emfstore-parent/esmCheckstyle.xml</configLocation>
+					<propertyExpansion>samedir=${maven.multiModuleProjectDirectory}/EMFStoreDeveloper/coding
+checkstyle.suppressions.file=${maven.multiModuleProjectDirectory}/releng/emfstore-parent/checkstyle-suppressions.xml</propertyExpansion>
 				</configuration>
 			</plugin>
 

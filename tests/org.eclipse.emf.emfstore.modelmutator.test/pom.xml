@@ -25,8 +25,8 @@
                 </goals>
                 
                 <configuration>
-                    <testSuite>org.eclipse.emf.emfstore.internal.modelmutator.mutation</testSuite>
-                    <testClass>org.eclipse.emf.emfstore.internal.modelmutator.mutation.AllMutationTests</testClass>
+                    <testSuite>org.eclipse.emf.emfstore.modelmutator.test</testSuite>
+                    <testClass>org.eclipse.emf.emfstore.modelmutator.test.AllMutationTests</testClass>
                     <useUIHarness>true</useUIHarness>
                     <useUIThread>false</useUIThread>
                     <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
