@@ -164,6 +164,7 @@ public class ChangePackageUtilTest extends ESTestWithLoggedInUserMock {
 		assertTrue(next.isLast());
 	}
 
+	@Ignore("Bug 502224 changed splitting to whole lines of the change package file, not root operations")
 	@Test
 	public void shouldConsiderRootOperationBoundariesOfMultipleOperations() {
 		final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
