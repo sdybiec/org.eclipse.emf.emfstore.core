@@ -14,6 +14,22 @@
   <artifactId>org.eclipse.emf.emfstore.client.api.test</artifactId>
   <version>1.10.0-SNAPSHOT</version>
   <packaging>eclipse-test-plugin</packaging>
+  <!-- Build the editing-domain bundles before this module and make them available
+       to the TED test executions, without adding them to the default test runtime. -->
+  <dependencies>
+    <dependency>
+      <groupId>org.eclipse.emf.emfstore</groupId>
+      <artifactId>org.eclipse.emf.emfstore.client.transaction</artifactId>
+      <version>1.10.0-SNAPSHOT</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.emf.emfstore</groupId>
+      <artifactId>org.eclipse.emf.emfstore.client.ui.transaction</artifactId>
+      <version>1.10.0-SNAPSHOT</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
 
     <build>
         <plugins>
