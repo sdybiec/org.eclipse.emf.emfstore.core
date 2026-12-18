@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<xmi:XMI xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"/>
-<org.eclipse.emf.emfstore.internal.server.model.versioning:ChangePackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:org.eclipse.emf.emfstore.internal.server.model.versioning="http://eclipse.org/emf/emfstore/server/model/versioning" xmlns:org.eclipse.emf.emfstore.internal.server.model.versioning.operations="http://eclipse.org/emf/emfstore/server/model/versioning/operations">
-<operations>
-<org.eclipse.emf.emfstore.internal.server.model.versioning.operations:AttributeOperation xmlns:org.eclipse.emf.emfstore.internal.server.model.versioning.operations="http://eclipse.org/emf/emfstore/server/model/versioning/operations" identifier="_QiJuovs0EfG8hdAPgGJXAA" clientDate="2026-12-18T22:42:09.162+0000" featureName="name" oldValue="ACED00057400036F6E65" newValue="ACED000574000374776F">
-  <modelElementId id="_QiBy0Ps0EfG8hdAPgGJXAA"/>
-</org.eclipse.emf.emfstore.internal.server.model.versioning.operations:AttributeOperation>
-</operations>
-</org.eclipse.emf.emfstore.internal.server.model.versioning:ChangePackage>
