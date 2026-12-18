@@ -13,10 +13,14 @@ package org.eclipse.emf.emfstore.client.util;
 
 import java.util.concurrent.Callable;
 
+import org.eclipse.emf.common.command.CommandStack;
+import org.eclipse.emf.edit.domain.EditingDomain;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommandWithException;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommandWithResult;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommandWithResultAndException;
+import org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 
 /**
@@ -121,6 +125,78 @@ public final class RunESCommand {
 				throw cmd.getException();
 			}
 		}
+
+		/**
+		 * Runs code that only reads the model, without a command. Under a transactional editing
+		 * domain it runs in a read-only transaction: it waits for another thread's write
+		 * transaction, but adds nothing to the undo history and sends no change notifications.
+		 * Without one, it calls the code directly.
+		 *
+		 * @param exceptionType the type of the exception the callable may throw
+		 * @param callable the code to run; it must not change the model
+		 * @param <T> the result type
+		 * @param <E> the exception type
+		 * @return the callable's result
+		 * @throws E if the callable throws it
+		 */
+		public static <T, E extends Exception> T runReadOnly(final Class<E> exceptionType,
+			final Callable<T> callable) throws E {
+			try {
+				return readExclusively(callable);
+				// BEGIN SUPRESS CATCH EXCEPTION
+			} catch (final Exception e) {
+				// END SUPRESS CATCH EXCEPTION
+				if (exceptionType.isInstance(e)) {
+					throw exceptionType.cast(e);
+				}
+				throw asRuntimeException(e);
+			}
+		}
+	}
+
+	/**
+	 * Runs code that only reads the model, without a command. Under a transactional editing domain
+	 * it runs in a read-only transaction: it waits for another thread's write transaction, but adds
+	 * nothing to the undo history and sends no change notifications. Without one, it calls the code
+	 * directly.
+	 *
+	 * <p>
+	 * Unlike {@link #runWithResult(Callable)}, an exception is not logged and swallowed: a runtime
+	 * exception is rethrown as it is, any other exception wrapped in a {@link RuntimeException}.
+	 * </p>
+	 *
+	 * @param callable the code to run; it must not change the model
+	 * @param <T> the result type
+	 * @return the callable's result
+	 */
+	public static <T> T runReadOnly(final Callable<T> callable) {
+		try {
+			return readExclusively(callable);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final Exception e) {
+			// END SUPRESS CATCH EXCEPTION
+			throw asRuntimeException(e);
+		}
+	}
+
+	private static <T> T readExclusively(final Callable<T> callable) throws Exception {
+		final EditingDomain editingDomain = ESWorkspaceProviderImpl.getInstance().getEditingDomain();
+		final CommandStack commandStack = editingDomain == null ? null : editingDomain.getCommandStack();
+		if (commandStack instanceof ExclusiveReader) {
+			return ((ExclusiveReader) commandStack).runExclusive(callable);
+		}
+		return callable.call();
+	}
+
+	private static RuntimeException asRuntimeException(Exception e) {
+		if (e instanceof InterruptedException) {
+			// interrupted while waiting for the transaction: keep the interrupt for the caller
+			Thread.currentThread().interrupt();
+		}
+		if (e instanceof RuntimeException) {
+			return (RuntimeException) e;
+		}
+		return new RuntimeException(e);
 	}
 
 	/**

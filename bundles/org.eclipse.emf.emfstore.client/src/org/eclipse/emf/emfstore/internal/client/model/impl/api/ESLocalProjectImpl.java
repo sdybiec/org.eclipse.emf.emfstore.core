@@ -101,7 +101,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public ESGlobalProjectId getGlobalProjectId() {
 		checkIsShared();
-		return RunESCommand.runWithResult(new Callable<ESGlobalProjectId>() {
+		return RunESCommand.runReadOnly(new Callable<ESGlobalProjectId>() {
 			public ESGlobalProjectId call() throws Exception {
 				return toInternalAPI().getProjectId().toAPI();
 			}
@@ -115,7 +115,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 * @see org.eclipse.emf.emfstore.client.ESProject#getProjectName()
 	 */
 	public String getProjectName() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnly(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getProjectName();
 			}
@@ -269,7 +269,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public EObject getModelElement(ESModelElementId modelElementId) {
 		final ModelElementId internalId = ((ESModelElementIdImpl) modelElementId).toInternalAPI();
-		return RunESCommand.runWithResult(new Callable<EObject>() {
+		return RunESCommand.runReadOnly(new Callable<EObject>() {
 			public EObject call() throws Exception {
 				return toInternalAPI().getProject().get(internalId);
 			}
@@ -299,7 +299,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 * @see org.eclipse.emf.emfstore.common.model.ESObjectContainer#getModelElements()
 	 */
 	public EList<EObject> getModelElements() {
-		return RunESCommand.runWithResult(new Callable<EList<EObject>>() {
+		return RunESCommand.runReadOnly(new Callable<EList<EObject>>() {
 			public EList<EObject> call() throws Exception {
 				return toInternalAPI().getProject().getModelElements();
 			}
@@ -313,7 +313,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 * @see org.eclipse.emf.emfstore.common.model.ESObjectContainer#getAllModelElements()
 	 */
 	public Set<EObject> getAllModelElements() {
-		return RunESCommand.runWithResult(new Callable<Set<EObject>>() {
+		return RunESCommand.runReadOnly(new Callable<Set<EObject>>() {
 			public Set<EObject> call() throws Exception {
 				return toInternalAPI().getProject().getAllModelElements();
 			}
@@ -329,7 +329,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public <T extends EObject> Set<T> getAllModelElementsByClass(final Class<T> modelElementClass,
 		final Boolean includeSubclasses) {
-		return RunESCommand.runWithResult(new Callable<Set<T>>() {
+		return RunESCommand.runReadOnly(new Callable<Set<T>>() {
 			public Set<T> call() throws Exception {
 				return toInternalAPI().getProject().getAllModelElementsByClass(modelElementClass, includeSubclasses);
 			}
@@ -343,7 +343,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 * @see org.eclipse.emf.emfstore.common.model.ESObjectContainer#getAllModelElementsByClass(java.lang.Class)
 	 */
 	public <T extends EObject> Set<T> getAllModelElementsByClass(final Class<T> modelElementClass) {
-		return RunESCommand.runWithResult(new Callable<Set<T>>() {
+		return RunESCommand.runReadOnly(new Callable<Set<T>>() {
 			public Set<T> call() throws Exception {
 				return toInternalAPI().getProject().getAllModelElementsByClass(modelElementClass);
 			}
@@ -593,7 +593,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getUsersession()
 	 */
 	public ESUsersessionImpl getUsersession() {
-		return RunESCommand.runWithResult(new Callable<ESUsersessionImpl>() {
+		return RunESCommand.runReadOnly(new Callable<ESUsersessionImpl>() {
 			public ESUsersessionImpl call() throws Exception {
 				if (toInternalAPI().getUsersession() == null) {
 					return null;
@@ -611,7 +611,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public ESPrimaryVersionSpec getBaseVersion() {
 		checkIsShared();
-		return RunESCommand.runWithResult(new Callable<ESPrimaryVersionSpec>() {
+		return RunESCommand.runReadOnly(new Callable<ESPrimaryVersionSpec>() {
 			public ESPrimaryVersionSpec call() throws Exception {
 				final PrimaryVersionSpec baseVersion = toInternalAPI().getBaseVersion();
 				return baseVersion != null ? baseVersion.toAPI() : null;
@@ -627,7 +627,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public Date getLastUpdated() {
 		checkIsShared();
-		return RunESCommand.runWithResult(new Callable<Date>() {
+		return RunESCommand.runReadOnly(new Callable<Date>() {
 			public Date call() throws Exception {
 				return toInternalAPI().getLastUpdated();
 			}
@@ -642,7 +642,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public List<String> getRecentLogMessages() {
 		checkIsShared();
-		return RunESCommand.runWithResult(new Callable<List<String>>() {
+		return RunESCommand.runReadOnly(new Callable<List<String>>() {
 			public List<String> call() throws Exception {
 				return toInternalAPI().getOldLogMessages();
 			}
@@ -773,7 +773,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getLocalProjectId()
 	 */
 	public ESLocalProjectId getLocalProjectId() {
-		return RunESCommand.runWithResult(new Callable<ESLocalProjectId>() {
+		return RunESCommand.runReadOnly(new Callable<ESLocalProjectId>() {
 			public ESLocalProjectId call() throws Exception {
 				return new ESLocalProjectIdImpl(toInternalAPI().getIdentifier());
 			}

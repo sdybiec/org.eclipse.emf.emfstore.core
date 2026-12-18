@@ -11,7 +11,10 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.transaction;
 
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
+import java.util.concurrent.Callable;
 
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.emf.common.command.Command;
@@ -20,6 +23,7 @@ import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands.EMFStoreCommandNotifier;
 import org.eclipse.emf.emfstore.internal.client.model.util.AbstractEMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader;
 import org.eclipse.emf.transaction.RecordingCommand;
 import org.eclipse.emf.transaction.RollbackException;
 import org.eclipse.emf.transaction.TransactionalEditingDomain;
@@ -30,10 +34,35 @@ import org.eclipse.emf.transaction.TransactionalEditingDomain;
  * @author koegel
  */
 public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransactionalCommandStackImpl implements
-	ESCommandStack {
+	ESCommandStack, ExclusiveReader {
 
 	private Command currentCommand;
 	private final EMFStoreCommandNotifier notifier;
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader#runExclusive(java.util.concurrent.Callable)
+	 */
+	public <T> T runExclusive(final Callable<T> callable) throws Exception {
+		final List<T> result = new ArrayList<T>(1);
+		final List<Exception> failure = new ArrayList<Exception>(1);
+		getDomain().runExclusive(new Runnable() {
+			public void run() {
+				try {
+					result.add(callable.call());
+					// BEGIN SUPRESS CATCH EXCEPTION
+				} catch (final Exception e) {
+					// END SUPRESS CATCH EXCEPTION
+					failure.add(e);
+				}
+			}
+		});
+		if (!failure.isEmpty()) {
+			throw failure.get(0);
+		}
+		return result.get(0);
+	}
 
 	/**
 	 * Default Constructor.
