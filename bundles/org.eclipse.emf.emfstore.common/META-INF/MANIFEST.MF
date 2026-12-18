@@ -62,7 +62,7 @@ Export-Package: com.google.common.base;version="10.0.1",
    org.eclipse.emf.emfstore.client.recording.test,
    org.eclipse.emf.emfstore.client.test"
 Bundle-Vendor: Eclipse Modeling Project
-Bundle-RequiredExecutionEnvironment: J2SE-1.5
+Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ClassPath: .,
  lib/org.apache.commons.lang_2.4.0.v201005080502.jar,
  lib/org.apache.commons.io_2.2.0.v201405211200.jar,

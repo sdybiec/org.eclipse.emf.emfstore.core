@@ -233,20 +233,6 @@ litigation.
       <import plugin="org.eclipse.emf.emfstore.examplemodel" version="0.0.0" match="compatible"/>
       <import plugin="org.eclipse.emf.edit" version="2.9.0" match="compatible"/>
       <import plugin="org.eclipse.core.runtime"/>
-      <import plugin="org.eclipse.emf.emfstore.client" version="0.0.0" match="greaterOrEqual"/>
-      <import plugin="org.eclipse.emf.emfstore.client.model.edit" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.modelmutator" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.common.model.edit" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.server.model.edit" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.core.resources" version="3.5.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.test.common" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.test.model" version="1.0.0" match="greaterOrEqual"/>
-      <import plugin="org.eclipse.emf.emfstore.client" version="0.0.0" match="compatible"/>
-      <import plugin="org.junit" version="4.11.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.examplemodel" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.edit" version="2.9.0" match="compatible"/>
-      <import plugin="org.eclipse.core.runtime"/>
-      <import plugin="org.eclipse.emf.emfstore.client" version="0.0.0" match="greaterOrEqual"/>
    </requires>
 
    <plugin
