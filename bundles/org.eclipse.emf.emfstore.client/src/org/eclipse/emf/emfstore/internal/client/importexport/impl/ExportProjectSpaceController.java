@@ -111,6 +111,11 @@ public class ExportProjectSpaceController extends ProjectSpaceBasedExportControl
 		final Project clonedProject = ModelUtil.clone(getProjectSpace().getProject());
 		copiedProjectSpace.setProject(clonedProject);
 
+		// Export the local changes themselves. A file-based change package only refers to this project space's
+		// operations file, which an import would otherwise take over from this project space.
+		copiedProjectSpace.setLocalChangePackage(
+			LocalChangePackageCopier.copyToMemory(getProjectSpace().getLocalChangePackage()));
+
 		ResourceHelper.putElementIntoNewResourceWithProject(file.getAbsolutePath(), copiedProjectSpace,
 			copiedProjectSpace.getProject());
 	}

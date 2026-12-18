@@ -101,6 +101,28 @@ public class ImportExportTest extends ESTest {
 	}
 
 	@Test
+	public void testExportImportProjectSpaceKeepsLocalChanges() throws IOException {
+		ProjectUtil.addElement(getLocalProject(), Create.testElement("A")); //$NON-NLS-1$
+		ProjectUtil.addElement(getLocalProject(), Create.testElement("B")); //$NON-NLS-1$
+		final int localChanges = getProjectSpace().getLocalChangePackage().size();
+		assertTrue(localChanges > 0);
+
+		temp = File.createTempFile("projectSpace", ExportImportDataUnits.ProjectSpace.getExtension()); //$NON-NLS-1$
+		new ExportImportControllerExecutor(temp, new NullProgressMonitor())
+			.execute(ExportImportControllerFactory.Export.getExportProjectSpaceController(getProjectSpace()));
+		new ExportImportControllerExecutor(temp, new NullProgressMonitor())
+			.execute(ExportImportControllerFactory.Import.getImportProjectSpaceController());
+
+		final ProjectSpace imported = ESWorkspaceProviderImpl.getInstance().getInternalWorkspace()
+			.getProjectSpaces().get(1);
+		// the import carries the local changes
+		assertEquals(localChanges, imported.getLocalChangePackage().size());
+		assertEquals(getProject().getModelElements().size(), imported.getProject().getModelElements().size());
+		// and the exporting project space keeps its own
+		assertEquals(localChanges, getProjectSpace().getLocalChangePackage().size());
+	}
+
+	@Test
 	public void testDuplicateImportOfProjectSpace() throws IOException {
 		temp = File.createTempFile("projectSpace", ExportImportDataUnits.ProjectSpace.getExtension());
 		new ExportImportControllerExecutor(temp, new NullProgressMonitor())
