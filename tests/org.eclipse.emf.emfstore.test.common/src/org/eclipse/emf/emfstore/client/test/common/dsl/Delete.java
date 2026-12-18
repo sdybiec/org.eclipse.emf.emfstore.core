@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.Callable;
 
-import org.apache.commons.io.IOExceptionWithCause;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
@@ -157,7 +156,7 @@ public final class Delete {
 				try {
 					Thread.sleep(100);
 				} catch (final InterruptedException ex) {
-					throw new IOExceptionWithCause(ex);
+					throw new IOException(ex);
 				}
 			}
 		} while (deletionAttempt < DELETION_RETRIES && ioException != null);
