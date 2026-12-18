@@ -96,7 +96,10 @@ public class ChangePackageUtilTest extends ESTestWithLoggedInUserMock {
 		Add.toProject(getLocalProject(), bar);
 		Add.toProject(getLocalProject(), baz);
 
-		final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
+		// Split the project's own change package. A new FileBasedChangePackage has no file, so its
+		// iterator reads "null.temp" from the working directory and passes only if one is left over.
+		final FileBasedChangePackage changePackage = (FileBasedChangePackage) getProjectSpace()
+			.getLocalChangePackage();
 		final Iterator<ChangePackageEnvelope> it = ChangePackageUtil.splitChangePackage(changePackage, 2);
 
 		assertTrue(it.hasNext());
