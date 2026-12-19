@@ -212,6 +212,27 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	boolean isShared();
 
 	/**
+	 * Whether an update or merge is applying operations to this project. While it is, model changes
+	 * made by other code, for example a listener reacting to a notification, are neither recorded nor
+	 * sent, and the update fails rather than end in a checksum error. A listener that must change the
+	 * model in response should check this and pass its work to {@link #runAfterIncomingChanges(Runnable)}.
+	 *
+	 * @return {@code true} while an update or merge applies operations
+	 * @since 1.10
+	 */
+	boolean isApplyingChanges();
+
+	/**
+	 * Runs work that changes the model once an update has applied incoming changes and reapplied local
+	 * ones. The work runs with change recording on, on the updating thread and inside the update's
+	 * command, so its changes become local changes like any edit. If the work fails, the update is rolled
+	 * back. Outside an update the work runs at once, inside a command.
+	 *
+	 * @param work the work to run
+	 * @since 1.10
+	 */
+	void runAfterIncomingChanges(Runnable work);
+	/**
 	 * Returns the {@link ESUsersession} associated with this project, if any.
 	 *
 	 * @return the user session associated with this project, or {@code null}, if no such session is available

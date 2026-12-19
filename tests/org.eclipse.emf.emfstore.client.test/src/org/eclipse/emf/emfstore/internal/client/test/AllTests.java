@@ -16,6 +16,7 @@ import org.eclipse.emf.emfstore.internal.client.test.common.AllCommonTests;
 import org.eclipse.emf.emfstore.internal.client.test.connectionmanager.SessionManagerTest;
 import org.eclipse.emf.emfstore.internal.client.test.persistence.AllPersistenceTests;
 import org.eclipse.emf.emfstore.internal.client.test.sync.CommitWhileEditingTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.ForeignChangeGuardTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ServerCallsWithoutWriteLockTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.TwoClientsTest;
 import org.eclipse.emf.emfstore.internal.client.test.workspace.AllWorkspaceTests;
@@ -36,7 +37,8 @@ import org.junit.runners.Suite;
 	SessionManagerTest.class,
 	TwoClientsTest.class,
 	CommitWhileEditingTest.class,
-	ServerCallsWithoutWriteLockTest.class
+	ServerCallsWithoutWriteLockTest.class,
+	ForeignChangeGuardTest.class
 })
 public class AllTests {
 

@@ -32,10 +32,14 @@ import java.util.concurrent.Callable;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.notify.Adapter;
+import org.eclipse.emf.common.notify.Notifier;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature.Setting;
+import org.eclipse.emf.ecore.change.ChangeDescription;
+import org.eclipse.emf.ecore.change.util.ChangeRecorder;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
@@ -46,6 +50,7 @@ import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
+import org.eclipse.emf.emfstore.client.exceptions.ESForeignChangeException;
 import org.eclipse.emf.emfstore.client.handler.ESRunnableContext;
 import org.eclipse.emf.emfstore.client.observer.ESLoginObserver;
 import org.eclipse.emf.emfstore.client.observer.ESMergeObserver;
@@ -61,6 +66,7 @@ import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
+import org.eclipse.emf.emfstore.internal.client.model.changeTracking.ForeignChangeGuard;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.merging.ConflictResolver;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.notification.recording.NotificationRecorder;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
@@ -148,6 +154,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	private ECrossReferenceAdapter crossReferenceAdapter;
 	private ESRunnableContext runnableContext;
 
+	private boolean applyingChanges;
+	private ForeignChangeGuard foreignChangeGuard;
+	private final List<Runnable> afterIncomingChanges = new ArrayList<Runnable>();
 	/**
 	 * Constructor.
 	 */
@@ -254,23 +263,209 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		AbstractChangePackage myChanges, IProgressMonitor progressMonitor, boolean runChecksumCheckOnBaseSpec)
 		throws ESException {
 
-		// revert local changes
-		notifyPreRevertMyChanges(getLocalChangePackage());
-		revert();
-		notifyPostRevertMyChanges();
+		// everything the update does to the project is recorded, so a failed update can put the project
+		// back exactly as it was, including changes that other code made in response to notifications
+		final Project project = getProject();
+		final List<AbstractOperation> localOperations = copyLocalOperations();
+		final ChangeRecorder recorder = new FirstChangeRecorder(project);
+		final ForeignChangeGuard guard = new ForeignChangeGuard(
+			Configuration.getClientBehavior().getForeignChangeMode());
+		project.addIdEObjectCollectionChangeObserver(guard);
+		foreignChangeGuard = guard;
+		applyingChanges = true;
+		try {
+			// revert local changes
+			notifyPreRevertMyChanges(getLocalChangePackage());
+			guard.watch(ForeignChangeGuard.Step.REVERT_LOCAL);
+			revert();
+			guard.watch(null);
+			guard.check(false);
+			notifyPostRevertMyChanges();
 
-		// apply changes from repo. incoming (aka theirs)
-		applyChangePackages(incomingChangePackages, false);
-		if (runChecksumCheckOnBaseSpec) {
-			runChecksumTests(baseSpec, incomingChangePackages, progressMonitor);
+			// apply changes from repo. incoming (aka theirs)
+			guard.watch(ForeignChangeGuard.Step.APPLY_INCOMING);
+			applyChangePackages(incomingChangePackages, false);
+			guard.watch(null);
+			guard.check(true);
+			if (runChecksumCheckOnBaseSpec) {
+				runChecksumTests(baseSpec, progressMonitor);
+			}
+			notifyPostApplyTheirChanges(incomingChangePackages);
+
+			reapplyLocalChanges(myChanges);
+			notifyPostApplyMergedChanges(myChanges);
+
+			applyingChanges = false;
+			runQueuedWork();
+
+			setBaseVersion(baseSpec);
+			save();
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final ForeignChangeAbort e) {
+			// END SUPRESS CATCH EXCEPTION
+			rollBack(project, recorder, guard, localOperations, e.getCause());
+			throw e.getCause();
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			final ESException failure = new ESException(MessageFormat.format(
+				"Update stopped: applying the incoming changes failed ({0}). The update was rolled back.", //$NON-NLS-1$
+				e), e);
+			rollBack(project, recorder, guard, localOperations, failure);
+			// thrown as a checked exception so that an enclosing transaction keeps the rolled-back state
+			// instead of rolling back again from its own record, which a throwing listener may have cut short
+			throw failure;
+		} catch (final ESException e) {
+			rollBack(project, recorder, guard, localOperations, e);
+			throw e;
+		} finally {
+			applyingChanges = false;
+			afterIncomingChanges.clear();
+			foreignChangeGuard = null;
+			project.removeIdEObjectCollectionChangeObserver(guard);
+			recorder.dispose();
 		}
-		notifyPostApplyTheirChanges(incomingChangePackages);
+	}
 
-		reapplyLocalChanges(myChanges);
-		notifyPostApplyMergedChanges(myChanges);
+	/**
+	 * Whether an update or merge is applying operations to this project space. While it is, a change
+	 * made by other code, for example a listener reacting to a notification, is neither recorded nor
+	 * sent; use {@link #runAfterIncomingChanges(Runnable)} for such work.
+	 *
+	 * @return {@code true} while operations are applied
+	 */
+	public boolean isApplyingChanges() {
+		return applyingChanges;
+	}
 
-		setBaseVersion(baseSpec);
-		save();
+	/**
+	 * Runs the given work once incoming changes have been applied and local changes reapplied, with
+	 * change recording on, so the changes it makes become local changes. Outside an update the work runs
+	 * at once. The work runs on the updating thread, inside the update's command.
+	 *
+	 * @param work the work
+	 */
+	public void runAfterIncomingChanges(Runnable work) {
+		if (applyingChanges) {
+			afterIncomingChanges.add(work);
+		} else {
+			work.run();
+		}
+	}
+
+	/**
+	 * Lets the operation-applying loop stop an update in strict mode right after the operation whose
+	 * notification led to a foreign change.
+	 *
+	 * @throws ForeignChangeAbort if the update must stop now
+	 */
+	void checkForeignChangesAfterOperation() {
+		final ForeignChangeGuard guard = foreignChangeGuard;
+		if (guard == null) {
+			return;
+		}
+		try {
+			guard.check(false);
+		} catch (final ESForeignChangeException e) {
+			throw new ForeignChangeAbort(e);
+		}
+	}
+
+	private void runQueuedWork() {
+		while (!afterIncomingChanges.isEmpty()) {
+			final List<Runnable> work = new ArrayList<Runnable>(afterIncomingChanges);
+			afterIncomingChanges.clear();
+			for (final Runnable runnable : work) {
+				runnable.run();
+			}
+		}
+	}
+
+	private List<AbstractOperation> copyLocalOperations() {
+		final List<AbstractOperation> copies = new ArrayList<AbstractOperation>();
+		final ESCloseableIterable<AbstractOperation> operations = getLocalChangePackage().operations();
+		try {
+			for (final AbstractOperation operation : operations.iterable()) {
+				copies.add(ModelUtil.clone(operation));
+			}
+		} finally {
+			operations.close();
+		}
+		return copies;
+	}
+
+	/**
+	 * Puts the project and the local changes back as they were before the update. Changes made by other
+	 * code while restoring are reported as suppressed exceptions of the failure.
+	 */
+	private void rollBack(Project project, ChangeRecorder recorder, ForeignChangeGuard guard,
+		List<AbstractOperation> localOperations, Exception failure) {
+		final int seenBefore = guard.getChanges().size();
+		stopChangeRecording();
+		try {
+			final ChangeDescription changes = recorder.endRecording();
+			guard.watch(ForeignChangeGuard.Step.ROLLBACK);
+			changes.apply();
+			guard.watch(null);
+			getLocalChangePackage().clear();
+			for (final AbstractOperation operation : localOperations) {
+				getLocalChangePackage().add(operation);
+			}
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			failure.addSuppressed(e);
+		} finally {
+			guard.watch(null);
+			if (operationManager != null) {
+				startChangeRecording();
+			}
+		}
+		if (guard.getChanges().size() > seenBefore) {
+			failure.addSuppressed(new ESException(MessageFormat.format(
+				"Rolling back the update was not exact: {0} other change(s) were made while restoring the project, " //$NON-NLS-1$
+					+ "the first by {1}", //$NON-NLS-1$
+				guard.getChanges().size() - seenBefore, guard.getChanges().get(seenBefore).getChangedBy())));
+		}
+		updateDirtyState();
+	}
+
+	/**
+	 * Records the changes an update makes so that a failed update can be undone exactly. It puts itself
+	 * first among each object's adapters, so it sees every change even if a later listener throws and
+	 * stops the delivery of that notification.
+	 */
+	private static final class FirstChangeRecorder extends ChangeRecorder {
+		FirstChangeRecorder(Project project) {
+			super(project);
+		}
+
+		@Override
+		protected void addAdapter(Notifier notifier) {
+			super.addAdapter(notifier);
+			final EList<Adapter> adapters = notifier.eAdapters();
+			final int index = adapters.indexOf(this);
+			if (index > 0) {
+				adapters.move(0, index);
+			}
+		}
+	}
+
+	/**
+	 * Carries a foreign change report out of the operation-applying loop, which may only throw
+	 * unchecked exceptions.
+	 */
+	static final class ForeignChangeAbort extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		ForeignChangeAbort(ESForeignChangeException cause) {
+			super(cause.getMessage(), cause);
+		}
+
+		@Override
+		public synchronized ESForeignChangeException getCause() {
+			return (ESForeignChangeException) super.getCause();
+		}
 	}
 
 	private void reapplyLocalChanges(AbstractChangePackage myChangePackage) {
@@ -286,8 +481,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		}
 	}
 
-	private void runChecksumTests(PrimaryVersionSpec baseSpec, List<AbstractChangePackage> incomingChangePackages,
-		IProgressMonitor progressMonitor)
+	private void runChecksumTests(PrimaryVersionSpec baseSpec, IProgressMonitor progressMonitor)
 		throws ESException {
 
 		progressMonitor.subTask(Messages.ProjectSpaceBase_Computing_Checksum);
@@ -299,19 +493,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 				.execute(toAPI(), baseSpec.toAPI(), progressMonitor);
 
 			if (!errorHandled) {
-				// rollback
-				for (int i = incomingChangePackages.size() - 1; i >= 0; i--) {
-					final ESCloseableIterable<AbstractOperation> reversedOperations = incomingChangePackages.get(i)
-						.reversedOperations();
-					try {
-						applyChangePackage(reversedOperations.iterable(), false);
-					} finally {
-						reversedOperations.close();
-					}
-				}
-				// TODO
-				// applyChangePackage(getLocalChangePackage2().iterator(), true);
-
+				// applyChanges rolls back the project and the local changes
 				throw new ESException(Messages.ProjectSpaceBase_Update_Cancelled_Invalid_Checksum);
 			}
 		}

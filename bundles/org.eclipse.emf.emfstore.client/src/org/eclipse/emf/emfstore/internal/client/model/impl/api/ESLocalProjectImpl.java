@@ -563,6 +563,34 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 *
 	 * {@inheritDoc}
 	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#isApplyingChanges()
+	 */
+	public boolean isApplyingChanges() {
+		return ((ProjectSpaceBase) toInternalAPI()).isApplyingChanges();
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#runAfterIncomingChanges(java.lang.Runnable)
+	 */
+	public void runAfterIncomingChanges(final Runnable work) {
+		if (isApplyingChanges()) {
+			((ProjectSpaceBase) toInternalAPI()).runAfterIncomingChanges(work);
+			return;
+		}
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				work.run();
+				return null;
+			}
+		});
+	}
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
 	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getUsersession()
 	 */
 	public ESUsersessionImpl getUsersession() {

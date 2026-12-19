@@ -13,6 +13,7 @@ package org.eclipse.emf.emfstore.internal.client.configuration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.ecore.EObject;
@@ -99,6 +100,30 @@ public class Behavior {
 	 */
 	public static final String COPIER = "copier"; //$NON-NLS-1$
 
+	/**
+	 * Name of the attribute that sets what an update does about model changes it did not make.
+	 */
+	public static final String FOREIGN_CHANGES = "foreignChanges"; //$NON-NLS-1$
+
+	/**
+	 * System property consulted when no extension sets {@link #FOREIGN_CHANGES}.
+	 */
+	public static final String FOREIGN_CHANGES_PROPERTY = "emfstore.foreignChanges"; //$NON-NLS-1$
+
+	/**
+	 * What an update does when code other than EMFStore changes the model while incoming or reverted
+	 * operations are applied, for example a listener that reacts to a notification by changing the model.
+	 * Such a change is neither recorded nor on the server, so it would otherwise surface later as a
+	 * checksum error.
+	 */
+	public enum ForeignChangeMode {
+		/** Fail the update right after the operation whose notification led to the change. */
+		STRICT,
+		/** Finish applying the incoming operations, then fail the update before the checksum. */
+		REPORT,
+		/** Do not look for such changes. */
+		OFF
+	}
 	private static Boolean isAutoSaveActive;
 	private static Boolean isRerecordingActive;
 	private static Boolean isCutOffIncomingCrossReferencesActive;
@@ -108,7 +133,7 @@ public class Behavior {
 	private static Optional<Integer> changePackageFragmentSize;
 	private static ESOperationModifier operationModifier;
 	private static List<ESCopier> copierList;
-
+	private static ForeignChangeMode foreignChangeMode;
 	private ESChecksumErrorHandler checksumErrorHandler;
 
 	/**
@@ -251,6 +276,46 @@ public class Behavior {
 	 */
 	public void setChecksumErrorHandler(ESChecksumErrorHandler errorHandler) {
 		checksumErrorHandler = errorHandler;
+	}
+
+	/**
+	 * What an update does about model changes made by other code while it applies operations.
+	 * Set by the {@value #FOREIGN_CHANGES} attribute ({@code strict}, {@code report} or {@code off}),
+	 * else by the {@value #FOREIGN_CHANGES_PROPERTY} system property; {@link ForeignChangeMode#REPORT}
+	 * if neither is set.
+	 *
+	 * @return the mode
+	 */
+	public ForeignChangeMode getForeignChangeMode() {
+		if (foreignChangeMode == null) {
+			String configured = new ESExtensionPoint(RESOURCE_OPTIONS_EXTENSION_POINT_NAME)
+				.getAttribute(FOREIGN_CHANGES);
+			if (configured == null) {
+				configured = System.getProperty(FOREIGN_CHANGES_PROPERTY);
+			}
+			foreignChangeMode = parseForeignChangeMode(configured);
+		}
+		return foreignChangeMode;
+	}
+
+	/**
+	 * Sets what an update does about model changes made by other code while it applies operations.
+	 *
+	 * @param mode the mode, or {@code null} to go back to the configured one
+	 */
+	public void setForeignChangeMode(ForeignChangeMode mode) {
+		foreignChangeMode = mode;
+	}
+
+	private static ForeignChangeMode parseForeignChangeMode(String value) {
+		if (value == null || value.trim().length() == 0) {
+			return ForeignChangeMode.REPORT;
+		}
+		try {
+			return ForeignChangeMode.valueOf(value.trim().toUpperCase(Locale.ROOT));
+		} catch (final IllegalArgumentException e) {
+			return ForeignChangeMode.REPORT;
+		}
 	}
 
 	/**

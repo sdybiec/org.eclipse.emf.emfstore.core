@@ -54,6 +54,10 @@ public class ApplyOperationsRunnable implements Runnable {
 	 * @see java.lang.Runnable#run()
 	 */
 	public void run() {
+		// During an update a failure must not leave the command below as a failed command: EMFStore's
+		// command-failed handling would then act on the half-applied project before the update rolls it
+		// back. So the failure is kept, the command ends normally and the failure is thrown afterwards.
+		final RuntimeException[] failure = new RuntimeException[1];
 		new EMFStoreCommand() {
 			@Override
 			protected void doRun() {
@@ -64,8 +68,22 @@ public class ApplyOperationsRunnable implements Runnable {
 							operation.apply(projectSpace.getProject());
 							// BEGIN SUPRESS CATCH EXCEPTION
 						} catch (final RuntimeException e) {
-							WorkspaceUtil.handleException(e);
 							// END SUPRESS CATCH EXCEPTION
+							if (projectSpace.isApplyingChanges()) {
+								// a skipped operation leaves the project out of step with the server, so an
+								// update fails whatever exception observers say; it is then rolled back
+								failure[0] = e;
+								return;
+							}
+							WorkspaceUtil.handleException(e);
+						}
+						try {
+							projectSpace.checkForeignChangesAfterOperation();
+							// BEGIN SUPRESS CATCH EXCEPTION
+						} catch (final RuntimeException e) {
+							// END SUPRESS CATCH EXCEPTION
+							failure[0] = e;
+							return;
 						}
 						if (addOperations) {
 							projectSpace.addOperations(
@@ -80,5 +98,8 @@ public class ApplyOperationsRunnable implements Runnable {
 				}
 			}
 		}.run(false);
+		if (failure[0] != null) {
+			throw failure[0];
+		}
 	}
 }

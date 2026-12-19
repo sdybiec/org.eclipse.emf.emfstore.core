@@ -84,6 +84,23 @@
                </documentation>
             </annotation>
          </attribute>
+         <attribute name="foreignChanges">
+            <annotation>
+               <documentation>
+                  What an update does when other code, such as a listener reacting to a notification, changes the model while EMFStore applies incoming or reverted operations. strict: fail the update right after the operation that led to the change. report (default): fail the update once the incoming operations are applied, before the checksum. off: do not look. A failed update is rolled back, local changes included.
+               </documentation>
+            </annotation>
+            <simpleType>
+               <restriction base="string">
+                  <enumeration value="strict">
+                  </enumeration>
+                  <enumeration value="report">
+                  </enumeration>
+                  <enumeration value="off">
+                  </enumeration>
+               </restriction>
+            </simpleType>
+         </attribute>
          <attribute name="useInMemoryChangePackage" type="boolean">
             <annotation>
                <documentation>
