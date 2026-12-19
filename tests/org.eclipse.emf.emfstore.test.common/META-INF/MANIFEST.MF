@@ -15,6 +15,7 @@ Export-Package: org.eclipse.emf.emfstore.client.test.common;version="2.0.0";x-fr
  org.eclipse.emf.emfstore.client.test.common.builders;version="2.0.0";x-friends:="org.eclipse.emf.emfstore.server.test",
  org.eclipse.emf.emfstore.client.test.common.cases;version="2.0.0";
   x-friends:="org.eclipse.emf.emfstore.client.api.test,
+   org.eclipse.emf.emfstore.client.directory.test,
    org.eclipse.emf.emfstore.client.changetracking.test,
    org.eclipse.emf.emfstore.client.conflictdetection.test,
    org.eclipse.emf.emfstore.client.example.test,
@@ -41,6 +42,7 @@ Export-Package: org.eclipse.emf.emfstore.client.test.common;version="2.0.0";x-fr
  org.eclipse.emf.emfstore.client.test.common.mocks;version="2.0.0";x-friends:="org.eclipse.emf.emfstore.server.test",
  org.eclipse.emf.emfstore.client.test.common.util;version="2.0.0";
   x-friends:="org.eclipse.emf.emfstore.server.test,
+   org.eclipse.emf.emfstore.client.directory.test,
    org.eclipse.emf.emfstore.client.changetracking.test,
    org.eclipse.emf.emfstore.client.recording.test,
    org.eclipse.emf.emfstore.client.test,
