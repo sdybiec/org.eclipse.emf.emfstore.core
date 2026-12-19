@@ -509,7 +509,11 @@ public final class ModelUtil {
 			checksumSaveOptions = saveOptions;
 		}
 
-		return checksumSaveOptions;
+		// A copy with its own lookup table: XMLSaveImpl fills the table as a cache while saving, so a
+		// table shared by two threads computing checksums at once corrupts both serializations.
+		final Map<Object, Object> optionsCopy = new LinkedHashMap<Object, Object>(checksumSaveOptions);
+		optionsCopy.put(XMLResource.OPTION_USE_CACHED_LOOKUP_TABLE, new ArrayList<Object>());
+		return optionsCopy;
 	}
 
 	/**
