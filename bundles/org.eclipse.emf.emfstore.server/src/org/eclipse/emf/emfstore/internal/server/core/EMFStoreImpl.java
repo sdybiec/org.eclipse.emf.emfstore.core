@@ -32,6 +32,7 @@ import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.ChangePackageFragmentProviderAdapter;
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.ChangePackageFragmentUploadAdapter;
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.EMFStorePropertiesSubInterfaceImpl;
+import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.LeaseSubInterfaceImpl;
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.EMFStoreVersionSubInterface;
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.EPackageSubInterfaceImpl;
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.FileTransferSubInterfaceImpl;
@@ -146,6 +147,7 @@ public class EMFStoreImpl extends AbstractEmfstoreInterface implements Invocatio
 		addSubInterface(new EMFStorePropertiesSubInterfaceImpl(this));
 		addSubInterface(new EPackageSubInterfaceImpl(this));
 		addSubInterface(new EMFStoreVersionSubInterface(this));
+		addSubInterface(new LeaseSubInterfaceImpl(this));
 	}
 
 	@Override

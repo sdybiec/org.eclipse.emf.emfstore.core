@@ -11,6 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.core.subinterfaces;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.emf.common.util.URI;
@@ -62,6 +64,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Abst
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.auth.ESMethod;
 import org.eclipse.emf.emfstore.server.auth.ESMethod.MethodId;
+import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.ESSessionId;
@@ -367,10 +370,54 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 * @throws ESException in case of failure
 	 */
 	@ESMethod(MethodId.CREATEVERSION)
-	public PrimaryVersionSpec createVersion(SessionId sessionId, ProjectId projectId,
+	public PrimaryVersionSpec createVersion(final SessionId sessionId, final ProjectId projectId,
+		final PrimaryVersionSpec baseVersionSpec, final AbstractChangePackage changePackage,
+		final BranchVersionSpec targetBranch, final PrimaryVersionSpec sourceVersion, final LogMessage logMessage)
+		throws ESException {
+		sanityCheckObjects(sessionId, projectId);
+		// waits in line behind a client that holds the project's lease between its update and commit
+		final LeaseSubInterfaceImpl lease = getSubInterface(LeaseSubInterfaceImpl.class);
+		return lease.getLeases().runUnderLease(projectId.getId(), sessionId.getId(), lease.getCommitWaitMs(),
+			new Callable<PrimaryVersionSpec>() {
+				public PrimaryVersionSpec call() throws ESException {
+					return doCreateVersion(sessionId, projectId, baseVersionSpec, changePackage, targetBranch,
+						sourceVersion, logMessage);
+				}
+			});
+	}
+
+	/**
+	 * Creates a version under a lease the caller holds. The lease ends when the version is created; it is
+	 * kept when the base version is not head, so that the caller can update and try again.
+	 *
+	 * @param sessionId the session that holds the lease
+	 * @param projectId the project
+	 * @param token the lease's token
+	 * @param baseVersionSpec the base version
+	 * @param changePackage the changes
+	 * @param targetBranch the target branch, or {@code null}
+	 * @param sourceVersion the merged version, or {@code null}
+	 * @param logMessage the log message
+	 * @return the new version
+	 * @throws ESException if the lease has ended or belongs to another session, if the base version is not
+	 *             head, or in case of failure
+	 */
+	@ESMethod(MethodId.CREATEVERSIONWITHLEASE)
+	public PrimaryVersionSpec createVersionWithLease(SessionId sessionId, ProjectId projectId, String token,
 		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
 		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
+		sanityCheckObjects(sessionId, projectId, token);
+		final ProjectLeaseManager leases = getSubInterface(LeaseSubInterfaceImpl.class).getLeases();
+		leases.check(projectId.getId(), sessionId.getId(), token);
+		final PrimaryVersionSpec result = doCreateVersion(sessionId, projectId, baseVersionSpec, changePackage,
+			targetBranch, sourceVersion, logMessage);
+		leases.release(projectId.getId(), sessionId.getId(), token);
+		return result;
+	}
 
+	private PrimaryVersionSpec doCreateVersion(SessionId sessionId, ProjectId projectId,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
 		getAccessControl().getSessions().isValid(sessionId.toAPI());
 		final ESUser rawUser = getAccessControl().getSessions().getRawUser(sessionId.toAPI());
 		final ACUser tmpUser = (ACUser) ESUserImpl.class.cast(rawUser).toInternalAPI();
@@ -572,7 +619,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 				/* move the temporary file to the project folder */
 				final URI uri = changePackage.eResource().getURI();
 				final URI normalizedUri = changePackage.eResource().getResourceSet().getURIConverter().normalize(uri);
-				final String filePath = normalizedUri.toFileString() + ".1"; //$NON-NLS-1$
+				final String filePath = changePackageFilePath(normalizedUri, projectId, newVersion.getPrimarySpec());
 				FileBasedChangePackage.class.cast(changePackage).move(filePath);
 				ModelUtil.saveResource(changePackage.eResource(), ModelUtil.getResourceLogger());
 			} catch (final IOException ex) {
@@ -584,6 +631,28 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 		newVersion.setProjectStateResource(newProjectState.eResource());
 		newVersion.setChangeResource(changePackage.eResource());
+	}
+
+	/**
+	 * Where a version's file-based change package keeps its operations: next to the change package's
+	 * resource when that is a file, otherwise in a file of its own under the server home. Without the
+	 * fallback, storage that is not file based (as with MongoDB, or the test server) put every version's
+	 * operations in the same file, "null.1", each overwriting the last.
+	 */
+	private static String changePackageFilePath(URI normalizedUri, ProjectId projectId, PrimaryVersionSpec version)
+		throws IOException {
+		final String resourceFile = normalizedUri.isFile() ? normalizedUri.toFileString() : null;
+		if (resourceFile != null) {
+			return resourceFile + ".1"; //$NON-NLS-1$
+		}
+		final File folder = new File(new File(ServerConfiguration.getServerHome(), "changepackages"), //$NON-NLS-1$
+			projectId.getId());
+		if (!folder.isDirectory() && !folder.mkdirs()) {
+			throw new IOException("Cannot create " + folder); //$NON-NLS-1$
+		}
+		final String branch = version.getBranch() == null ? "" //$NON-NLS-1$
+			: version.getBranch().replaceAll("[^A-Za-z0-9._-]", "_") + "-"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		return new File(folder, "changepackage-" + branch + version.getIdentifier() + ".1").getAbsolutePath(); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 
 	private BranchInfo createNewBranch(ProjectHistory projectHistory, PrimaryVersionSpec baseSpec,

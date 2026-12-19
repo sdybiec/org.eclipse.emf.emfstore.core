@@ -11,6 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client.test.common.mocks;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -121,30 +122,65 @@ public class ConnectionMock implements ConnectionManager {
 		final BranchVersionSpec targetBranch,
 		final PrimaryVersionSpec sourceVersion, final LogMessage logMessage)
 		throws ESException, InvalidVersionSpecException {
+		return createVersion(sessionId, projectId, null, baseVersionSpec, changePackage, targetBranch,
+			sourceVersion, logMessage);
+	}
+
+	public String acquireProjectLease(SessionId sessionId, ProjectId projectId, Long maxWaitMs)
+		throws ESException {
+		return emfStore.acquireProjectLease(checkSessionId(sessionId), ModelUtil.clone(projectId), maxWaitMs);
+	}
+
+	public Long renewProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException {
+		return emfStore.renewProjectLease(checkSessionId(sessionId), ModelUtil.clone(projectId), token);
+	}
+
+	public void releaseProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException {
+		emfStore.releaseProjectLease(checkSessionId(sessionId), ModelUtil.clone(projectId), token);
+	}
+
+	public PrimaryVersionSpec createVersionWithLease(SessionId sessionId, ProjectId projectId, String token,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
+		if (token == null) {
+			throw new ESException("no lease token"); //$NON-NLS-1$
+		}
+		return createVersion(sessionId, projectId, token, baseVersionSpec, changePackage, targetBranch,
+			sourceVersion, logMessage);
+	}
+
+	private PrimaryVersionSpec createVersion(final SessionId sessionId, final ProjectId projectId,
+		final String leaseToken, final PrimaryVersionSpec baseVersionSpec, final AbstractChangePackage changePackage,
+		final BranchVersionSpec targetBranch, final PrimaryVersionSpec sourceVersion, final LogMessage logMessage)
+		throws ESException {
 
 		AbstractChangePackage cp = changePackage;
 		final SessionId clonedSessionId = checkSessionId(sessionId);
-
 		if (FileBasedChangePackage.class.isInstance(changePackage)) {
 			final FileBasedChangePackage fileBased = FileBasedChangePackage.class.cast(changePackage);
 			if (ServerConfiguration.useFileBasedChangePackageOnServer()) {
 				// Like the XML-RPC upload: the server gets its own file, never the client's.
-				cp = copyForServer(fileBased);
+				cp = copyToNewFile(fileBased);
 			} else {
 				cp = fileBased.toInMemoryChangePackage();
 			}
 		}
 
+		if (leaseToken != null) {
+			return ModelUtil.clone(emfStore.createVersionWithLease(clonedSessionId, ModelUtil.clone(projectId),
+				leaseToken, ModelUtil.clone(baseVersionSpec), ModelUtil.clone(cp), ModelUtil.clone(targetBranch),
+				ModelUtil.clone(sourceVersion), ModelUtil.clone(logMessage)));
+		}
 		return ModelUtil.clone(emfStore.createVersion(clonedSessionId, ModelUtil.clone(projectId),
 			ModelUtil.clone(baseVersionSpec), ModelUtil.clone(cp), ModelUtil.clone(targetBranch),
 			ModelUtil.clone(sourceVersion), ModelUtil.clone(logMessage)));
 	}
 
 	/**
-	 * Copies a client's file-based change package into a new file, as the XML-RPC upload does, so
-	 * the server never reads or moves the client's own file.
+	 * Copies a file-based change package into a new file, as the XML-RPC transfer does, so that the
+	 * server and the clients never read, change or move each other's files.
 	 */
-	private static FileBasedChangePackage copyForServer(FileBasedChangePackage changePackage) {
+	private static FileBasedChangePackage copyToNewFile(FileBasedChangePackage changePackage) {
 		final FileBasedChangePackage copy = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
 		copy.initialize(FileUtil.createLocationForTemporaryChangePackage());
 		final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
@@ -178,7 +214,18 @@ public class ConnectionMock implements ConnectionManager {
 			ModelUtil.clone(projectId),
 			ModelUtil.clone(source),
 			ModelUtil.clone(target));
-		return ModelUtil.clone(changes);
+		// Like the XML-RPC download: the client gets its own files, never the server's.
+		final List<AbstractChangePackage> copies = new ArrayList<AbstractChangePackage>(changes.size());
+		for (final AbstractChangePackage change : changes) {
+			if (FileBasedChangePackage.class.isInstance(change)) {
+				final FileBasedChangePackage copy = copyToNewFile(FileBasedChangePackage.class.cast(change));
+				copy.setLogMessage(ModelUtil.clone(change.getLogMessage()));
+				copies.add(copy);
+			} else {
+				copies.add(ModelUtil.clone(change));
+			}
+		}
+		return copies;
 	}
 
 	public List<BranchInfo> getBranches(final SessionId sessionId, final ProjectId projectId) throws ESException {

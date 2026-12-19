@@ -97,7 +97,11 @@ public class DefaultESAuthorizationService implements ESAuthorizationService {
 			MethodId.CREATEVERSION,
 			MethodId.UPLOADCHANGEPACKAGEFRAGMENT,
 			MethodId.DELETEFILE,
-			MethodId.GETBRANCHES);
+			MethodId.GETBRANCHES,
+			MethodId.ACQUIREPROJECTLEASE,
+			MethodId.RENEWPROJECTLEASE,
+			MethodId.RELEASEPROJECTLEASE,
+			MethodId.CREATEVERSIONWITHLEASE);
 
 		addAccessMapping(AccessLevel.PROJECT_ADMIN,
 			MethodId.DELETEPROJECT,

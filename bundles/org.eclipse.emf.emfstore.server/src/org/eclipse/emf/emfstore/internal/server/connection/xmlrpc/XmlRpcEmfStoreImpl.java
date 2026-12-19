@@ -144,6 +144,37 @@ public class XmlRpcEmfStoreImpl implements EMFStore {
 	/**
 	 * {@inheritDoc}
 	 */
+	public String acquireProjectLease(SessionId sessionId, ProjectId projectId, Long maxWaitMs)
+		throws ESException {
+		return getEmfStore().acquireProjectLease(sessionId, projectId, maxWaitMs);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public Long renewProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException {
+		return getEmfStore().renewProjectLease(sessionId, projectId, token);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void releaseProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException {
+		getEmfStore().releaseProjectLease(sessionId, projectId, token);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public PrimaryVersionSpec createVersionWithLease(SessionId sessionId, ProjectId projectId, String token,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
+		return getEmfStore().createVersionWithLease(sessionId, projectId, token, baseVersionSpec, changePackage,
+			targetBranch, sourceVersion, logMessage);
+	}
+	/**
+	 * {@inheritDoc}
+	 */
 
 	public void deleteProject(SessionId sessionId, ProjectId projectId, boolean deleteFiles) throws ESException {
 		getEmfStore().deleteProject(sessionId, projectId, deleteFiles);

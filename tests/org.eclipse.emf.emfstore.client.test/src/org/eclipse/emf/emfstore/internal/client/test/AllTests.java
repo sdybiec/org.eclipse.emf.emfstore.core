@@ -18,6 +18,7 @@ import org.eclipse.emf.emfstore.internal.client.test.persistence.AllPersistenceT
 import org.eclipse.emf.emfstore.internal.client.test.sync.CommitWhileEditingTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ForeignChangeGuardTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ServerCallsWithoutWriteLockTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.SyncLeaseTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.TwoClientsTest;
 import org.eclipse.emf.emfstore.internal.client.test.workspace.AllWorkspaceTests;
 import org.junit.runner.RunWith;
@@ -38,7 +39,8 @@ import org.junit.runners.Suite;
 	TwoClientsTest.class,
 	CommitWhileEditingTest.class,
 	ServerCallsWithoutWriteLockTest.class,
-	ForeignChangeGuardTest.class
+	ForeignChangeGuardTest.class,
+	SyncLeaseTest.class
 })
 public class AllTests {
 

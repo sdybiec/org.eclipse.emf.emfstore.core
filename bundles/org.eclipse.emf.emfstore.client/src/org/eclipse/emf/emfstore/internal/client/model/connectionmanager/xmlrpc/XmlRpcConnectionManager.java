@@ -118,6 +118,41 @@ public class XmlRpcConnectionManager extends AbstractConnectionManager<XmlRpcCli
 	/**
 	 * {@inheritDoc}
 	 */
+	public String acquireProjectLease(SessionId sessionId, ProjectId projectId, Long maxWaitMs)
+		throws ESException {
+		return getConnectionProxy(sessionId).callWithResult("acquireProjectLease", String.class, sessionId, //$NON-NLS-1$
+			projectId, maxWaitMs);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public Long renewProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException {
+		return getConnectionProxy(sessionId).callWithResult("renewProjectLease", Long.class, sessionId, //$NON-NLS-1$
+			projectId, token);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void releaseProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException {
+		getConnectionProxy(sessionId).call("releaseProjectLease", sessionId, projectId, token); //$NON-NLS-1$
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public PrimaryVersionSpec createVersionWithLease(SessionId sessionId, ProjectId projectId, String token,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
+		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Server call to create version under lease", projectId, //$NON-NLS-1$
+			targetBranch);
+		return getConnectionProxy(sessionId).callWithResult("createVersionWithLease", PrimaryVersionSpec.class, //$NON-NLS-1$
+			sessionId, projectId, token, baseVersionSpec, changePackage, targetBranch, sourceVersion, logMessage);
+	}
+	/**
+	 * {@inheritDoc}
+	 */
 	public void deleteProject(SessionId sessionId, ProjectId projectId, boolean deleteFiles) throws ESException {
 		getConnectionProxy(sessionId).call("deleteProject", sessionId, projectId, deleteFiles); //$NON-NLS-1$
 	}

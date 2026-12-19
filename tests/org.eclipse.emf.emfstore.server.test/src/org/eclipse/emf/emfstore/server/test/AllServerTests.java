@@ -22,6 +22,7 @@ import org.junit.runners.Suite;
  */
 @RunWith(Suite.class)
 @Suite.SuiteClasses({
+	ProjectLeaseManagerTest.class,
 	IntegrationTest.class,
 	AdminBrokerTests.class,
 	AllAccessControlTests.class,

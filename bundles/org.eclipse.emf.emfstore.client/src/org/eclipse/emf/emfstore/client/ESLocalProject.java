@@ -205,6 +205,33 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	ESRemoteProject shareProject(ESUsersession session, IProgressMonitor monitor) throws ESException;
 
 	/**
+	 * <p>
+	 * Two-way sync: updates the project to the server's head and commits the local changes, as one step
+	 * that no other client's commit can come between. The sync holds the project's lease on the server
+	 * from before the update until the commit; other clients' syncs and commits wait in line, first come
+	 * first served.
+	 * </p>
+	 * <p>
+	 * Conflicts are resolved by the options' update callback while the lease is held, so it must decide
+	 * without asking a person. If the lease cannot be taken in time or is lost, the sync starts again,
+	 * up to the options' attempt limit. Local changes that were not committed stay local.
+	 * </p>
+	 * <p>
+	 * Call it outside any command.
+	 * </p>
+	 *
+	 * @param options the options; {@code null} for the defaults
+	 * @param monitor an {@link IProgressMonitor} to track the sync; may be {@code null}
+	 * @return what the sync did
+	 * @throws ChangeConflictException if a conflict was not resolved
+	 * @throws ESException if the sync failed for any other reason, for example
+	 *             {@link org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException} when the lease
+	 *             could not be taken in any attempt
+	 * @since 1.10
+	 */
+	ESSyncResult sync(ESSyncOptions options, IProgressMonitor monitor) throws ChangeConflictException, ESException;
+
+	/**
 	 * Whether this project has been shared.
 	 *
 	 * @return {@code true}, if the project space has been shared, {@code false} otherwise

@@ -27,6 +27,10 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidInputException
 import org.eclipse.emf.emfstore.internal.server.model.ServerSpace;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException;
+import org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException;
+import org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException;
+import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 
 /**
  * This is the super class for all subinterfaces of emfstore. Main interfaces, such as {@link EMFStoreImpl}, check and
@@ -171,7 +175,11 @@ public abstract class AbstractSubEmfstoreInterface {
 
 	private static boolean shouldLogExceptionMessageOnly(Throwable throwable) {
 		return BranchInfoMissingException.class.isInstance(throwable)
-			|| AccessControlException.class.isInstance(throwable);
+			|| AccessControlException.class.isInstance(throwable)
+			|| ESLockTimeoutException.class.isInstance(throwable)
+			|| ESLockExpiredException.class.isInstance(throwable)
+			|| ESNotLockOwnerException.class.isInstance(throwable)
+			|| ESUpdateRequiredException.class.isInstance(throwable);
 	}
 
 	private static boolean shouldRethrow(Throwable throwable) {

@@ -124,6 +124,74 @@ public interface EMFStore extends EMFStoreInterface {
 		LogMessage logMessage) throws ESException, InvalidVersionSpecException;
 
 	/**
+	 * Waits in line for the project's lease, which lets the caller update and then commit without another
+	 * client committing in between. Leases are served first come first served; a plain
+	 * {@link #createVersion} waits in the same line.
+	 *
+	 * @param sessionId the session that will hold the lease
+	 * @param projectId the project
+	 * @param maxWaitMs how long to wait at most, in milliseconds
+	 * @return the lease, as written by {@code ProjectLease.toWire()}
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException if the lease is not
+	 *             granted in time
+	 * @throws ESException in case of failure
+	 * @since 1.10
+	 */
+	String acquireProjectLease(SessionId sessionId, ProjectId projectId, Long maxWaitMs) throws ESException;
+
+	/**
+	 * Extends the project's lease by its duration.
+	 *
+	 * @param sessionId the session that holds the lease
+	 * @param projectId the project
+	 * @param token the lease's token
+	 * @return the lease's duration, in milliseconds
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException if the lease has ended
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException if another session
+	 *             holds it
+	 * @throws ESException in case of failure
+	 * @since 1.10
+	 */
+	Long renewProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException;
+
+	/**
+	 * Ends the project's lease. Ending a lease that has already ended does nothing.
+	 *
+	 * @param sessionId the session that holds the lease
+	 * @param projectId the project
+	 * @param token the lease's token
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException if another session
+	 *             holds it
+	 * @throws ESException in case of failure
+	 * @since 1.10
+	 */
+	void releaseProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException;
+
+	/**
+	 * Like {@link #createVersion}, under a lease the caller holds. The lease ends when the version is
+	 * created; it is kept when the base version is not head, so that the caller can update and try again.
+	 *
+	 * @param sessionId the session that holds the lease
+	 * @param projectId the project
+	 * @param token the lease's token
+	 * @param baseVersionSpec the base version
+	 * @param changePackage the changes
+	 * @param targetBranch the target branch, or {@code null}
+	 * @param sourceVersion the merged version, or {@code null}
+	 * @param logMessage the log message
+	 * @return the new version
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException if the base version
+	 *             is not head
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException if the lease has ended
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException if another session
+	 *             holds it
+	 * @throws ESException in case of failure
+	 * @since 1.10
+	 */
+	PrimaryVersionSpec createVersionWithLease(SessionId sessionId, ProjectId projectId, String token,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException;
+	/**
 	 * Submits a single {@link ChangePackageEnvelope} containing a change package fragment that will be aggregated to a
 	 * complete {@link org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage ChangePackage} once
 	 * all fragments are available.

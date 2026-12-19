@@ -21,7 +21,9 @@ import org.eclipse.emf.common.notify.impl.AdapterImpl;
 import org.eclipse.emf.emfstore.client.exceptions.ESForeignChangeException;
 import org.eclipse.emf.emfstore.client.observer.ESExceptionObserver;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
+import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
+import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.configuration.Behavior.ForeignChangeMode;
@@ -214,6 +216,22 @@ public class ForeignChangeGuardTest extends ESTestWithTwoClients {
 		assertEquals(2, bob().getProjectSpace().getLocalChangePackage().size());
 
 		bob().commit();
+		alice().update();
+		assertConverged();
+		assertEquals(DERIVED_B, ((TestElement) alice().find(idB)).getName());
+	}
+
+	@Test
+	public void syncCommitsTheDeferredChangeInTheSameSync() throws ESException {
+		listenOnBob(true);
+		aliceRenamesA();
+
+		final ESSyncResult result = bob().sync(ConflictPolicy.FAIL);
+
+		assertTrue(result.isCommitted());
+		// C plus the derived rename
+		assertEquals(2, result.getOutgoingOperations());
+		assertFalse(bob().hasLocalChanges());
 		alice().update();
 		assertConverged();
 		assertEquals(DERIVED_B, ((TestElement) alice().find(idB)).getName());

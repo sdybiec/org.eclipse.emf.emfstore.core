@@ -179,6 +179,33 @@ public final class ServerConfiguration {
 	public static final String SESSION_TIMEOUT_DEFAULT = "1800000"; //$NON-NLS-1$
 
 	/**
+	 * Property for how long a project lease lasts unless renewed, in milliseconds.
+	 *
+	 * @since 1.10
+	 */
+	public static final String LEASE_DURATION = "emfstore.lease.duration"; //$NON-NLS-1$
+
+	/**
+	 * Default lease duration (= 30 seconds).
+	 *
+	 * @since 1.10
+	 */
+	public static final String LEASE_DURATION_DEFAULT = "30000"; //$NON-NLS-1$
+
+	/**
+	 * Property for how long a commit made without a lease waits in line for the project, in milliseconds.
+	 *
+	 * @since 1.10
+	 */
+	public static final String LEASE_COMMIT_WAIT = "emfstore.lease.commitWait"; //$NON-NLS-1$
+
+	/**
+	 * Default wait of a commit made without a lease (= 2 minutes).
+	 *
+	 * @since 1.10
+	 */
+	public static final String LEASE_COMMIT_WAIT_DEFAULT = "120000"; //$NON-NLS-1$
+	/**
 	 * Property for the super user.
 	 */
 	public static final String SUPER_USER = "emfstore.accesscontrol.authentication.superuser"; //$NON-NLS-1$

@@ -63,6 +63,7 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 	private final ESCommitCallback callback;
 	private final BranchVersionSpec branch;
 	private int sentOperationCount;
+	private String leaseToken;
 
 	/**
 	 * Constructor.
@@ -107,6 +108,25 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		this.logMessage = logMessage == null ? Messages.CommitController_NoMessage : logMessage;
 		this.callback = callback == null ? ESCommitCallback.NOCALLBACK : callback;
 		setProgressMonitor(monitor);
+	}
+
+	/**
+	 * Commits under a project lease the caller holds: the server checks the lease, and releases it when
+	 * the commit succeeds.
+	 *
+	 * @param leaseToken the lease's token, or {@code null} to commit without one
+	 * @return this controller
+	 */
+	public CommitController setLeaseToken(String leaseToken) {
+		this.leaseToken = leaseToken;
+		return this;
+	}
+
+	/**
+	 * @return how many operations the last attempt to commit sent to the server
+	 */
+	public int getSentOperationCount() {
+		return sentOperationCount;
 	}
 
 	@Override
@@ -329,6 +349,17 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 				getProgressMonitor()) {
 				@Override
 				public PrimaryVersionSpec run(IProgressMonitor monitor) throws ESException {
+					if (leaseToken != null) {
+						return getConnectionManager().createVersionWithLease(
+							getUsersession().getSessionId(),
+							getProjectSpace().getProjectId(),
+							leaseToken,
+							getProjectSpace().getBaseVersion(),
+							sentChanges,
+							branch,
+							getProjectSpace().getMergedVersion(),
+							sentChanges.getLogMessage());
+					}
 					return getConnectionManager().createVersion(
 						getUsersession().getSessionId(),
 						getProjectSpace().getProjectId(),

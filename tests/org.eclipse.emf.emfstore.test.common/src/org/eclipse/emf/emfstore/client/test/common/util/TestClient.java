@@ -18,6 +18,8 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESSyncOptions;
+import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
@@ -277,6 +279,31 @@ public final class TestClient {
 	}
 
 	/** @return whether the client has changes it has not committed */
+	/**
+	 * Syncs through {@link ESLocalProject#sync(ESSyncOptions, IProgressMonitor)}, resolving conflicts by
+	 * the given policy.
+	 *
+	 * @param policy how conflicts are resolved
+	 * @return what the sync did
+	 * @throws ESException if the sync fails
+	 */
+	public ESSyncResult sync(ConflictPolicy policy) throws ESException {
+		return sync(new ESSyncOptions(), policy);
+	}
+
+	/**
+	 * Syncs with the given options, resolving conflicts by the given policy.
+	 *
+	 * @param options the options; their update callback is replaced by the policy
+	 * @param policy how conflicts are resolved
+	 * @return what the sync did
+	 * @throws ESException if the sync fails
+	 */
+	public ESSyncResult sync(ESSyncOptions options, ConflictPolicy policy) throws ESException {
+		return project.sync(options.setLogMessage(name).setUpdateCallback(new PolicyCallback(policy)),
+			new NullProgressMonitor());
+	}
+
 	public boolean hasLocalChanges() {
 		return project.hasUncommitedChanges();
 	}

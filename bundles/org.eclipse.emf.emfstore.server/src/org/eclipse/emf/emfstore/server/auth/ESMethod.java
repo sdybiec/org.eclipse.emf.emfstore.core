@@ -36,7 +36,15 @@ public @interface ESMethod {
 		/**
 		 * @since 1.10
 		 */
-		DELETEFILE
+		DELETEFILE,
+		/** @since 1.10 */
+		ACQUIREPROJECTLEASE,
+		/** @since 1.10 */
+		RENEWPROJECTLEASE,
+		/** @since 1.10 */
+		RELEASEPROJECTLEASE,
+		/** @since 1.10 */
+		CREATEVERSIONWITHLEASE
 	}
 
 	/**

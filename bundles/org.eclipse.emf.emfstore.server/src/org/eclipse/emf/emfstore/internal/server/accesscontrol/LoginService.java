@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.internal.server.accesscontrol;
 
 import java.text.MessageFormat;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionElement;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
@@ -58,6 +59,7 @@ public class LoginService {
 	private ESUserVerifier userVerifier;
 	private final VerifyRequestManager verifyRequestManager;
 	private final int delay;
+	private final List<LogoutListener> logoutListeners = new CopyOnWriteArrayList<LogoutListener>();
 
 	/**
 	 * Constructor.
@@ -187,6 +189,29 @@ public class LoginService {
 			}
 			sessions.remove(sessionId);
 		}
+		for (final LogoutListener listener : logoutListeners) {
+			listener.loggedOut(sessionId);
+		}
+	}
+
+	/**
+	 * Told when a session logs out.
+	 *
+	 * @since 1.10
+	 */
+	public interface LogoutListener {
+		/**
+		 * @param sessionId the session that logged out
+		 */
+		void loggedOut(ESSessionId sessionId);
+	}
+
+	/**
+	 * @param listener told when a session logs out
+	 * @since 1.10
+	 */
+	public void addLogoutListener(LogoutListener listener) {
+		logoutListeners.add(listener);
 	}
 
 	/**
