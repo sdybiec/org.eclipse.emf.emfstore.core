@@ -456,9 +456,11 @@ public final class ModelUtil {
 			resourceLoadOptions.put(XMLResource.OPTION_ENCODING, CommonUtil.getEncoding());
 			resourceLoadOptions.put(XMLResource.OPTION_CONFIGURATION_CACHE, Boolean.TRUE);
 		}
-		// force re-init name-to-feature map
-		resourceLoadOptions.put(XMLResource.OPTION_USE_XML_NAME_TO_FEATURE_MAP, new HashMap());
-		return resourceLoadOptions;
+		// A copy with its own name-to-feature map: XMLHandler fills that map as a cache while loading, so one map
+		// shared by two threads loading at once (two workspaces, or a client and the server) corrupts both loads.
+		final Map<Object, Object> optionsCopy = new LinkedHashMap<Object, Object>(resourceLoadOptions);
+		optionsCopy.put(XMLResource.OPTION_USE_XML_NAME_TO_FEATURE_MAP, new HashMap());
+		return optionsCopy;
 	}
 
 	/**
