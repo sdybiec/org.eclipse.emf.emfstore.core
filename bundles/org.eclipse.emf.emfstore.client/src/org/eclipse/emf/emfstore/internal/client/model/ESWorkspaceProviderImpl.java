@@ -1119,7 +1119,10 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 *      org.eclipse.core.runtime.IProgressMonitor)
 	 */
 	public void updateCompleted(ESLocalProject project, IProgressMonitor monitor) {
-		flushCommandStack();
+		// with the history kept, the update has already cut it where its undo would be unsafe
+		if (!Configuration.getClientBehavior().isKeepUndoAcrossSync()) {
+			flushCommandStack();
+		}
 	}
 
 	/**
@@ -1142,6 +1145,9 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 *      org.eclipse.core.runtime.IProgressMonitor)
 	 */
 	public void commitCompleted(ESLocalProject project, ESPrimaryVersionSpec newRevision, IProgressMonitor monitor) {
-		flushCommandStack();
+		// with the history kept, the update has already cut it where its undo would be unsafe
+		if (!Configuration.getClientBehavior().isKeepUndoAcrossSync()) {
+			flushCommandStack();
+		}
 	}
 }

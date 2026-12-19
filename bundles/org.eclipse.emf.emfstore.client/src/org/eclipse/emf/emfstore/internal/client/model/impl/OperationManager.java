@@ -11,6 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import java.util.List;
 
 import org.eclipse.emf.common.command.Command;
@@ -154,6 +155,7 @@ public class OperationManager implements OperationRecorderListener, ESDisposable
 	 */
 	public void operationsRecorded(List<? extends AbstractOperation> operations) {
 		projectSpace.addOperations(operations);
+		UndoHistory.operationsRecorded(projectSpace, operations);
 	}
 
 	/**

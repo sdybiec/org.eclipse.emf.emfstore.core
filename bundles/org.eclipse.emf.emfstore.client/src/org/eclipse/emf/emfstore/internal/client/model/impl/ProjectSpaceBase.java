@@ -12,6 +12,10 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
+import org.eclipse.emf.emfstore.client.observer.ESUndoHistoryObserver;
+import org.eclipse.emf.common.command.CommandStack;
+import org.eclipse.emf.common.command.Command;
 import java.io.File;
 import java.io.IOException;
 import java.text.MessageFormat;
@@ -303,6 +307,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 			setBaseVersion(baseSpec);
 			save();
+			checkUndoHistory(incomingChangePackages, localOperations);
 			// BEGIN SUPRESS CATCH EXCEPTION
 		} catch (final ForeignChangeAbort e) {
 			// END SUPRESS CATCH EXCEPTION
@@ -327,6 +332,42 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			foreignChangeGuard = null;
 			project.removeIdEObjectCollectionChangeObserver(guard);
 			recorder.dispose();
+		}
+	}
+
+	/**
+	 * After incoming changes, cuts the undo history through the newest command whose undo is no longer safe: one
+	 * that touched an element the incoming changes involve, or an element the update took back and created again
+	 * (it comes back as a new object), or that holds an object which is no longer the live one.
+	 */
+	private void checkUndoHistory(List<AbstractChangePackage> incomingChangePackages,
+		List<AbstractOperation> localOperations) {
+		if (!Configuration.getClientBehavior().isKeepUndoAcrossSync() || incomingChangePackages.isEmpty()) {
+			return;
+		}
+		final Set<String> changedIds = new LinkedHashSet<String>();
+		for (final AbstractChangePackage changePackage : incomingChangePackages) {
+			final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+			try {
+				UndoHistory.collectInvolvedIds(operations.iterable(), changedIds);
+			} finally {
+				operations.close();
+			}
+		}
+		if (changedIds.isEmpty()) {
+			return;
+		}
+		UndoHistory.collectCreatedOrDeletedIds(localOperations, changedIds);
+		final ESWorkspaceProviderImpl provider = getWorkspaceProvider();
+		final CommandStack stack = provider.getEditingDomain().getCommandStack();
+		final Command stale = UndoHistory.findStale(stack, this, changedIds);
+		if (stale == null) {
+			return;
+		}
+		final int removed = ((UndoHistory.EditableHistory) stack).truncateThrough(stale);
+		if (removed > 0) {
+			ESWorkspaceProviderImpl.getObserverBus().notify(ESUndoHistoryObserver.class)
+				.undoHistoryTruncated(toAPI(), removed);
 		}
 	}
 

@@ -12,6 +12,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.connectionmanager;
 
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.sessionprovider.ESServerCall;
@@ -288,9 +289,12 @@ public abstract class ServerCall<U> implements APIDelegate<ESServerCall> {
 		final ESWorkspaceProviderImpl provider = getWorkspaceProvider();
 		// the call runs for its own workspace, whichever thread runs it
 		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(provider);
+		// commands EMFStore runs for the call (applying an update, finishing a commit) are not the user's to undo
+		UndoHistory.enterServerCall();
 		try {
 			provider.getSessionManager().execute(this);
 		} finally {
+			UndoHistory.exitServerCall();
 			binding.close();
 		}
 		return ret;

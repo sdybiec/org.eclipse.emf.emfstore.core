@@ -18,12 +18,14 @@ import java.util.concurrent.Callable;
 
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.emf.common.command.Command;
+import org.eclipse.emf.common.command.CompoundCommand;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands.EMFStoreCommandNotifier;
 import org.eclipse.emf.emfstore.internal.client.model.util.AbstractEMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.transaction.RecordingCommand;
 import org.eclipse.emf.transaction.RollbackException;
 import org.eclipse.emf.transaction.TransactionalEditingDomain;
@@ -34,9 +36,13 @@ import org.eclipse.emf.transaction.TransactionalEditingDomain;
  * @author koegel
  */
 public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransactionalCommandStackImpl implements
-	ESCommandStack, ExclusiveReader {
+	ESCommandStack, ExclusiveReader, UndoHistory.EditableHistory {
 
 	private Command currentCommand;
+	// commands added to the history while EMFStore ran its own work; only touched inside a transaction
+	private final List<Command> addedOutsideHistory = new ArrayList<Command>();
+	private int outsideHistoryDepth;
+	private int saveIndexBeforeOutsideHistory;
 	private final EMFStoreCommandNotifier notifier;
 
 	/**
@@ -73,6 +79,14 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 
 	@Override
 	public void execute(final Command command) {
+		if (UndoHistory.isOutsideHistory()) {
+			executeOutsideHistory(command);
+			return;
+		}
+		executeInHistory(command);
+	}
+
+	private void executeInHistory(final Command command) {
 		// handle EMFStore commands
 		if (command instanceof AbstractEMFStoreCommand) {
 			runEMFStoreCommand((AbstractEMFStoreCommand) command);
@@ -100,18 +114,30 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 
 	@Override
 	protected void basicRedo() {
-		notifier.notifiyListenersAboutStart(mostRecentCommand);
-		redoOfBasicCommandStack();
-		rethrowComamndInCaseOfError(mostRecentCommand);
-		notifier.notifiyListenersAboutCommandCompleted(mostRecentCommand);
+		final Command command = commandList.get(top + 1);
+		UndoHistory.commandStarted(command);
+		try {
+			notifier.notifiyListenersAboutStart(command);
+			redoOfBasicCommandStack();
+			rethrowComamndInCaseOfError(command);
+			notifier.notifiyListenersAboutCommandCompleted(command);
+		} finally {
+			UndoHistory.commandEnded(command);
+		}
 	}
 
 	@Override
 	protected void basicUndo() {
-		notifier.notifiyListenersAboutStart(mostRecentCommand);
-		undoOfBasicCommandStack();
-		rethrowComamndInCaseOfError(mostRecentCommand);
-		notifier.notifiyListenersAboutCommandCompleted(mostRecentCommand);
+		final Command command = commandList.get(top);
+		UndoHistory.commandStarted(command);
+		try {
+			notifier.notifiyListenersAboutStart(command);
+			undoOfBasicCommandStack();
+			rethrowComamndInCaseOfError(command);
+			notifier.notifiyListenersAboutCommandCompleted(command);
+		} finally {
+			UndoHistory.commandEnded(command);
+		}
 	}
 
 	private void redoOfBasicCommandStack() {
@@ -180,27 +206,39 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 	protected void basicExecute(Command command) {
 		// Notify about the command started!
 		// check if we are already inside of a command, if not then notify.
-		if (currentCommand == null) {
+		final boolean outermost = currentCommand == null;
+		if (outermost) {
 			currentCommand = command;
+			UndoHistory.commandStarted(command);
 			notifier.notifiyListenersAboutStart(command);
 		}
 
 		try {
 			super.basicExecute(command);
+			if (UndoHistory.isOutsideHistory() && mostRecentCommand == command) {
+				addedOutsideHistory.add(command);
+			}
 		} catch (final OperationCanceledException e) {
 			notifier.notifiyListenersAboutCommandFailed(command, e);
 			currentCommand = null;
+			if (outermost) {
+				UndoHistory.commandEnded(command);
+			}
 			throw e;
 		}
 
 		// Notify someone that the command is done.
 		// Check if we are really at the end of the most outer command.
 		if (currentCommand == command) {
-			// check again if command was really completed.
-			if (mostRecentCommand == command) {
-				notifier.notifiyListenersAboutCommandCompleted(command);
+			try {
+				// check again if command was really completed.
+				if (mostRecentCommand == command) {
+					notifier.notifiyListenersAboutCommandCompleted(command);
+				}
+			} finally {
+				currentCommand = null;
+				UndoHistory.commandEnded(command);
 			}
-			currentCommand = null;
 		}
 	}
 
@@ -222,6 +260,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 			}
 		}
 		notifier.notifiyListenersAboutCommandFailed(command, exception);
+		UndoHistory.commandEnded(command);
 
 		if (currentCommand == command) {
 			currentCommand = null;
@@ -244,5 +283,94 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 	 */
 	public void removeCommandStackObserver(ESCommandObserver observer) {
 		notifier.removeCommandStackObserver(observer);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory.EditableHistory#executeOutsideHistory(org.eclipse.emf.common.command.Command)
+	 */
+	public void executeOutsideHistory(Command command) {
+		if (outsideHistoryDepth++ == 0) {
+			saveIndexBeforeOutsideHistory = saveIndex;
+		}
+		try {
+			executeInHistory(command);
+		} finally {
+			final boolean outermost = --outsideHistoryDepth == 0;
+			try {
+				runExclusive(new Callable<Void>() {
+					public Void call() {
+						removeAddedOutsideHistory(outermost);
+						return null;
+					}
+				});
+				// BEGIN SUPRESS CATCH EXCEPTION
+			} catch (final Exception e) {
+				// END SUPRESS CATCH EXCEPTION
+				// runExclusive was interrupted: edit the history without the lock
+				removeAddedOutsideHistory(outermost);
+			}
+		}
+	}
+
+	private void removeAddedOutsideHistory(boolean outermost) {
+		boolean removed = false;
+		for (final Command added : addedOutsideHistory) {
+			int index = UndoHistory.indexOf(commandList, added);
+			if (index < 0) {
+				// TED replaced it by a compound of it and its triggers
+				for (int i = 0; i < commandList.size(); i++) {
+					final Command candidate = commandList.get(i);
+					if (candidate instanceof CompoundCommand
+						&& UndoHistory.indexOf(((CompoundCommand) candidate).getCommandList(), added) >= 0) {
+						index = i;
+						break;
+					}
+				}
+			}
+			if (index >= 0) {
+				commandList.remove(index);
+				if (index <= top) {
+					top--;
+				}
+				removed = true;
+			}
+		}
+		addedOutsideHistory.clear();
+		if (removed) {
+			mostRecentCommand = top >= 0 ? commandList.get(top) : null;
+			if (outermost) {
+				saveIndex = saveIndexBeforeOutsideHistory;
+			}
+			notifyListeners();
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory.EditableHistory#getUndoableCommands()
+	 */
+	public List<Command> getUndoableCommands() {
+		return new ArrayList<Command>(commandList.subList(0, top + 1));
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory.EditableHistory#truncateThrough(org.eclipse.emf.common.command.Command)
+	 */
+	public int truncateThrough(Command command) {
+		final int index = UndoHistory.indexOf(commandList, command);
+		if (index < 0 || index > top) {
+			return 0;
+		}
+		commandList.subList(0, index + 1).clear();
+		top -= index + 1;
+		saveIndex = UndoHistory.shiftSaveIndex(saveIndex, index + 1);
+		saveIndexBeforeOutsideHistory = UndoHistory.shiftSaveIndex(saveIndexBeforeOutsideHistory, index + 1);
+		notifyListeners();
+		return index + 1;
 	}
 }

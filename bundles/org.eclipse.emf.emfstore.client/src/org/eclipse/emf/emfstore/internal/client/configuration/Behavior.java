@@ -111,6 +111,16 @@ public class Behavior {
 	public static final String FOREIGN_CHANGES_PROPERTY = "emfstore.foreignChanges"; //$NON-NLS-1$
 
 	/**
+	 * Name of the attribute that keeps the undo history across sync.
+	 */
+	public static final String KEEP_UNDO_ACROSS_SYNC = "keepUndoAcrossSync"; //$NON-NLS-1$
+
+	/**
+	 * System property consulted when no extension sets {@link #KEEP_UNDO_ACROSS_SYNC}.
+	 */
+	public static final String KEEP_UNDO_ACROSS_SYNC_PROPERTY = "emfstore.keepUndoAcrossSync"; //$NON-NLS-1$
+
+	/**
 	 * What an update does when code other than EMFStore changes the model while incoming or reverted
 	 * operations are applied, for example a listener that reacts to a notification by changing the model.
 	 * Such a change is neither recorded nor on the server, so it would otherwise surface later as a
@@ -134,6 +144,7 @@ public class Behavior {
 	private static ESOperationModifier operationModifier;
 	private static List<ESCopier> copierList;
 	private static ForeignChangeMode foreignChangeMode;
+	private static Boolean keepUndoAcrossSync;
 	private ESChecksumErrorHandler checksumErrorHandler;
 
 	/**
@@ -305,6 +316,35 @@ public class Behavior {
 	 */
 	public void setForeignChangeMode(ForeignChangeMode mode) {
 		foreignChangeMode = mode;
+	}
+
+	/**
+	 * Whether the editing domain's undo history survives update, commit and sync. Set by the
+	 * {@value #KEEP_UNDO_ACROSS_SYNC} attribute, else by the {@value #KEEP_UNDO_ACROSS_SYNC_PROPERTY} system
+	 * property; {@code false} if neither is set, which clears the history after each update and commit as upstream
+	 * EMFStore does.
+	 *
+	 * @return whether the undo history is kept
+	 */
+	public boolean isKeepUndoAcrossSync() {
+		if (keepUndoAcrossSync == null) {
+			String configured = new ESExtensionPoint(RESOURCE_OPTIONS_EXTENSION_POINT_NAME)
+				.getAttribute(KEEP_UNDO_ACROSS_SYNC);
+			if (configured == null) {
+				configured = System.getProperty(KEEP_UNDO_ACROSS_SYNC_PROPERTY);
+			}
+			keepUndoAcrossSync = Boolean.valueOf(configured != null && Boolean.parseBoolean(configured.trim()));
+		}
+		return keepUndoAcrossSync.booleanValue();
+	}
+
+	/**
+	 * Sets whether the editing domain's undo history survives update, commit and sync.
+	 *
+	 * @param keep whether to keep it, or {@code null} to go back to the configured setting
+	 */
+	public void setKeepUndoAcrossSync(Boolean keep) {
+		keepUndoAcrossSync = keep;
 	}
 
 	private static ForeignChangeMode parseForeignChangeMode(String value) {

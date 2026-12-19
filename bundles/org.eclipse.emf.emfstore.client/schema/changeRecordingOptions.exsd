@@ -84,6 +84,13 @@
                </documentation>
             </annotation>
          </attribute>
+         <attribute name="keepUndoAcrossSync" type="boolean">
+            <annotation>
+               <documentation>
+                  Whether the editing domain's undo history survives update, commit and sync (default false: it is cleared, as upstream EMFStore does). When true, commands EMFStore runs for a sync stay out of the history, and after an update that brings in changes the history is cut through the newest command whose undo is no longer safe. A sync clears the redo history in either case.
+               </documentation>
+            </annotation>
+         </attribute>
          <attribute name="foreignChanges">
             <annotation>
                <documentation>

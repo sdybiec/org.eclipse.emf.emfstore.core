@@ -20,7 +20,6 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -31,83 +30,40 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESRemoteProject;
-import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESSyncOptions;
-import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
-import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithSharedProject;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
-import org.eclipse.emf.emfstore.client.test.common.dsl.Roles;
-import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.WorkspaceLocator;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
-import org.eclipse.emf.emfstore.internal.client.model.impl.AdminBrokerImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
-import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
-import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
-import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
-import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
 
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException;
 import org.junit.After;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
  * Several named workspaces in one process, as a web application with one workspace per user uses them.
  */
-public class MultipleWorkspacesTest extends ESTestWithSharedProject {
-
-	private static final String PASSWORD = "secret"; //$NON-NLS-1$
-	private static final long TIMEOUT_SECONDS = 60;
-	private static final int ROUNDS = Integer.getInteger("emfstore.test.rounds", 6);
-
-	private final List<ACOrgUnitId> createdUsers = new ArrayList<ACOrgUnitId>();
-	private final List<ESWorkspaceProviderImpl> openedWorkspaces = new ArrayList<ESWorkspaceProviderImpl>();
-
-	@BeforeClass
-	public static void beforeClass() {
-		startEMFStore();
-	}
-
-	@AfterClass
-	public static void afterClass() {
-		stopEMFStore();
-	}
+public class MultipleWorkspacesTest extends NamedWorkspacesTestCase {
 
 	@Override
 	@After
 	public void after() {
 		ESWorkspaceProviderImpl.setRequireBinding(null);
-		try {
-			for (final ESWorkspaceProviderImpl workspace : openedWorkspaces) {
-				workspace.dispose();
-				deleteDirectory(workspace);
-			}
-			final AdminBrokerImpl broker = adminBroker();
-			for (final ACOrgUnitId user : createdUsers) {
-				broker.deleteUser(user);
-			}
-		} catch (final ESException ex) {
-			fail(ex.getMessage());
-		} finally {
-			openedWorkspaces.clear();
-			createdUsers.clear();
-			super.after();
-		}
+		super.after();
 	}
+
+
+	private static final long TIMEOUT_SECONDS = 60;
+	private static final int ROUNDS = Integer.getInteger("emfstore.test.rounds", 6);
 
 	@Test
 	public void directoryNamesAreSafeAndDistinct() {
@@ -146,7 +102,7 @@ public class MultipleWorkspacesTest extends ESTestWithSharedProject {
 			}
 			start.countDown();
 			final ESWorkspaceProviderImpl first = results.get(0).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-			openedWorkspaces.add(first);
+			opened(first);
 			for (final Future<ESWorkspaceProviderImpl> result : results) {
 				assertSame(first, result.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
 			}
@@ -355,7 +311,7 @@ public class MultipleWorkspacesTest extends ESTestWithSharedProject {
 
 		// the next session of the same user opens the checkout from disk, local changes included
 		final ESWorkspaceProviderImpl again = WorkspaceLocator.getWorkspaceById("alice"); //$NON-NLS-1$
-		openedWorkspaces.add(again);
+		opened(again);
 		assertNotSame(alice.workspace, again);
 		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(again);
 		try {
@@ -425,86 +381,4 @@ public class MultipleWorkspacesTest extends ESTestWithSharedProject {
 	/**
 	 * A user's named workspace with a checkout of the shared project.
 	 */
-	private static final class Client {
-		private final ESWorkspaceProviderImpl workspace;
-		private final TestClient client;
-
-		Client(ESWorkspaceProviderImpl workspace, TestClient client) {
-			this.workspace = workspace;
-			this.client = client;
-		}
-
-		String projectSpaceId() {
-			return client.getProjectSpace().getIdentifier();
-		}
-	}
-
-	private Client open(final String user) throws Exception {
-		final AdminBrokerImpl broker = adminBroker();
-		final ACOrgUnitId userId = broker.createUser(user);
-		createdUsers.add(userId);
-		broker.changeUser(userId, user, PASSWORD);
-		broker.addParticipant(sharedProjectId(), userId, Roles.writer());
-
-		final ESWorkspaceProviderImpl defaultWorkspace = ESWorkspaceProviderImpl.getInstance();
-		final ESWorkspaceProviderImpl workspace = WorkspaceLocator.getWorkspaceById(user);
-		openedWorkspaces.add(workspace);
-		// every workspace talks to this test's in-process server
-		workspace.setConnectionManager(defaultWorkspace.getConnectionManager());
-		workspace.setAdminConnectionManager(defaultWorkspace.getAdminConnectionManager());
-
-		final String projectId = sharedProjectId().getId();
-		final TestClient client = insideWorkspace(workspace, new Callable<TestClient>() {
-			public TestClient call() throws Exception {
-				final ESServer server = workspace.getWorkspace().addServer(ESServer.FACTORY.createServer(
-					"localhost", //$NON-NLS-1$
-					Integer.parseInt(ServerConfiguration.XML_RPC_PORT_DEFAULT),
-					KeyStoreManager.DEFAULT_CERTIFICATE));
-				final ESUsersession session = server.login(user, PASSWORD);
-				for (final ESRemoteProject remote : server.getRemoteProjects(session)) {
-					if (remote.getGlobalProjectId().getId().equals(projectId)) {
-						final ESLocalProject checkout = remote.checkout(user, session, new NullProgressMonitor());
-						return new TestClient(user, session, checkout);
-					}
-				}
-				throw new AssertionError("Shared project not visible to " + user); //$NON-NLS-1$
-			}
-		});
-		return new Client(workspace, client);
-	}
-
-	private static <T> T inside(Client client, Callable<T> work) throws Exception {
-		return insideWorkspace(client.workspace, work);
-	}
-
-	private static <T> T insideWorkspace(ESWorkspaceProviderImpl workspace, Callable<T> work) throws Exception {
-		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(workspace);
-		try {
-			return work.call();
-		} finally {
-			binding.close();
-		}
-	}
-
-	private static void deleteDirectory(ESWorkspaceProviderImpl workspace) {
-		if (workspace.getDirectoryName() == null) {
-			return;
-		}
-		try {
-			FileUtils.deleteDirectory(new File(Configuration.getFileInfo().getWorkspaceDirectory(),
-				workspace.getDirectoryName()));
-		} catch (final IOException e) {
-			// a leftover directory only costs disk space in the test workspace
-		}
-	}
-
-	private ProjectId sharedProjectId() {
-		return ESLocalProjectImpl.class.cast(getLocalProject()).toInternalAPI().getProjectId();
-	}
-
-	private AdminBrokerImpl adminBroker() throws ESException {
-		final ESUsersessionImpl superSession = ESUsersessionImpl.class.cast(getSuperUsersession());
-		return new AdminBrokerImpl(superSession.toInternalAPI().getServerInfo(),
-			superSession.toInternalAPI().getSessionId());
-	}
 }
