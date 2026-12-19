@@ -25,12 +25,14 @@ import org.eclipse.emf.emfstore.client.ESSyncOptions;
 import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
+import org.eclipse.emf.emfstore.client.observer.ESSyncObserver;
 import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.server.lease.ProjectLease;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
@@ -144,6 +146,8 @@ public class SyncController {
 			for (int round = 1;; round++) {
 				update();
 				heartbeat.check();
+				notifyBeforeCommit();
+				heartbeat.check();
 				if (!projectSpace.isDirty()) {
 					return 0;
 				}
@@ -162,6 +166,20 @@ public class SyncController {
 		} finally {
 			heartbeat.stop();
 			release(lease);
+		}
+	}
+
+	/**
+	 * Lets {@link ESSyncObserver}s repair the merged model while the lease is held. Their changes are sent by this
+	 * sync's commit and kept out of the undo history.
+	 */
+	private void notifyBeforeCommit() {
+		UndoHistory.enterServerCall();
+		try {
+			ESWorkspaceProviderImpl.getObserverBus().notify(ESSyncObserver.class)
+				.beforeSyncCommit(projectSpace.toAPI(), monitor);
+		} finally {
+			UndoHistory.exitServerCall();
 		}
 	}
 

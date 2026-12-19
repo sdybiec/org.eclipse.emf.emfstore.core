@@ -12,7 +12,13 @@ package org.eclipse.emf.emfstore.client.directory;
 
 import java.text.MessageFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
 import org.eclipse.emf.ecore.EObject;
@@ -292,6 +298,125 @@ public final class ProjectDirectories {
 				}
 				node.getParent().getChildren().remove(node);
 				return null;
+			}
+		});
+	}
+
+	/**
+	 * Repairs what concurrent offline changes can leave behind after a merge: folds extra roots into the root
+	 * {@link #getRoot} picks, and renames entries whose names clash within a directory. In each clash the entry
+	 * with the lowest model element id keeps the name; the others get the first free name of the form
+	 * {@code name (2)}, {@code name (3)} and so on, in id order.
+	 * <p>
+	 * The result depends only on the model, so every client computes the same repair. The fork calls this during
+	 * sync, under the project lease, right after updating to head, so the repair is committed once and other
+	 * clients receive it rather than repairing on their own. Calling it outside a sync can make two clients
+	 * commit the same repair and conflict.
+	 * </p>
+	 *
+	 * @param project the project
+	 * @return the number of changes made; {@code 0} if the tree was consistent or the project has no root
+	 */
+	public static int repair(final ESLocalProject project) {
+		final int needed = RunESCommand.runReadOnly(new Callable<Integer>() {
+			public Integer call() {
+				return Integer.valueOf(repairTree(project, false));
+			}
+		}).intValue();
+		if (needed == 0) {
+			return 0;
+		}
+		return RunESCommand.runWithResult(new Callable<Integer>() {
+			public Integer call() {
+				return Integer.valueOf(repairTree(project, true));
+			}
+		}).intValue();
+	}
+
+	private static int repairTree(ESLocalProject project, boolean apply) {
+		final List<ProjectDirectory> roots = new ArrayList<ProjectDirectory>();
+		for (final EObject element : project.getModelElements()) {
+			if (element instanceof ProjectDirectory) {
+				roots.add((ProjectDirectory) element);
+			}
+		}
+		if (roots.isEmpty()) {
+			return 0;
+		}
+		sortById(project, roots);
+		final ProjectDirectory root = roots.get(0);
+		int changes = 0;
+		for (final ProjectDirectory extra : roots.subList(1, roots.size())) {
+			changes += 1 + extra.getChildren().size();
+			if (apply) {
+				final List<Node> moved = new ArrayList<Node>(extra.getChildren());
+				root.getChildren().addAll(moved);
+				project.getModelElements().remove(extra);
+			}
+		}
+		if (!apply && changes > 0) {
+			return changes;
+		}
+		return changes + repairNames(project, root, apply);
+	}
+
+	private static int repairNames(ESLocalProject project, Directory directory, boolean apply) {
+		int changes = 0;
+		final Map<String, List<Node>> byName = new LinkedHashMap<String, List<Node>>();
+		final Set<String> taken = new HashSet<String>();
+		for (final Node child : directory.getChildren()) {
+			if (child.getName() == null) {
+				continue;
+			}
+			taken.add(child.getName());
+			List<Node> sameName = byName.get(child.getName());
+			if (sameName == null) {
+				sameName = new ArrayList<Node>();
+				byName.put(child.getName(), sameName);
+			}
+			sameName.add(child);
+		}
+		for (final Map.Entry<String, List<Node>> entry : byName.entrySet()) {
+			final List<Node> sameName = entry.getValue();
+			if (sameName.size() < 2) {
+				continue;
+			}
+			sortById(project, sameName);
+			for (final Node clash : sameName.subList(1, sameName.size())) {
+				changes++;
+				if (apply) {
+					final String free = freeName(entry.getKey(), taken);
+					taken.add(free);
+					clash.setName(free);
+				}
+			}
+		}
+		for (final Node child : new ArrayList<Node>(directory.getChildren())) {
+			if (child instanceof Directory) {
+				changes += repairNames(project, (Directory) child, apply);
+			}
+		}
+		return changes;
+	}
+
+	private static String freeName(String name, Set<String> taken) {
+		for (int suffix = 2;; suffix++) {
+			final String candidate = name + " (" + suffix + ")"; //$NON-NLS-1$ //$NON-NLS-2$
+			if (!taken.contains(candidate)) {
+				return candidate;
+			}
+		}
+	}
+
+	private static <T extends EObject> void sortById(final ESLocalProject project, List<T> nodes) {
+		Collections.sort(nodes, new Comparator<T>() {
+			public int compare(T first, T second) {
+				final String firstId = idOf(project, first);
+				final String secondId = idOf(project, second);
+				if (firstId == null) {
+					return secondId == null ? 0 : 1;
+				}
+				return secondId == null ? -1 : firstId.compareTo(secondId);
 			}
 		});
 	}

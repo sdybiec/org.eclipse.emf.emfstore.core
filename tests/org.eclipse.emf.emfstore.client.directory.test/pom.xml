@@ -136,7 +136,7 @@
                 </goals>
                 <configuration>
                     <testSuite>org.eclipse.emf.emfstore.client.directory.test</testSuite>
-                    <testClass>org.eclipse.emf.emfstore.client.directory.test.ProjectDirectoriesTest</testClass>
+                    <testClass>org.eclipse.emf.emfstore.client.directory.test.AllDirectoryTests</testClass>
                     <useUIHarness>true</useUIHarness>
                     <useUIThread>false</useUIThread>
                     <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
@@ -293,7 +293,7 @@
                         <configuration>
                             <reportsDirectory>${project.build.directory}/surefire-reports/transactional</reportsDirectory>
                             <testSuite>org.eclipse.emf.emfstore.client.directory.test</testSuite>
-                            <testClass>org.eclipse.emf.emfstore.client.directory.test.ProjectDirectoriesTest</testClass>
+                            <testClass>org.eclipse.emf.emfstore.client.directory.test.AllDirectoryTests</testClass>
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
                             <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
