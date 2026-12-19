@@ -180,8 +180,9 @@ public class ProjectDirectoriesTest extends ESTestWithTwoClients {
 
 	@Test
 	public void twoRootsCreatedOfflineResolveToTheSameRoot() throws Exception {
-		final ProjectDirectory alicesRoot = ProjectDirectories.ensureRoot(project(alice()));
-		final ProjectDirectory bobsRoot = ProjectDirectories.ensureRoot(project(bob()));
+		// ids, not objects: an update re-creates the local root as a new object
+		final String alicesRoot = alice().idOf(ProjectDirectories.ensureRoot(project(alice()))).getId();
+		final String bobsRoot = bob().idOf(ProjectDirectories.ensureRoot(project(bob()))).getId();
 		alice().commit();
 		bob().update(TestClient.ConflictPolicy.FAIL);
 		bob().commit();
@@ -190,7 +191,8 @@ public class ProjectDirectoriesTest extends ESTestWithTwoClients {
 		final ProjectDirectory aliceSees = ProjectDirectories.getRoot(project(alice()));
 		final ProjectDirectory bobSees = ProjectDirectories.getRoot(project(bob()));
 		assertEquals(alice().idOf(aliceSees), bob().idOf(bobSees));
-		assertTrue(aliceSees == alicesRoot || bob().idOf(bobSees).equals(bob().idOf(bobsRoot)));
+		final String expected = alicesRoot.compareTo(bobsRoot) < 0 ? alicesRoot : bobsRoot;
+		assertEquals(expected, alice().idOf(aliceSees).getId());
 		int roots = 0;
 		for (final EObject element : project(alice()).getModelElements()) {
 			if (element instanceof ProjectDirectory) {
