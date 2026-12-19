@@ -131,6 +131,7 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 
 	@Override
 	protected PrimaryVersionSpec run() throws ESException {
+		getProjectSpace().checkNoUnrecordedChanges();
 		return commit(logMessage, branch);
 	}
 

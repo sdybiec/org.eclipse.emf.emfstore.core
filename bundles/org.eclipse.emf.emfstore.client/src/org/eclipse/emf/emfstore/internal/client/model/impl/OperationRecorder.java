@@ -103,6 +103,16 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 
 	private final OperationRecorderConfig config;
 
+	/*
+	 * Set when recording a change failed: the rest of the command, and the notifications of its rollback, are not
+	 * recorded, and the operations recorded for it so far are dropped. The command stack, or the next command,
+	 * resumes recording.
+	 */
+	private volatile boolean failed;
+	private volatile RuntimeException failure;
+	// set while recorded operations are handed on: they may have reached the local changes already
+	private boolean handingOn;
+
 	/**
 	 * Constructor.
 	 *
@@ -138,6 +148,55 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *
 	 * @return the operation recorder configuration options
 	 */
+	/**
+	 * Handles an exception from recording a change. Recording stops until {@link #resumeAfterFailure()}, so that
+	 * nothing recorded for the failed command reaches the local changes.
+	 * <p>
+	 * Inside a command the failure goes to the command stack, which rolls the command back if it can. Outside a
+	 * command, or if operations were already handed on, nothing can be rolled back, and the project is marked as
+	 * holding unrecorded changes.
+	 *
+	 * @param e the exception
+	 */
+	private void recordingFailed(RuntimeException e) {
+		WorkspaceUtil.logException("EMFStore could not record a change", e); //$NON-NLS-1$
+		if (!commandIsRunning) {
+			// no command to roll back; the caller of the change gets the exception, as before
+			projectSpace.markUnrecordedChanges(e);
+			throw e;
+		}
+		if (handingOn || !config.isEmitOperationsUponCommandCompletion() || compositeOperation != null) {
+			// some operations may have reached the local changes: a rollback of the model would not match them
+			projectSpace.markUnrecordedChanges(e);
+			if (handingOn) {
+				return;
+			}
+		}
+		if (!failed) {
+			failure = e;
+			failed = true;
+			operations.clear();
+			RecordingFailures.report(this, e);
+		}
+	}
+
+	/**
+	 * Resumes recording after a failure, once the failed command has been rolled back or reported.
+	 */
+	void resumeAfterFailure() {
+		failed = false;
+		failure = null;
+		operations.clear();
+		removedElementsCache.clear();
+	}
+
+	/**
+	 * @return the project space this recorder records for
+	 */
+	ProjectSpaceBase getProjectSpaceBase() {
+		return projectSpace;
+	}
+
 	public OperationRecorderConfig getConfig() {
 		return config;
 	}
@@ -159,6 +218,19 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *      org.eclipse.emf.ecore.EObject)
 	 */
 	public void modelElementAdded(IdEObjectCollection project, EObject modelElement) {
+		if (failed) {
+			return;
+		}
+		try {
+			doModelElementAdded(modelElement);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			recordingFailed(e);
+		}
+	}
+
+	private void doModelElementAdded(EObject modelElement) {
 		// if element was just pasted from clipboard then do nothing
 		// if (this.getModelElementsFromClipboard().contains(modelElement)) {
 		// return;
@@ -435,6 +507,19 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *      org.eclipse.emf.ecore.EObject)
 	 */
 	public void modelElementRemoved(IdEObjectCollection project, EObject modelElement) {
+		if (failed) {
+			return;
+		}
+		try {
+			doModelElementRemoved(modelElement);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			recordingFailed(e);
+		}
+	}
+
+	private void doModelElementRemoved(EObject modelElement) {
 		if (isRecording) {
 			if (!commandIsRunning) {
 				handleElementDelete(modelElement);
@@ -476,6 +561,28 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *            whether the completed command is a command inside another one
 	 */
 	public void commandCompleted(Command command, boolean isNestedCommand) {
+		if (failed) {
+			discardCommand(isNestedCommand);
+			return;
+		}
+		try {
+			doCommandCompleted(command, isNestedCommand);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			recordingFailed(e);
+			discardCommand(isNestedCommand);
+		}
+	}
+
+	private void discardCommand(boolean isNestedCommand) {
+		operations.clear();
+		removedElementsCache.clear();
+		collection.clearAllocatedCaches();
+		commandIsRunning = isNestedCommand;
+	}
+
+	private void doCommandCompleted(Command command, boolean isNestedCommand) {
 
 		// means that we have not seen a command start yet
 		// if (currentClipboard == null) {
@@ -514,11 +621,20 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 			project.addModelElement(eObject);
 		}
 
-		operations = modifyOperations(operations, command);
-
-		operationsRecorded(operations);
-		removedElementsCache.clear();
+		// hand on a copy: observers of the recorded operations may run commands that record into the buffer
+		List<AbstractOperation> batch = modifyOperations(new ArrayList<AbstractOperation>(operations), command);
 		operations.clear();
+		removedElementsCache.clear();
+		handingOn = true;
+		try {
+			while (!batch.isEmpty()) {
+				operationsRecorded(batch);
+				batch = new ArrayList<AbstractOperation>(operations);
+				operations.clear();
+			}
+		} finally {
+			handingOn = false;
+		}
 		collection.clearAllocatedCaches();
 
 		commandIsRunning = isNestedCommand;
@@ -815,6 +931,10 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *      java.lang.Exception)
 	 */
 	public void commandFailed(Command command, Exception exception) {
+		if (failed) {
+			discardCommand(false);
+			return;
+		}
 
 		// this is a backup in order to remove obsolete operations. In most
 		// (all?) cases though, the rollback of the
@@ -841,6 +961,11 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 * @see org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver#commandStarted(org.eclipse.emf.common.command.Command)
 	 */
 	public void commandStarted(Command command) {
+		if (failed) {
+			// nobody rolled back or reported the failed command: its changes may be in the model unrecorded
+			projectSpace.markUnrecordedChanges(failure);
+			resumeAfterFailure();
+		}
 		currentOperationListSize = 0;
 		commandIsRunning = true;
 	}
@@ -915,6 +1040,19 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *      org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection, org.eclipse.emf.ecore.EObject)
 	 */
 	public void notify(Notification notification, IdEObjectCollection collection, EObject modelElement) {
+		if (!isRecording || failed) {
+			return;
+		}
+		try {
+			doNotify(notification, collection, modelElement);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			recordingFailed(e);
+		}
+	}
+
+	private void doNotify(Notification notification, IdEObjectCollection collection, EObject modelElement) {
 
 		if (!isRecording) {
 			return;

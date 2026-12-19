@@ -103,6 +103,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 	 */
 	@Override
 	protected PrimaryVersionSpec run() throws ESException {
+		getProjectSpace().checkNoUnrecordedChanges();
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Starting update", getProjectSpace(), version.getBranch(), //$NON-NLS-1$
 			getUsersession());
 		return doUpdate(version);

@@ -71,6 +71,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 				super.undo();
 				rethrowComamndInCaseOfError(command);
 				notifier.notifiyListenersAboutCommandCompleted(command);
+				RecordingRollback.throwIfFailed();
 			} finally {
 				UndoHistory.commandEnded(command);
 			}
@@ -87,6 +88,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 				super.redo();
 				rethrowComamndInCaseOfError(command);
 				notifier.notifiyListenersAboutCommandCompleted(command);
+				RecordingRollback.throwIfFailed();
 			} finally {
 				UndoHistory.commandEnded(command);
 			}
@@ -105,6 +107,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 	private void executeInHistory(Command command) {
 		final boolean outermost = currentCommand.get() == null;
 		if (outermost) {
+			RecordingRollback.discardStale();
 			currentCommand.set(command);
 			UndoHistory.commandStarted(command);
 			notifier.notifiyListenersAboutStart(command);
@@ -125,6 +128,10 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 			if (outermost) {
 				UndoHistory.commandEnded(command);
 			}
+		}
+		if (outermost) {
+			// this stack cannot roll the command back: the project keeps the unrecorded changes and is blocked
+			RecordingRollback.throwIfFailed();
 		}
 	}
 

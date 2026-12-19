@@ -23,6 +23,7 @@ import org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands.EMFStoreCommandNotifier;
+import org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands.RecordingRollback;
 import org.eclipse.emf.emfstore.internal.client.model.util.AbstractEMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
@@ -79,11 +80,31 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 
 	@Override
 	public void execute(final Command command) {
-		if (UndoHistory.isOutsideHistory()) {
-			executeOutsideHistory(command);
-			return;
+		try {
+			if (UndoHistory.isOutsideHistory()) {
+				executeOutsideHistory(command);
+				return;
+			}
+			executeInHistory(command);
+		} catch (final RecordingRollback rollback) {
+			// the transaction has been rolled back: the model and the local changes are as before the command
+			throw rollback.rolledBack();
 		}
-		executeInHistory(command);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Throws {@link org.eclipse.emf.emfstore.client.exceptions.ESRecordingFailedException} if EMFStore could not
+	 * record the command's changes; the transaction has then been rolled back.
+	 */
+	@Override
+	public void execute(Command command, java.util.Map<?, ?> options) throws InterruptedException, RollbackException {
+		try {
+			super.execute(command, options);
+		} catch (final RecordingRollback rollback) {
+			throw rollback.rolledBack();
+		}
 	}
 
 	private void executeInHistory(final Command command) {
@@ -121,6 +142,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 			redoOfBasicCommandStack();
 			rethrowComamndInCaseOfError(command);
 			notifier.notifiyListenersAboutCommandCompleted(command);
+			RecordingRollback.throwIfFailed();
 		} finally {
 			UndoHistory.commandEnded(command);
 		}
@@ -135,6 +157,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 			undoOfBasicCommandStack();
 			rethrowComamndInCaseOfError(command);
 			notifier.notifiyListenersAboutCommandCompleted(command);
+			RecordingRollback.throwIfFailed();
 		} finally {
 			UndoHistory.commandEnded(command);
 		}
@@ -208,6 +231,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 		// check if we are already inside of a command, if not then notify.
 		final boolean outermost = currentCommand == null;
 		if (outermost) {
+			RecordingRollback.discardStale();
 			currentCommand = command;
 			UndoHistory.commandStarted(command);
 			notifier.notifiyListenersAboutStart(command);
@@ -239,6 +263,26 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 				currentCommand = null;
 				UndoHistory.commandEnded(command);
 			}
+		}
+		if (outermost) {
+			final RecordingRollback rollback = RecordingRollback.take();
+			if (rollback != null) {
+				// EMFStore could not record the command's changes: make the transaction roll them back
+				removeFromHistory(command);
+				throw rollback;
+			}
+		}
+	}
+
+	private void removeFromHistory(Command command) {
+		final int index = UndoHistory.indexOf(commandList, command);
+		if (index >= 0) {
+			commandList.remove(index);
+			if (index <= top) {
+				top--;
+			}
+			mostRecentCommand = top >= 0 ? commandList.get(top) : null;
+			addedOutsideHistory.remove(command);
 		}
 	}
 

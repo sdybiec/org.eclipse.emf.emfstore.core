@@ -87,6 +87,7 @@ public class SyncController {
 		if (!projectSpace.isShared()) {
 			throw new ESProjectNotSharedException();
 		}
+		projectSpace.checkNoUnrecordedChanges();
 		// a sync runs for the project's own workspace, whichever thread calls it
 		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(projectSpace.getWorkspaceProvider());
 		try {

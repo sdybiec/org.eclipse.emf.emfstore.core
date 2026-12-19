@@ -12,6 +12,7 @@
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
 import org.apache.commons.lang3.StringUtils;
+import org.eclipse.emf.emfstore.client.exceptions.ESRecordingFailedException;
 import org.eclipse.emf.emfstore.internal.client.model.CompositeOperationHandle;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.InvalidHandleException;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
@@ -60,6 +61,9 @@ public class ApplyOperationsAndRecordRunnable implements Runnable {
 					try {
 						applyOperation(operation);
 						// BEGIN SUPRESS CATCH EXCEPTION
+					} catch (final ESRecordingFailedException e) {
+						// an observer may not declare this handled: the update must fail and roll back
+						throw e;
 					} catch (final RuntimeException e) {
 						WorkspaceUtil.handleException(e);
 						// END SUPRESS CATCH EXCEPTION
@@ -82,12 +86,25 @@ public class ApplyOperationsAndRecordRunnable implements Runnable {
 			try {
 				handle.end(compositeName, StringUtils.EMPTY, compositeOperation.getModelElementId());
 				projectSpace.getOperationManager().commandCompleted(null, true);
+				throwIfRecordingFailed();
 			} catch (final InvalidHandleException ex) {
 				WorkspaceUtil.logException(ex.getMessage(), ex);
 			}
 		} else {
 			operation.apply(projectSpace.getProject());
 			projectSpace.getOperationManager().commandCompleted(null, true);
+			throwIfRecordingFailed();
+		}
+	}
+
+	/*
+	 * The update that runs this rolls the project back exactly when it fails, recorded changes included, so the
+	 * recorder may record again at once.
+	 */
+	private static void throwIfRecordingFailed() {
+		final RecordingFailures.RecordingFailure failure = RecordingFailures.take();
+		if (failure != null) {
+			throw failure.rolledBack();
 		}
 	}
 }

@@ -17,6 +17,7 @@ import org.eclipse.emf.emfstore.internal.client.test.connectionmanager.SessionMa
 import org.eclipse.emf.emfstore.internal.client.test.persistence.AllPersistenceTests;
 import org.eclipse.emf.emfstore.internal.client.test.sync.CommitWhileEditingTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ForeignChangeGuardTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.RecordingFailureTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.MultipleWorkspacesTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.UndoAcrossSyncTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ServerCallsWithoutWriteLockTest;
@@ -42,6 +43,7 @@ import org.junit.runners.Suite;
 	CommitWhileEditingTest.class,
 	ServerCallsWithoutWriteLockTest.class,
 	ForeignChangeGuardTest.class,
+	RecordingFailureTest.class,
 	SyncLeaseTest.class,
 	MultipleWorkspacesTest.class,
 	UndoAcrossSyncTest.class

@@ -56,6 +56,7 @@ import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
 import org.eclipse.emf.emfstore.client.exceptions.ESForeignChangeException;
+import org.eclipse.emf.emfstore.client.exceptions.ESUnrecordedChangesException;
 import org.eclipse.emf.emfstore.client.handler.ESRunnableContext;
 import org.eclipse.emf.emfstore.client.observer.ESLoginObserver;
 import org.eclipse.emf.emfstore.client.observer.ESMergeObserver;
@@ -1758,6 +1759,42 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public PrimaryVersionSpec update(VersionSpec version, ESUpdateCallback callback, IProgressMonitor progress)
 		throws ESException {
 		return new UpdateController(this, version, callback, progress).execute();
+	}
+
+	private volatile Throwable unrecordedChangesCause;
+
+	/**
+	 * Marks this project space as holding changes that EMFStore could not record. Commit, update and sync then
+	 * refuse to run, because the model no longer matches the local changes.
+	 *
+	 * @param cause the recording failure
+	 */
+	public void markUnrecordedChanges(Throwable cause) {
+		if (unrecordedChangesCause == null) {
+			unrecordedChangesCause = cause;
+		}
+	}
+
+	/**
+	 * @return the recording failure that left changes unrecorded, or {@code null} if all changes were recorded
+	 */
+	public Throwable getUnrecordedChangesCause() {
+		return unrecordedChangesCause;
+	}
+
+	/**
+	 * Refuses to go on if this project space holds changes that EMFStore could not record.
+	 *
+	 * @throws ESUnrecordedChangesException if it does
+	 */
+	public void checkNoUnrecordedChanges() throws ESUnrecordedChangesException {
+		final Throwable cause = unrecordedChangesCause;
+		if (cause != null) {
+			throw new ESUnrecordedChangesException(
+				"The local project holds changes that EMFStore could not record, so it cannot be synced " //$NON-NLS-1$
+					+ "without a checksum error. Check the project out again. Recording failed with: " + cause, //$NON-NLS-1$
+				cause);
+		}
 	}
 
 	/**
