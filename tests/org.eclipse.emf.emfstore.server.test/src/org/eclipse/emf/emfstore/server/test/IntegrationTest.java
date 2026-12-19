@@ -17,11 +17,15 @@ import static org.hamcrest.core.IsEqual.equalTo;
 
 import java.util.List;
 
+import com.google.common.base.Optional;
+
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithLoggedInUser;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Add;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
+import org.eclipse.emf.emfstore.internal.client.model.Configuration;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -38,14 +42,27 @@ import org.junit.Test;
  */
 public class IntegrationTest extends ESTestWithLoggedInUser {
 
+	private static final Optional<Integer> FRAGMENT_SIZE = Optional.of(10000);
+
+	private static Optional<Integer> clientFragmentSize;
+	private static Optional<Integer> serverFragmentSize;
+
 	@BeforeClass
 	public static void beforeClass() {
+		// A server that keeps change packages in files accepts a commit only as uploaded fragments,
+		// so the client has to be configured to send them that way.
+		clientFragmentSize = Configuration.getClientBehavior().getChangePackageFragmentSize();
+		serverFragmentSize = ServerConfiguration.getChangePackageFragmentSize();
+		Configuration.getClientBehavior().setChangePackageFragmentSize(FRAGMENT_SIZE);
+		ServerConfiguration.setChangePackageFragmentSize(FRAGMENT_SIZE);
 		startEMFStore();
 	}
 
 	@AfterClass
 	public static void afterClass() {
 		stopEMFStore();
+		Configuration.getClientBehavior().setChangePackageFragmentSize(clientFragmentSize);
+		ServerConfiguration.setChangePackageFragmentSize(serverFragmentSize);
 	}
 
 	@Test
