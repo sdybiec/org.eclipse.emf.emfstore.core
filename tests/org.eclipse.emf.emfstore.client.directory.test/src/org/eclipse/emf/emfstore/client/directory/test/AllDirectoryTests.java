@@ -18,6 +18,7 @@ import org.junit.runners.Suite.SuiteClasses;
  * Runs all tests of the project folder tree.
  */
 @RunWith(Suite.class)
-@SuiteClasses({ ProjectDirectoriesTest.class, DirectoryMergeRulesTest.class })
+@SuiteClasses({ ProjectDirectoriesTest.class, DirectoryMergeRulesTest.class,
+	PrototypeMigrationTest.class })
 public class AllDirectoryTests {
 }

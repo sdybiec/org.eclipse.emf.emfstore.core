@@ -333,7 +333,7 @@ public final class ProjectDirectories {
 		}).intValue();
 	}
 
-	private static int repairTree(ESLocalProject project, boolean apply) {
+	static int repairTree(ESLocalProject project, boolean apply) {
 		final List<ProjectDirectory> roots = new ArrayList<ProjectDirectory>();
 		for (final EObject element : project.getModelElements()) {
 			if (element instanceof ProjectDirectory) {
@@ -429,7 +429,7 @@ public final class ProjectDirectories {
 		});
 	}
 
-	private static ProjectDirectory root(ESLocalProject project) {
+	static ProjectDirectory root(ESLocalProject project) {
 		ProjectDirectory result = null;
 		String resultId = null;
 		for (final EObject element : project.getModelElements()) {

@@ -13,15 +13,18 @@ package org.eclipse.emf.emfstore.client.directory.impl;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.directory.ProjectDirectories;
+import org.eclipse.emf.emfstore.client.directory.PrototypeMigration;
 import org.eclipse.emf.emfstore.client.observer.ESSyncObserver;
 
 /**
- * Repairs the folder tree during sync, under the project lease, so the repair is committed once: see
+ * Migrates a prototype folder tree and repairs the folder tree during sync, under the project lease, so each is
+ * committed once: see {@link PrototypeMigration#migrate(ESLocalProject)} and
  * {@link ProjectDirectories#repair(ESLocalProject)}. Registered through the {@code syncObserver} extension point.
  */
 public class DirectorySyncRepair implements ESSyncObserver {
 
 	public void beforeSyncCommit(ESLocalProject project, IProgressMonitor monitor) {
+		PrototypeMigration.migrate(project);
 		ProjectDirectories.repair(project);
 	}
 }
