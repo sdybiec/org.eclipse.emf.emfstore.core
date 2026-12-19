@@ -151,20 +151,15 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 
 		final ESVersionSpecImpl<?, ? extends VersionSpec> versionSpecImpl = (ESVersionSpecImpl<?, ?>) versionSpec;
 
-		final PrimaryVersionSpec resolvedVersionSpec = RunESCommand.WithException.runWithResult(ESException.class,
-			new Callable<PrimaryVersionSpec>() {
-				public PrimaryVersionSpec call() throws Exception {
-					return new ServerCall<PrimaryVersionSpec>(toInternalAPI(), monitor) {
-						@Override
-						protected PrimaryVersionSpec run() throws ESException {
-							return getConnectionManager().resolveVersionSpec(
-								getSessionId(),
-								toInternalAPI().getProjectId(),
-								versionSpecImpl.toInternalAPI());
-						}
-					}.execute();
-				}
-			});
+		final PrimaryVersionSpec resolvedVersionSpec = new ServerCall<PrimaryVersionSpec>(toInternalAPI(), monitor) {
+			@Override
+			protected PrimaryVersionSpec run() throws ESException {
+				return getConnectionManager().resolveVersionSpec(
+					getSessionId(),
+					toInternalAPI().getProjectId(),
+					versionSpecImpl.toInternalAPI());
+			}
+		}.execute();
 
 		return resolvedVersionSpec.toAPI();
 	}
@@ -177,20 +172,15 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public List<ESBranchInfo> getBranches(final IProgressMonitor monitor) throws ESException {
 		checkIsShared();
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<List<ESBranchInfo>>() {
-			public List<ESBranchInfo> call() throws Exception {
-				final List<BranchInfo> branchInfos = new ServerCall<List<BranchInfo>>(toInternalAPI(), monitor) {
-					@Override
-					protected List<BranchInfo> run() throws ESException {
-						return getConnectionManager().getBranches(
-							getSessionId(),
-							toInternalAPI().getProjectId());
-					}
-				}.execute();
-
-				return APIUtil.mapToAPI(ESBranchInfo.class, branchInfos);
+		final List<BranchInfo> branchInfos = new ServerCall<List<BranchInfo>>(toInternalAPI(), monitor) {
+			@Override
+			protected List<BranchInfo> run() throws ESException {
+				return getConnectionManager().getBranches(
+					getSessionId(),
+					toInternalAPI().getProjectId());
 			}
-		});
+		}.execute();
+		return APIUtil.mapToAPI(ESBranchInfo.class, branchInfos);
 	}
 
 	/**
@@ -209,22 +199,17 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 		final PrimaryVersionSpec primaryVersionSpec = ((ESPrimaryVersionSpecImpl) versionSpec).toInternalAPI();
 		final TagVersionSpec tagVersionSpec = ((ESTagVersionSpecImpl) tag).toInternalAPI();
 
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				new ServerCall<Void>(toInternalAPI(), monitor) {
-					@Override
-					protected Void run() throws ESException {
-						getConnectionManager().addTag(
-							getUsersession().getSessionId(),
-							toInternalAPI().getProjectId(),
-							primaryVersionSpec,
-							tagVersionSpec);
-						return null;
-					}
-				}.execute();
+		new ServerCall<Void>(toInternalAPI(), monitor) {
+			@Override
+			protected Void run() throws ESException {
+				getConnectionManager().addTag(
+					getUsersession().getSessionId(),
+					toInternalAPI().getProjectId(),
+					primaryVersionSpec,
+					tagVersionSpec);
 				return null;
 			}
-		});
+		}.execute();
 	}
 
 	/**
@@ -243,22 +228,17 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 		final PrimaryVersionSpec primaryVersionSpec = ((ESPrimaryVersionSpecImpl) versionSpec).toInternalAPI();
 		final TagVersionSpec tagVersionSpec = ((ESTagVersionSpecImpl) tag).toInternalAPI();
 
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				new ServerCall<Void>(toInternalAPI(), monitor) {
-					@Override
-					protected Void run() throws ESException {
-						getConnectionManager().removeTag(
-							getSessionId(),
-							toInternalAPI().getProjectId(),
-							primaryVersionSpec,
-							tagVersionSpec);
-						return null;
-					}
-				}.execute();
+		new ServerCall<Void>(toInternalAPI(), monitor) {
+			@Override
+			protected Void run() throws ESException {
+				getConnectionManager().removeTag(
+					getSessionId(),
+					toInternalAPI().getProjectId(),
+					primaryVersionSpec,
+					tagVersionSpec);
 				return null;
 			}
-		});
+		}.execute();
 	}
 
 	/**
@@ -378,15 +358,8 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#commit(org.eclipse.core.runtime.IProgressMonitor)
 	 */
 	public ESPrimaryVersionSpec commit(final IProgressMonitor monitor) throws ESException {
-		final PrimaryVersionSpec versionSpec = RunESCommand.WithException.runWithResult(ESException.class,
-			new Callable<PrimaryVersionSpec>() {
-				public PrimaryVersionSpec call()
-					throws Exception {
-					return toInternalAPI()
-						.commit(monitor);
-				}
-			});
-		return versionSpec.toAPI();
+		// no outer command: the commit takes write transactions only around its local changes
+		return toInternalAPI().commit(monitor).toAPI();
 	}
 
 	/**
@@ -748,7 +721,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public ESRemoteProjectImpl getRemoteProject() throws ESException {
 		checkIsShared();
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<ESRemoteProjectImpl>() {
+		return RunESCommand.WithException.runReadOnly(ESException.class, new Callable<ESRemoteProjectImpl>() {
 			public ESRemoteProjectImpl call() throws Exception {
 				// TODO OTS only return if server is available
 				if (getUsersession() == null || getUsersession().getServer() == null) {
@@ -795,11 +768,7 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public List<ESHistoryInfo> getHistoryInfos(final ESHistoryQuery<? extends ESHistoryQuery<?>> query,
 		final IProgressMonitor monitor) throws ESException {
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<List<ESHistoryInfo>>() {
-			public List<ESHistoryInfo> call() throws Exception {
-				return copy(getRemoteProject().getHistoryInfos(getUsersession(), query, monitor));
-			}
-		});
+		return copy(getRemoteProject().getHistoryInfos(getUsersession(), query, monitor));
 	}
 
 	/**

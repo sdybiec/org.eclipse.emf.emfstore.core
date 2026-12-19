@@ -12,6 +12,7 @@
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
 import java.util.Collection;
+import java.util.concurrent.Callable;
 
 import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.notify.NotificationChain;
@@ -24,6 +25,7 @@ import org.eclipse.emf.ecore.util.EObjectContainmentEList;
 import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.emfstore.client.observer.ESLoginObserver;
 import org.eclipse.emf.emfstore.client.observer.ESLogoutObserver;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ModelPackage;
@@ -595,10 +597,16 @@ public class UsersessionImpl extends EObjectImpl implements Usersession {
 		final AuthenticationInformation authenticationInformation = connectionManager.logIn(username, getPassword(),
 			copy,
 			Configuration.getVersioningInfo().getClientVersion());
-		getServerInfo().setLastUsersession(this);
-		setSessionId(authenticationInformation.getSessionId());
-		setACUser(authenticationInformation.getResolvedACUser());
-		ESWorkspaceProviderImpl.getObserverBus().notify(ESLoginObserver.class).loginCompleted(toAPI());
+		// the server call runs outside any transaction; only storing its result changes the model
+		RunESCommand.WithException.run(RuntimeException.class, new Callable<Void>() {
+			public Void call() {
+				getServerInfo().setLastUsersession(UsersessionImpl.this);
+				setSessionId(authenticationInformation.getSessionId());
+				setACUser(authenticationInformation.getResolvedACUser());
+				ESWorkspaceProviderImpl.getObserverBus().notify(ESLoginObserver.class).loginCompleted(toAPI());
+				return null;
+			}
+		});
 	}
 
 	/**
@@ -607,8 +615,13 @@ public class UsersessionImpl extends EObjectImpl implements Usersession {
 	public void logout() throws ESException {
 		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
 		connectionManager.logout(sessionId);
-		setSessionId(null);
-		ESWorkspaceProviderImpl.getObserverBus().notify(ESLogoutObserver.class).logoutCompleted(toAPI());
+		RunESCommand.WithException.run(RuntimeException.class, new Callable<Void>() {
+			public Void call() {
+				setSessionId(null);
+				ESWorkspaceProviderImpl.getObserverBus().notify(ESLogoutObserver.class).logoutCompleted(toAPI());
+				return null;
+			}
+		});
 	}
 
 	// end of custom code

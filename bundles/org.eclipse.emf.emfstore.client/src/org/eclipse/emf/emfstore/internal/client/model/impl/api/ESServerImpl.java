@@ -277,13 +277,8 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getRemoteProjects()
 	 */
 	public List<ESRemoteProject> getRemoteProjects() throws ESException {
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<List<ESRemoteProject>>() {
-			public List<ESRemoteProject> call() throws Exception {
-				final List<ProjectInfo> projectInfos = getRemoteProjectsServerCall().setServer(toInternalAPI())
-					.execute();
-				return copy(mapToRemoteProject(projectInfos));
-			}
-		});
+		final List<ProjectInfo> projectInfos = getRemoteProjectsServerCall().setServer(toInternalAPI()).execute();
+		return copy(mapToRemoteProject(projectInfos));
 	}
 
 	/**
@@ -298,12 +293,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 		final ServerCall<List<ProjectInfo>> serverCall = getRemoteProjectsServerCall()
 			.setUsersession(((ESUsersessionImpl) usersession).toInternalAPI());
 
-		final List<ProjectInfo> projectInfos = RunESCommand.WithException
-			.runWithResult(ESException.class, new Callable<List<ProjectInfo>>() {
-				public List<ProjectInfo> call() throws Exception {
-					return serverCall.execute();
-				}
-			});
+		final List<ProjectInfo> projectInfos = serverCall.execute();
 
 		return APIUtil.copy(mapToRemoteProject(projectInfos));
 	}

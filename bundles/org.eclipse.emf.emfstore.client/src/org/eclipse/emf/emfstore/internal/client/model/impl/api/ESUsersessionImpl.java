@@ -107,12 +107,8 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#refresh()
 	 */
 	public void refresh() throws ESException {
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				toInternalAPI().logIn();
-				return null;
-			}
-		});
+		// logIn takes a write transaction only to store the result of the server call
+		toInternalAPI().logIn();
 	}
 
 	/**
@@ -122,12 +118,8 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#logout()
 	 */
 	public void logout() throws ESException {
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				toInternalAPI().logout();
-				return null;
-			}
-		});
+		// logout takes a write transaction only to store the result of the server call
+		toInternalAPI().logout();
 	}
 
 	/**

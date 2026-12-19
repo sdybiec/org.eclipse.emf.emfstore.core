@@ -97,12 +97,8 @@ public class SessionManager {
 				&& usersession.getPassword() != null) {
 				try {
 					// if login fails, let the session provider handle the rest
-					RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-						public Void call() throws Exception {
-							usersession.logIn();
-							return null;
-						}
-					});
+					// logIn takes a write transaction only to store the session it gets from the server
+					usersession.logIn();
 					return usersession;
 				} catch (final ESException e) {
 					// ignore, session provider should try to login
@@ -123,18 +119,13 @@ public class SessionManager {
 		ESRunnableWrapperProvider.getInstance().embedInContext(new Runnable() {
 
 			public void run() {
-				RunESCommand.run(new Callable<Void>() {
-					public Void call() throws Exception {
-						try {
-							usersession.logIn();
-						} catch (final AccessControlException ex) {
-							WorkspaceUtil.logException(ex.getMessage(), ex);
-						} catch (final ESException ex) {
-							WorkspaceUtil.logException(ex.getMessage(), ex);
-						}
-						return null;
-					}
-				});
+				try {
+					usersession.logIn();
+				} catch (final AccessControlException ex) {
+					WorkspaceUtil.logException(ex.getMessage(), ex);
+				} catch (final ESException ex) {
+					WorkspaceUtil.logException(ex.getMessage(), ex);
+				}
 			}
 		}).run();
 
