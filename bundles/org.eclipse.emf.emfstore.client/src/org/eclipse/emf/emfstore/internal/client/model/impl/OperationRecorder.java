@@ -544,7 +544,10 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 				}
 				final EClass eClass = (EClass) reference.getEType();
 
-				if (Map.Entry.class.isAssignableFrom(eClass.getInstanceClass()) && reference.isContainment()
+				// a dynamic class has no instance class
+				final Class<?> instanceClass = eClass.getInstanceClass();
+				if (instanceClass != null && Map.Entry.class.isAssignableFrom(instanceClass)
+					&& reference.isContainment()
 					&& reference.isChangeable()) {
 
 					handleMapEntryDeletion(modelElement, eClass, reference, allEObjects);
