@@ -80,9 +80,15 @@ public class ProjectSpaceUploadQueue implements UploadQueue {
 	 * 
 	 * @see org.eclipse.emf.emfstore.internal.client.model.filetransfer.util.UploadQueue#remove(int)
 	 */
-	public void remove(int index) {
-		projectSpace.getWaitingUploads().remove(index);
-		projectSpace.saveProjectSpaceOnly();
+	public void remove(final int index) {
+		// uploads run outside any transaction since commits no longer hold the write lock
+		new EMFStoreCommand() {
+			@Override
+			protected void doRun() {
+				projectSpace.getWaitingUploads().remove(index);
+				projectSpace.saveProjectSpaceOnly();
+			}
+		}.run(true);
 	}
 
 }
