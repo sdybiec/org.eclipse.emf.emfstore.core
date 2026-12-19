@@ -72,6 +72,7 @@ public class MultipleWorkspacesTest extends ESTestWithSharedProject {
 
 	private static final String PASSWORD = "secret"; //$NON-NLS-1$
 	private static final long TIMEOUT_SECONDS = 60;
+	private static final int ROUNDS = Integer.getInteger("emfstore.test.rounds", 6);
 
 	private final List<ACOrgUnitId> createdUsers = new ArrayList<ACOrgUnitId>();
 	private final List<ESWorkspaceProviderImpl> openedWorkspaces = new ArrayList<ESWorkspaceProviderImpl>();
@@ -175,18 +176,20 @@ public class MultipleWorkspacesTest extends ESTestWithSharedProject {
 	public void twoUsersInterleavedOnTwoThreads() throws Exception {
 		final Client alice = open("alice"); //$NON-NLS-1$
 		final Client bob = open("bob"); //$NON-NLS-1$
+		// One thread per user: a workspace serves one request at a time (without TED its model is not
+		// thread-safe), while the two workspaces sync at the same time.
 		final ExecutorService pool = Executors.newFixedThreadPool(2);
 		try {
 			final List<Future<?>> results = new ArrayList<Future<?>>();
-			for (int i = 0; i < 6; i++) {
-				final Client client = i % 2 == 0 ? alice : bob;
-				final String name = client.client.getName() + i;
+			for (final Client client : new Client[] { alice, bob }) {
 				results.add(pool.submit(new Callable<Void>() {
 					public Void call() throws Exception {
 						final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(client.workspace);
 						try {
-							client.client.addElement(name);
-							client.client.sync(ConflictPolicy.MINE_WINS);
+							for (int i = 0; i < ROUNDS; i++) {
+								client.client.addElement(client.client.getName() + i);
+								client.client.sync(ConflictPolicy.MINE_WINS);
+							}
 						} finally {
 							binding.close();
 						}
@@ -220,7 +223,7 @@ public class MultipleWorkspacesTest extends ESTestWithSharedProject {
 				return null;
 			}
 		});
-		assertEquals(6, alice.client.getInternalProject().getModelElements().size());
+		assertEquals(2 * ROUNDS, alice.client.getInternalProject().getModelElements().size());
 		ESTestWithTwoClients.assertConverged(alice.client, bob.client);
 	}
 
@@ -339,7 +342,8 @@ public class MultipleWorkspacesTest extends ESTestWithSharedProject {
 		});
 		reaper.start();
 		reaper.join(TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
-		assertEquals(Integer.valueOf(1), disposed.get());
+		// other open, unheld workspaces of this JVM may be disposed too
+		assertTrue(disposed.get() >= 1);
 		assertTrue(alice.workspace.isDisposed());
 		assertNull(WorkspaceLocator.find("alice")); //$NON-NLS-1$
 		try {
