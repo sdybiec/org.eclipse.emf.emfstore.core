@@ -21,6 +21,7 @@
 		<module>../../features/org.eclipse.emf.emfstore.client.ui.rap.feature</module>
 		<module>../../features/org.eclipse.emf.emfstore.client.feature</module>
 		<module>../../features/org.eclipse.emf.emfstore.client.transaction.feature</module>
+		<module>../../features/org.eclipse.emf.emfstore.client.directory.feature</module>
 		<module>../../features/org.eclipse.emf.emfstore.client.ui.historybrowsercomparator.feature</module>
 		<module>../../features/org.eclipse.emf.emfstore.example.feature</module>
 <!-- 		<module>../../features/org.eclipse.emf.emfstore.mongodb.client.feature</module>

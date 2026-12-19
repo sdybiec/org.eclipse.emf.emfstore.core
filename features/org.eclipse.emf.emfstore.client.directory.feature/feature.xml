@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature
+      id="org.eclipse.emf.emfstore.client.directory.feature"
+      label="EMFStore Project Folders"
+      version="1.10.0.qualifier"
+      provider-name="Eclipse Modeling Project"
+      plugin="org.eclipse.emf.emfstore.client.directory"
+      license-feature="org.eclipse.emf.emfstore.license.feature"
+      license-feature-version="1.10.0.qualifier">
+
+   <description url="http://emfstore.org">
+      This optional feature adds a folder tree inside each EMFStore project. Folders are ordinary model elements, so they are versioned, merged and synced like the rest of the project, offline included. Name clashes and duplicate roots from offline changes are repaired during sync, and projects using the earlier separate folder model are migrated on their first sync.
+   </description>
+
+   <copyright url="%copyrightURL">
+      %copyright
+   </copyright>
+
+   <license url="%licenseURL">
+      %license
+   </license>
+
+   <requires>
+      <import plugin="org.eclipse.emf.emfstore.client"/>
+   </requires>
+
+   <plugin
+         id="org.eclipse.emf.emfstore.client.directory"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         unpack="false"/>
+
+</feature>
