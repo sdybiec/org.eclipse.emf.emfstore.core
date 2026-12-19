@@ -12,8 +12,10 @@
 package org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
+import org.eclipse.emf.common.command.AbortExecutionException;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver;
@@ -30,7 +32,18 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 	UndoHistory.EditableHistory {
 
 	private final EMFStoreCommandNotifier notifier;
-	private Command currentCommand;
+
+	/**
+	 * The outermost command running on each thread. Commands of different project spaces may run on different
+	 * threads at once, so this is per thread.
+	 */
+	private final ThreadLocal<Command> currentCommand = new ThreadLocal<Command>();
+
+	/**
+	 * While a command runs outside the history on a thread, the commands that thread added to the list, so that
+	 * exactly those are taken back out, and never a command another thread added meanwhile.
+	 */
+	private final ThreadLocal<List<Command>> addedOutsideHistory = new ThreadLocal<List<Command>>();
 
 	/**
 	 * Default constructor.
@@ -42,9 +55,10 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 
 	@Override
 	protected void handleError(Exception exception) {
-		notifier.notifiyListenersAboutCommandFailed(currentCommand, exception);
-		UndoHistory.commandEnded(currentCommand);
-		currentCommand = null;
+		final Command command = currentCommand.get();
+		notifier.notifiyListenersAboutCommandFailed(command, exception);
+		UndoHistory.commandEnded(command);
+		currentCommand.remove();
 	}
 
 	@Override
@@ -89,23 +103,23 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 	}
 
 	private void executeInHistory(Command command) {
-		final boolean outermost = currentCommand == null;
+		final boolean outermost = currentCommand.get() == null;
 		if (outermost) {
-			currentCommand = command;
+			currentCommand.set(command);
 			UndoHistory.commandStarted(command);
 			notifier.notifiyListenersAboutStart(command);
 		}
 		try {
-			super.execute(command);
+			final boolean completed = basicExecute(command);
 
 			rethrowComamndInCaseOfError(command);
 
-			if (currentCommand == command) {
+			if (currentCommand.get() == command) {
 				// check again if command was really completed.
-				if (mostRecentCommand == command) {
+				if (completed) {
 					notifier.notifiyListenersAboutCommandCompleted(command);
 				}
-				currentCommand = null;
+				currentCommand.remove();
 			}
 		} finally {
 			if (outermost) {
@@ -115,21 +129,98 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 	}
 
 	/**
+	 * Does what {@link BasicCommandStack#execute(Command)} does, but changes the command list under this stack's
+	 * lock: the command itself runs unlocked, as before, and commands of different project spaces may run on
+	 * different threads at once.
+	 *
+	 * @return whether the command ran and was recorded
+	 */
+	private boolean basicExecute(Command command) {
+		if (command == null) {
+			return false;
+		}
+		if (!command.canExecute()) {
+			command.dispose();
+			return false;
+		}
+		try {
+			command.execute();
+		} catch (final AbortExecutionException exception) {
+			command.dispose();
+			return false;
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException exception) {
+			// END SUPRESS CATCH EXCEPTION
+			handleError(exception);
+			synchronized (this) {
+				mostRecentCommand = null;
+			}
+			command.dispose();
+			notifyListeners();
+			return false;
+		}
+		synchronized (this) {
+			for (final Iterator<Command> redo = commandList.listIterator(top + 1); redo.hasNext();) {
+				final Command undone = redo.next();
+				redo.remove();
+				undone.dispose();
+			}
+			mostRecentCommand = command;
+			commandList.add(command);
+			++top;
+			if (saveIndex >= top) {
+				// the save point was in the redo part just cleared: it can no longer be reached
+				saveIndex = -2;
+			}
+			final List<Command> added = addedOutsideHistory.get();
+			if (added != null) {
+				added.add(command);
+			}
+		}
+		notifyListeners();
+		return true;
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @see org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory.EditableHistory#executeOutsideHistory(org.eclipse.emf.common.command.Command)
 	 */
 	public void executeOutsideHistory(Command command) {
-		final List<Command> before = new ArrayList<Command>(commandList);
-		final int saveIndexBefore = saveIndex;
+		final List<Command> outer = addedOutsideHistory.get();
+		if (outer != null) {
+			// nested: the outermost call takes everything back out
+			executeInHistory(command);
+			return;
+		}
+		final List<Command> added = new ArrayList<Command>();
+		final int saveIndexBefore;
+		synchronized (this) {
+			saveIndexBefore = saveIndex;
+		}
+		addedOutsideHistory.set(added);
 		try {
 			executeInHistory(command);
 		} finally {
-			final int sizeAfter = commandList.size();
-			top = UndoHistory.removeAdded(commandList, before, top);
-			if (commandList.size() != sizeAfter) {
-				saveIndex = saveIndexBefore;
-				mostRecentCommand = top >= 0 ? commandList.get(top) : null;
+			addedOutsideHistory.remove();
+			boolean removed = false;
+			synchronized (this) {
+				for (final Command addedCommand : added) {
+					final int index = UndoHistory.indexOf(commandList, addedCommand);
+					if (index >= 0) {
+						commandList.remove(index);
+						if (index <= top) {
+							top--;
+						}
+						removed = true;
+					}
+				}
+				if (removed) {
+					saveIndex = saveIndexBefore;
+					mostRecentCommand = top >= 0 ? commandList.get(top) : null;
+				}
+			}
+			if (removed) {
 				notifyListeners();
 			}
 		}
@@ -140,7 +231,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 	 *
 	 * @see org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory.EditableHistory#getUndoableCommands()
 	 */
-	public List<Command> getUndoableCommands() {
+	public synchronized List<Command> getUndoableCommands() {
 		return new ArrayList<Command>(commandList.subList(0, top + 1));
 	}
 
@@ -150,15 +241,19 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 	 * @see org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory.EditableHistory#truncateThrough(org.eclipse.emf.common.command.Command)
 	 */
 	public int truncateThrough(Command command) {
-		final int index = UndoHistory.indexOf(commandList, command);
-		if (index < 0 || index > top) {
-			return 0;
+		final int removed;
+		synchronized (this) {
+			final int index = UndoHistory.indexOf(commandList, command);
+			if (index < 0 || index > top) {
+				return 0;
+			}
+			commandList.subList(0, index + 1).clear();
+			top -= index + 1;
+			saveIndex = UndoHistory.shiftSaveIndex(saveIndex, index + 1);
+			removed = index + 1;
 		}
-		commandList.subList(0, index + 1).clear();
-		top -= index + 1;
-		saveIndex = UndoHistory.shiftSaveIndex(saveIndex, index + 1);
 		notifyListeners();
-		return index + 1;
+		return removed;
 	}
 
 	private void rethrowComamndInCaseOfError(Command command) {

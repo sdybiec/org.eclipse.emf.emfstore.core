@@ -11,7 +11,6 @@
 package org.eclipse.emf.emfstore.internal.client.model.util;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -309,29 +308,6 @@ public final class UndoHistory {
 		private static ModelElementId toId(String id) {
 			return ModelUtil.createModelElementId(id);
 		}
-	}
-
-	/**
-	 * Takes the commands added to a history list while a command ran back out of it.
-	 *
-	 * @param commandList the stack's list of commands
-	 * @param before the commands in the list before the command ran
-	 * @param top the stack's top index after the command ran
-	 * @return the new top index
-	 */
-	public static int removeAdded(List<Command> commandList, Collection<Command> before, int top) {
-		final Set<Command> existing = Collections.newSetFromMap(new IdentityHashMap<Command, Boolean>());
-		existing.addAll(before);
-		int newTop = top;
-		for (int i = commandList.size() - 1; i >= 0; i--) {
-			if (!existing.contains(commandList.get(i))) {
-				commandList.remove(i);
-				if (i <= top) {
-					newTop--;
-				}
-			}
-		}
-		return newTop;
 	}
 
 	/**
