@@ -41,4 +41,16 @@ public interface ESEditingDomainProvider {
 	 * @noreference This method is not intended to be referenced by clients.
 	 */
 	EditingDomain getEditingDomain(ResourceSet resourceSet);
+
+	/**
+	 * Releases an editing domain that {@link #getEditingDomain(ResourceSet)} created, when its workspace is
+	 * disposed. The default does nothing.
+	 *
+	 * @param editingDomain the editing domain to release
+	 *
+	 * @noreference This method is not intended to be referenced by clients.
+	 */
+	default void disposeEditingDomain(EditingDomain editingDomain) {
+		// nothing to release by default
+	}
 }

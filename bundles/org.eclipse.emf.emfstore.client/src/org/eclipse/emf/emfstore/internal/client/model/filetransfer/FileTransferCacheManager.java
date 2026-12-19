@@ -15,7 +15,7 @@ import java.io.File;
 import java.io.IOException;
 import java.text.MessageFormat;
 
-import org.eclipse.emf.emfstore.internal.client.model.Configuration;
+import org.eclipse.emf.emfstore.client.util.ESClientURIUtil;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.provider.XMIClientURIConverter;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
@@ -92,10 +92,8 @@ public class FileTransferCacheManager {
 	 * @return the name of the cache folder
 	 */
 	public static String getCacheFolder(ProjectSpace projectSpace) {
-		return Configuration.getFileInfo().getWorkspaceDirectory()
-			+ XMIClientURIConverter.PROJECT_SAPCE_DIRECTORY_PREFIX
-			+ projectSpace.getIdentifier()
-			+ File.separatorChar
+		return XMIClientURIConverter.getProjectSpaceDirectory(ESClientURIUtil.profileOf(projectSpace),
+			projectSpace.getIdentifier())
 			+ "files" + File.separatorChar; //$NON-NLS-1$
 	}
 

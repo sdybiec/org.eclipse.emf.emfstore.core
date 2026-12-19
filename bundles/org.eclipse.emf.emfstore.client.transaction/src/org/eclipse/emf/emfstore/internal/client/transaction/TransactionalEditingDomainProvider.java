@@ -37,9 +37,34 @@ public class TransactionalEditingDomainProvider implements ESEditingDomainProvid
 		final TransactionalEditingDomain domain = new TransactionalEditingDomainImpl(new ComposedAdapterFactory(
 			ComposedAdapterFactory.Descriptor.Registry.INSTANCE), new EMFStoreTransactionalCommandStack(), resourceSet);
 		((FactoryImpl) TransactionalEditingDomain.Factory.INSTANCE).mapResourceSet(domain);
-		TransactionalEditingDomain.Registry.INSTANCE.add(TRANSACTIONAL_EDITINGDOMAIN_ID, domain);
-		domain.setID(TRANSACTIONAL_EDITINGDOMAIN_ID);
+		synchronized (TransactionalEditingDomain.Registry.INSTANCE) {
+			// only the first workspace's domain is registered under the well-known id; a later workspace, such as
+			// a named one in a web application, must not take that id away from it
+			if (TransactionalEditingDomain.Registry.INSTANCE.getEditingDomain(TRANSACTIONAL_EDITINGDOMAIN_ID) == null) {
+				TransactionalEditingDomain.Registry.INSTANCE.add(TRANSACTIONAL_EDITINGDOMAIN_ID, domain);
+				domain.setID(TRANSACTIONAL_EDITINGDOMAIN_ID);
+			}
+		}
 		return domain;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.provider.ESEditingDomainProvider#disposeEditingDomain(org.eclipse.emf.edit.domain.EditingDomain)
+	 */
+	@Override
+	public void disposeEditingDomain(EditingDomain editingDomain) {
+		if (!(editingDomain instanceof TransactionalEditingDomain)) {
+			return;
+		}
+		final TransactionalEditingDomain domain = (TransactionalEditingDomain) editingDomain;
+		synchronized (TransactionalEditingDomain.Registry.INSTANCE) {
+			if (TransactionalEditingDomain.Registry.INSTANCE.getEditingDomain(TRANSACTIONAL_EDITINGDOMAIN_ID) == domain) {
+				TransactionalEditingDomain.Registry.INSTANCE.remove(TRANSACTIONAL_EDITINGDOMAIN_ID);
+			}
+		}
+		domain.dispose();
 	}
 
 }

@@ -36,6 +36,7 @@ import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.internal.client.model.controller.SyncController;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
@@ -417,9 +418,16 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	 */
 	public ESSyncResult sync(ESSyncOptions options, IProgressMonitor monitor) throws ChangeConflictException,
 		ESException {
-		checkIsShared();
-		// No surrounding command: the update and the commit take short commands of their own.
-		return new SyncController((ProjectSpaceBase) toInternalAPI(), options, monitor).execute();
+		final ProjectSpaceBase projectSpace = (ProjectSpaceBase) toInternalAPI();
+		// a sync runs for the project's own workspace, whichever thread calls it
+		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(projectSpace.getWorkspaceProvider());
+		try {
+			checkIsShared();
+			// No surrounding command: the update and the commit take short commands of their own.
+			return new SyncController(projectSpace, options, monitor).execute();
+		} finally {
+			binding.close();
+		}
 	}
 
 	public ESPrimaryVersionSpec update(final IProgressMonitor monitor) throws ChangeConflictException, ESException {

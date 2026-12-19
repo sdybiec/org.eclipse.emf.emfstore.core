@@ -28,6 +28,7 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -149,6 +150,8 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	private final Map<String, OrgUnitProperty> propertyMap;
 
 	private ResourceSet resourceSet;
+
+	private final ReentrantLock syncLock = new ReentrantLock(true);
 	private ResourcePersister resourcePersister;
 
 	private ECrossReferenceAdapter crossReferenceAdapter;
@@ -237,7 +240,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec)
 	 */
 	public void addTag(PrimaryVersionSpec versionSpec, TagVersionSpec tag) throws ESException {
-		final ConnectionManager cm = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager cm = getWorkspaceProvider().getConnectionManager();
 		cm.addTag(getUsersession().getSessionId(), getProjectId(), versionSpec, tag);
 	}
 
@@ -671,7 +674,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public List<AbstractChangePackage> getChanges(VersionSpec sourceVersion, VersionSpec targetVersion)
 		throws InvalidVersionSpecException, ESException {
 		// TODO: is this a server call?
-		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager connectionManager = getWorkspaceProvider().getConnectionManager();
 		final List<AbstractChangePackage> changes = connectionManager.getChanges(getUsersession().getSessionId(),
 			getProjectId(),
 			sourceVersion, targetVersion);
@@ -831,7 +834,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public void init() {
 		initCrossReferenceAdapter();
 
-		final ESCommandStack commandStack = (ESCommandStack) ESWorkspaceProviderImpl.getInstance().getEditingDomain()
+		final ESCommandStack commandStack = (ESCommandStack) getWorkspaceProvider().getEditingDomain()
 			.getCommandStack();
 
 		fileTransferManager = new FileTransferManager(this);
@@ -841,7 +844,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 		initPropertyMap();
 
-		final URI localChangePackageUri = ESClientURIUtil.createOperationsURI(this);
+		final URI localChangePackageUri = ESClientURIUtil.createOperationsURI(this, getProfile());
 		final AbstractChangePackage localChangePackage = getLocalChangePackage();
 
 		if (localChangePackage == null) {
@@ -1022,6 +1025,34 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	}
 
 	/**
+	 * Returns the lock that lets one sync of this project space run at a time.
+	 *
+	 * @return the lock
+	 */
+	public ReentrantLock getSyncLock() {
+		return syncLock;
+	}
+
+	/**
+	 * Returns the workspace this project space belongs to: the one that owns its resource set, or else the calling
+	 * thread's workspace.
+	 *
+	 * @return the workspace
+	 */
+	public ESWorkspaceProviderImpl getWorkspaceProvider() {
+		ESWorkspaceProviderImpl owner = ESWorkspaceProviderImpl.ownerOf(resourceSet);
+		if (owner == null) {
+			owner = ESWorkspaceProviderImpl.ownerOf(this);
+		}
+		return owner != null ? owner : ESWorkspaceProviderImpl.getInstance();
+	}
+
+	private String getProfile() {
+		final ESWorkspaceProviderImpl owner = ESWorkspaceProviderImpl.ownerOf(resourceSet);
+		return owner != null ? owner.getProfile() : ESWorkspaceProviderImpl.profileOf(this);
+	}
+
+	/**
 	 *
 	 * {@inheritDoc}
 	 *
@@ -1031,9 +1062,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		this.resourceSet = resourceSet;
 		initCompleted = true;
 
-		final URI projectSpaceURI = ESClientURIUtil.createProjectSpaceURI(this);
-		final URI operationsURI = ESClientURIUtil.createOperationsURI(this);
-		final URI projectURI = ESClientURIUtil.createProjectURI(this);
+		final URI projectSpaceURI = ESClientURIUtil.createProjectSpaceURI(this, getProfile());
+		final URI operationsURI = ESClientURIUtil.createOperationsURI(this, getProfile());
+		final URI projectURI = ESClientURIUtil.createProjectURI(this, getProfile());
 
 		setResourceCount(0);
 
@@ -1090,7 +1121,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			FileBasedChangePackageImpl.class.cast(getLocalChangePackage()).delete();
 		} else {
 			// LCP - no change package in memory anymore, hence no resource available
-			final URI localChangePackageUri = ESClientURIUtil.createOperationsURI(this);
+			final URI localChangePackageUri = ESClientURIUtil.createOperationsURI(this, getProfile());
 			final URI normalizedUri = getResourceSet().getURIConverter().normalize(localChangePackageUri);
 			final String fileString = normalizedUri.toFileString();
 			final File operationsFile = new File(fileString);
@@ -1108,7 +1139,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 		// TODO: remove project space from workspace, this is not the case if delete
 		// is performed via Workspace#deleteProjectSpace
-		ESWorkspaceProviderImpl.getInstance().getInternalWorkspace().getProjectSpaces().remove(this);
+		getWorkspaceProvider().getInternalWorkspace().getProjectSpaces().remove(this);
 
 		dispose();
 	}
@@ -1367,7 +1398,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		return new ServerCall<List<BranchInfo>>(this) {
 			@Override
 			protected List<BranchInfo> run() throws ESException {
-				final ConnectionManager cm = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+				final ConnectionManager cm = getWorkspaceProvider().getConnectionManager();
 				return cm.getBranches(getSessionId(), getProjectId());
 			}
 		}.execute();
@@ -1381,7 +1412,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec)
 	 */
 	public void removeTag(PrimaryVersionSpec versionSpec, TagVersionSpec tag) throws ESException {
-		final ConnectionManager cm = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager cm = getWorkspaceProvider().getConnectionManager();
 		cm.removeTag(getUsersession().getSessionId(), getProjectId(), versionSpec, tag);
 	}
 
@@ -1522,12 +1553,12 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 				if (changedProperty.getName().equals(property.getName())
 					&& changedProperty.getProject().equals(getProjectId())) {
 					changedProperty.setValue(property.getValue());
-					ESWorkspaceProviderImpl.getInstance().getWorkspace().toInternalAPI().save();
+					getWorkspaceProvider().getWorkspace().toInternalAPI().save();
 					return;
 				}
 			}
 			getUsersession().getChangedProperties().add(property);
-			ESWorkspaceProviderImpl.getInstance().getWorkspace().toInternalAPI().save();
+			getWorkspaceProvider().getWorkspace().toInternalAPI().save();
 		}
 	}
 
@@ -1703,7 +1734,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			getProject().eAdapters().remove(crossReferenceAdapter);
 		}
 
-		final ESCommandStack commandStack = (ESCommandStack) ESWorkspaceProviderImpl.getInstance().getEditingDomain()
+		final ESCommandStack commandStack = (ESCommandStack) getWorkspaceProvider().getEditingDomain()
 			.getCommandStack();
 		commandStack.removeCommandStackObserver(operationManager);
 		commandStack.removeCommandStackObserver(resourcePersister);

@@ -578,7 +578,7 @@ public class UsersessionImpl extends EObjectImpl implements Usersession {
 	 * @generated NOT
 	 */
 	public void logIn() throws ESException, AccessControlException {
-		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.of(this).getConnectionManager();
 		// sanity checks
 		if (getUsername() == null || getPassword() == null) {
 			throw new AccessControlException(Messages.UsersessionImpl_Username_Or_Password_not_Set);
@@ -613,7 +613,7 @@ public class UsersessionImpl extends EObjectImpl implements Usersession {
 	 * {@inheritDoc}
 	 */
 	public void logout() throws ESException {
-		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.of(this).getConnectionManager();
 		connectionManager.logout(sessionId);
 		RunESCommand.WithException.run(RuntimeException.class, new Callable<Void>() {
 			public Void call() {

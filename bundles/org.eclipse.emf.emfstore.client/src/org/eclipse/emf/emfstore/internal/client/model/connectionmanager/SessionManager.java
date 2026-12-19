@@ -43,11 +43,23 @@ public class SessionManager {
 	private static final String ORG_ECLIPSE_EMF_EMFSTORE_CLIENT_USERSESSION_PROVIDER = "org.eclipse.emf.emfstore.client.usersessionProvider"; //$NON-NLS-1$
 	private static final String USERSESSION_MUST_NOT_BE_NULL = "Usersession must not be null."; //$NON-NLS-1$
 	private ESAbstractSessionProvider provider;
+	private final ESWorkspaceProviderImpl owner;
 
 	/**
 	 * Constructor.
 	 */
 	public SessionManager() {
+		this(null);
+	}
+
+	/**
+	 * Creates the session manager of the given workspace.
+	 *
+	 * @param owner the workspace whose connection manager this session manager uses, or <code>null</code> for the
+	 *            calling thread's workspace
+	 */
+	public SessionManager(ESWorkspaceProviderImpl owner) {
+		this.owner = owner;
 		initSessionProvider();
 	}
 
@@ -133,7 +145,8 @@ public class SessionManager {
 	}
 
 	private boolean isLoggedIn(Usersession usersession) {
-		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager connectionManager = (owner != null ? owner : ESWorkspaceProviderImpl.getInstance())
+			.getConnectionManager();
 		return usersession.isLoggedIn() && connectionManager.isLoggedIn(usersession.getSessionId());
 	}
 

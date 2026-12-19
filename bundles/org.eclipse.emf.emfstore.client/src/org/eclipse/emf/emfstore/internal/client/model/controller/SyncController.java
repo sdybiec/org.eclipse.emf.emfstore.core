@@ -16,6 +16,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
@@ -26,6 +27,8 @@ import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
@@ -82,6 +85,38 @@ public class SyncController {
 		if (!projectSpace.isShared()) {
 			throw new ESProjectNotSharedException();
 		}
+		// a sync runs for the project's own workspace, whichever thread calls it
+		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(projectSpace.getWorkspaceProvider());
+		try {
+			return syncOneAtATime();
+		} finally {
+			binding.close();
+		}
+	}
+
+	/**
+	 * Lets one sync of this project space run at a time, for example when two browser sessions of the same user
+	 * share a workspace. A second sync waits, at most as long as it would wait for the server's lease.
+	 */
+	private ESSyncResult syncOneAtATime() throws ESException {
+		final ReentrantLock lock = projectSpace.getSyncLock();
+		try {
+			if (!lock.tryLock(options.getMaxLeaseWaitMs(), TimeUnit.MILLISECONDS)) {
+				throw new ESLockTimeoutException(
+					"Another sync of this project is still running in this workspace."); //$NON-NLS-1$
+			}
+		} catch (final InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new ESLockTimeoutException("Interrupted while waiting for another sync of this project."); //$NON-NLS-1$
+		}
+		try {
+			return syncWithRetries();
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	private ESSyncResult syncWithRetries() throws ESException {
 		ESException lastFailure = null;
 		for (int attempt = 1; attempt <= options.getMaxAttempts(); attempt++) {
 			if (attempt > 1) {

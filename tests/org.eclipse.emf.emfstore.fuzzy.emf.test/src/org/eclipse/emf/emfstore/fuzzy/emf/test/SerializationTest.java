@@ -59,7 +59,7 @@ public class SerializationTest extends FuzzyProjectTest {
 		projectSpace.save();
 
 		// dispose and reinit WorkspaceManager
-		((ESWorkspaceProviderImpl) ESWorkspaceProvider.INSTANCE).dispose();
+		ESWorkspaceProviderImpl.getInstance().dispose();
 		ESWorkspaceProviderImpl.init();
 
 		// reload projectSpaces and check for valid state
