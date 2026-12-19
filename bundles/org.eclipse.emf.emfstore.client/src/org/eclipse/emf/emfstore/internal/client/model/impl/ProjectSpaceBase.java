@@ -301,6 +301,8 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 			reapplyLocalChanges(myChanges);
 			notifyPostApplyMergedChanges(myChanges);
+			// a change from another thread fails the update even if this thread did not notice it so far
+			guard.check(false);
 
 			applyingChanges = false;
 			runQueuedWork();
@@ -311,21 +313,23 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			// BEGIN SUPRESS CATCH EXCEPTION
 		} catch (final ForeignChangeAbort e) {
 			// END SUPRESS CATCH EXCEPTION
-			rollBack(project, recorder, guard, localOperations, e.getCause());
-			throw e.getCause();
+			final ESException failure = preferOtherThread(guard, e.getCause());
+			rollBack(project, recorder, guard, localOperations, failure);
+			throw failure;
 			// BEGIN SUPRESS CATCH EXCEPTION
 		} catch (final RuntimeException e) {
 			// END SUPRESS CATCH EXCEPTION
-			final ESException failure = new ESException(MessageFormat.format(
+			final ESException failure = preferOtherThread(guard, new ESException(MessageFormat.format(
 				"Update stopped: applying the incoming changes failed ({0}). The update was rolled back.", //$NON-NLS-1$
-				e), e);
+				e), e));
 			rollBack(project, recorder, guard, localOperations, failure);
 			// thrown as a checked exception so that an enclosing transaction keeps the rolled-back state
 			// instead of rolling back again from its own record, which a throwing listener may have cut short
 			throw failure;
 		} catch (final ESException e) {
-			rollBack(project, recorder, guard, localOperations, e);
-			throw e;
+			final ESException failure = preferOtherThread(guard, e);
+			rollBack(project, recorder, guard, localOperations, failure);
+			throw failure;
 		} finally {
 			applyingChanges = false;
 			afterIncomingChanges.clear();
@@ -333,6 +337,22 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			project.removeIdEObjectCollectionChangeObserver(guard);
 			recorder.dispose();
 		}
+	}
+
+	/**
+	 * A change made by another thread explains any failure that follows it (a broken operation, a checksum
+	 * error), so it is reported in place of that failure, which is kept as a suppressed exception.
+	 */
+	private static ESException preferOtherThread(ForeignChangeGuard guard, ESException failure) {
+		final ESException otherThread = guard.firstFromOtherThreadAsException();
+		if (otherThread == null || otherThread == failure
+			|| failure instanceof ESForeignChangeException
+				&& ((ESForeignChangeException) failure).getChangedBy() != null
+				&& ((ESForeignChangeException) failure).getChangedBy().startsWith("thread ")) { //$NON-NLS-1$
+			return failure;
+		}
+		otherThread.addSuppressed(failure);
+		return otherThread;
 	}
 
 	/**

@@ -58,7 +58,9 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 		/** Applying the operations fetched from the server. */
 		APPLY_INCOMING("applying incoming changes"), //$NON-NLS-1$
 		/** Restoring the project after a failed update. */
-		ROLLBACK("rolling back a failed update"); //$NON-NLS-1$
+		ROLLBACK("rolling back a failed update"), //$NON-NLS-1$
+		/** Any other part of the update, such as replaying the local operations. */
+		UPDATE("updating the project"); //$NON-NLS-1$
 
 		private final String description;
 
@@ -83,13 +85,28 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 		private final String feature;
 		private final Step step;
 		private final Throwable stack;
+		private final String thread;
 
 		ForeignChange(String changedBy, String element, String feature, Step step, Throwable stack) {
+			this(changedBy, element, feature, step, stack, null);
+		}
+
+		ForeignChange(String changedBy, String element, String feature, Step step, Throwable stack,
+			String thread) {
 			this.changedBy = changedBy;
 			this.element = element;
 			this.feature = feature;
 			this.step = step;
 			this.stack = stack;
+			this.thread = thread;
+		}
+
+		/**
+		 * @return the name of the thread that made the change if it is not the updating thread, otherwise
+		 *         {@code null}
+		 */
+		public String getThread() {
+			return thread;
 		}
 
 		/**
@@ -134,7 +151,9 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 
 	private final ForeignChangeMode mode;
 	private final List<ForeignChange> changes = new ArrayList<ForeignChange>();
-	private Step step;
+	/** The thread applying the update: the guard is created on it. */
+	private final Thread owner = Thread.currentThread();
+	private volatile Step step;
 	private int reported;
 
 	/**
@@ -163,8 +182,8 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 	/**
 	 * @return the changes seen so far, in the order they were made
 	 */
-	public List<ForeignChange> getChanges() {
-		return Collections.unmodifiableList(changes);
+	public synchronized List<ForeignChange> getChanges() {
+		return Collections.unmodifiableList(new ArrayList<ForeignChange>(changes));
 	}
 
 	/**
@@ -175,9 +194,16 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 	 * @param endOfIncoming whether all incoming operations have been applied
 	 * @throws ESForeignChangeException describing the first change not yet reported
 	 */
-	public void check(boolean endOfIncoming) throws ESForeignChangeException {
+	public synchronized void check(boolean endOfIncoming) throws ESForeignChangeException {
 		if (changes.size() <= reported) {
 			return;
+		}
+		final int otherThread = firstFromOtherThread(reported);
+		if (otherThread >= 0) {
+			// never tolerated, whatever the mode: the model may be damaged, not just out of step
+			final ESForeignChangeException exception = toException(otherThread);
+			reported = changes.size();
+			throw exception;
 		}
 		if (mode == ForeignChangeMode.STRICT || mode == ForeignChangeMode.REPORT && endOfIncoming) {
 			final ESForeignChangeException exception = toException(reported);
@@ -187,14 +213,35 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 	}
 
 	/**
+	 * @return an exception describing the first change made by a thread other than the updating one, or
+	 *         {@code null} if there was none
+	 */
+	public synchronized ESForeignChangeException firstFromOtherThreadAsException() {
+		final int index = firstFromOtherThread(0);
+		return index < 0 ? null : toException(index);
+	}
+
+	private int firstFromOtherThread(int from) {
+		for (int i = from; i < changes.size(); i++) {
+			if (changes.get(i).getThread() != null) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	/**
 	 * @return an exception describing the first change seen, or {@code null} if there was none
 	 */
-	public ESForeignChangeException firstAsException() {
+	public synchronized ESForeignChangeException firstAsException() {
 		return changes.isEmpty() ? null : toException(0);
 	}
 
 	private ESForeignChangeException toException(int index) {
 		final ForeignChange first = changes.get(index);
+		if (first.getThread() != null) {
+			return otherThreadException(first);
+		}
 		final String by = first.getChangedBy() == null ? "Code other than EMFStore" : first.getChangedBy(); //$NON-NLS-1$
 		final String what = first.getFeature() == null ? first.getElement()
 			: first.getElement() + "." + first.getFeature(); //$NON-NLS-1$
@@ -208,10 +255,26 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 			first.getStep().getDescription(), count, first.getStack());
 	}
 
+	private ESForeignChangeException otherThreadException(ForeignChange change) {
+		final String what = change.getFeature() == null ? change.getElement()
+			: change.getElement() + "." + change.getFeature(); //$NON-NLS-1$
+		final String message = MessageFormat.format(
+			"Update stopped: thread ''{0}'' changed {1} while thread ''{2}'' was {3}. Without a transactional " //$NON-NLS-1$
+				+ "editing domain a workspace must be used from one thread at a time, so the update was rolled " //$NON-NLS-1$
+				+ "back.", //$NON-NLS-1$
+			change.getThread(), what, owner.getName(), change.getStep().getDescription());
+		return new ESForeignChangeException(message, "thread " + change.getThread(), change.getElement(), //$NON-NLS-1$
+			change.getFeature(), change.getStep().getDescription(), 1, change.getStack());
+	}
+
 	/**
 	 * {@inheritDoc}
 	 */
 	public void notify(Notification notification, IdEObjectCollection collection, EObject modelElement) {
+		final Thread current = Thread.currentThread();
+		if (current != owner && !notification.isTouch()) {
+			rejectOtherThread(current, notification, collection, modelElement);
+		}
 		if (step == null || mode == ForeignChangeMode.OFF || notification.isTouch()) {
 			return;
 		}
@@ -224,12 +287,46 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 		if (changedBy == null) {
 			return;
 		}
-		changes.add(new ForeignChange(
+		add(new ForeignChange(
 			changedBy.orElse(null),
 			describe(collection, modelElement),
 			feature instanceof EStructuralFeature ? ((EStructuralFeature) feature).getName() : null,
 			step,
 			new Throwable("Stack at the change")));
+	}
+
+	/**
+	 * Records a change made by a thread other than the updating one and fails that thread at once. Such a
+	 * change races with the update on objects that are not thread-safe; under a transactional editing
+	 * domain it cannot happen, because the update holds the write transaction.
+	 */
+	private void rejectOtherThread(Thread current, Notification notification, IdEObjectCollection collection,
+		EObject modelElement) {
+		final Object feature = notification.getFeature();
+		final Step during = step == null ? Step.UPDATE : step;
+		final String featureName = feature instanceof EStructuralFeature
+			? ((EStructuralFeature) feature).getName() : null;
+		String element;
+		try {
+			element = describe(collection, modelElement);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			// the id map may be in the middle of a change on the updating thread
+			element = modelElement.eClass().getName();
+		}
+		final ForeignChange change = new ForeignChange(null, element, featureName, during,
+			new Throwable("Stack at the change"), current.getName()); //$NON-NLS-1$
+		add(change);
+		throw new IllegalStateException(MessageFormat.format(
+			"Thread ''{0}'' changed {1} while thread ''{2}'' was {3}. Without a transactional editing domain a " //$NON-NLS-1$
+				+ "workspace must be used from one thread at a time; the update will be rolled back.", //$NON-NLS-1$
+			current.getName(), featureName == null ? element : element + "." + featureName, //$NON-NLS-1$
+			owner.getName(), during.getDescription()));
+	}
+
+	private synchronized void add(ForeignChange change) {
+		changes.add(change);
 	}
 
 	/**

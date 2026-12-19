@@ -15,6 +15,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.junit.Assume.assumeFalse;
 
 import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.notify.impl.AdapterImpl;
@@ -26,6 +27,7 @@ import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader;
 import org.eclipse.emf.emfstore.internal.client.configuration.Behavior.ForeignChangeMode;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -305,5 +307,83 @@ public class ForeignChangeGuardTest extends ESTestWithTwoClients {
 			cause = cause.getCause();
 		}
 		return cause;
+	}
+
+	/**
+	 * On reading A's new name, changes B from another thread while the update is still applying, and waits
+	 * for that thread.
+	 */
+	public static class OtherThreadListener extends AdapterImpl {
+		static final String THREAD_NAME = "intruder"; //$NON-NLS-1$
+		private final TestElement derived;
+		private Throwable failure;
+
+		OtherThreadListener(TestElement derived) {
+			this.derived = derived;
+		}
+
+		@Override
+		public void notifyChanged(Notification notification) {
+			if (notification.getFeature() != TestmodelPackage.Literals.TEST_ELEMENT__NAME
+				|| !RENAMED_A.equals(notification.getNewValue())) {
+				return;
+			}
+			final Thread intruder = new Thread(new Runnable() {
+				public void run() {
+					try {
+						derived.setName(DERIVED_B);
+						// BEGIN SUPRESS CATCH EXCEPTION
+					} catch (final RuntimeException e) {
+						// END SUPRESS CATCH EXCEPTION
+						failure = e;
+					}
+				}
+			}, THREAD_NAME);
+			intruder.start();
+			try {
+				intruder.join(10000);
+			} catch (final InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}
+	}
+
+	private void changeFromAnotherThreadStopsTheUpdate() throws ESException {
+		// under a transactional editing domain the other thread waits for the update's write transaction
+		assumeFalse(ESWorkspaceProviderImpl.getInstance().getEditingDomain()
+			.getCommandStack() instanceof ExclusiveReader);
+		final TestElement bobA = bob().find(idA);
+		final OtherThreadListener listener = new OtherThreadListener((TestElement) bob().find(idB));
+		bobA.eAdapters().add(listener);
+		aliceRenamesA();
+
+		final ESForeignChangeException ex = updateExpectingForeignChange();
+		assertEquals("thread " + OtherThreadListener.THREAD_NAME, ex.getChangedBy()); //$NON-NLS-1$
+		assertEquals("applying incoming changes", ex.getStep()); //$NON-NLS-1$
+		assertEquals("name", ex.getChangedFeature()); //$NON-NLS-1$
+		assertTrue(ex.getMessage(), ex.getMessage().contains("one thread at a time")); //$NON-NLS-1$
+		// the other thread learns at once that its change was not allowed
+		assertTrue(String.valueOf(listener.failure), listener.failure instanceof IllegalStateException);
+		assertTrue(listener.failure.getMessage(), listener.failure.getMessage().contains(
+			OtherThreadListener.THREAD_NAME));
+		assertBobUnchanged();
+
+		bobA.eAdapters().remove(listener);
+		bob().update();
+		bob().commit();
+		alice().update();
+		assertConverged();
+		assertEquals("B", ((TestElement) bob().find(idB)).getName()); //$NON-NLS-1$
+	}
+
+	@Test
+	public void changeFromAnotherThreadStopsTheUpdateAndKeepsTheLocalCopy() throws ESException {
+		changeFromAnotherThreadStopsTheUpdate();
+	}
+
+	@Test
+	public void changeFromAnotherThreadStopsTheUpdateEvenWithTheGuardOff() throws ESException {
+		Configuration.getClientBehavior().setForeignChangeMode(ForeignChangeMode.OFF);
+		changeFromAnotherThreadStopsTheUpdate();
 	}
 }
