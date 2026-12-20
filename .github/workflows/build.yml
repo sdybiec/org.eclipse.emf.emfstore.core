@@ -66,12 +66,10 @@ jobs:
           if-no-files-found: ignore
 
   test-variants:
-    # TED, in-memory and file-based test runs. They hit known threading hangs
-    # with the transactional editing domain, so this job runs in parallel with
-    # the blocking build and never fails the workflow.
+    # TED, in-memory and file-based test runs, in parallel with the plain build.
+    # A failure here fails the workflow.
     runs-on: ubuntu-24.04
     timeout-minutes: 240
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -91,13 +89,14 @@ jobs:
         run: for i in 1 2 3 4; do ./mvnw -B -v && break; sleep $((i * 15)); done
 
       - name: Build without tests
+        # The performance scenarios run even with -DskipTests (the performance
+        # workflow relies on that) and need a display, so skip them here; the
+        # plain build runs them with and without TED.
         run: >-
           ./mvnw -B -e -f releng/emfstore-parent/pom.xml clean install
-          -DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip
+          -DskipTests -Dskip-scenarios=true -Dmaven.javadoc.skip -Dcheckstyle.skip
 
-      - name: TED, in-memory and file-based runs (not blocking)
-        # These runs hit known threading hangs with the transactional editing
-        # domain. They run for their reports but do not fail the build.
+      - name: TED, in-memory and file-based runs
         run: >-
           xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml verify
           -Dmaven.javadoc.skip -Dcheckstyle.skip -Demfstore.tests.default.skip=true
