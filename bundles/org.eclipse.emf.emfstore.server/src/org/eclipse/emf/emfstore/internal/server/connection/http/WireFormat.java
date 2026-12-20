@@ -29,6 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.zip.Deflater;
+import java.util.zip.GZIPOutputStream;
 
 import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationFileWriter;
@@ -79,6 +81,55 @@ public final class WireFormat {
 	 * request.
 	 */
 	public static final String OBJECT_ENCODING_HEADER = "X-EMFStore-Object-Encoding"; //$NON-NLS-1$
+
+	/**
+	 * Request header with the gzip level, 1 to 9, the client wants the server to compress its answer with. A
+	 * client on a slow link asks for 9, which is about 10% smaller than the default 6 for a little more of the
+	 * server's time. Without the header the server uses its own setting. A client that wants no compression does
+	 * not send {@code Accept-Encoding: gzip}.
+	 */
+	public static final String COMPRESSION_HEADER = "X-EMFStore-Compression"; //$NON-NLS-1$
+
+	/** The gzip level used when nothing else is set, the same as {@link java.util.zip.Deflater#DEFAULT_COMPRESSION}. */
+	public static final int DEFAULT_COMPRESSION = 6;
+
+	/**
+	 * Parses a gzip level.
+	 *
+	 * @param value the text, may be {@code null}
+	 * @param lowest the lowest level accepted
+	 * @return the level, or {@code null} if the text is not a whole number from {@code lowest} to 9
+	 */
+	public static Integer parseCompression(String value, int lowest) {
+		if (value == null) {
+			return null;
+		}
+		try {
+			final int level = Integer.parseInt(value.trim());
+			return level >= lowest && level <= Deflater.BEST_COMPRESSION ? Integer.valueOf(level) : null;
+		} catch (final NumberFormatException ex) {
+			return null;
+		}
+	}
+
+	/**
+	 * Wraps a stream in gzip at the given level.
+	 *
+	 * @param out the stream
+	 * @param level the gzip level, 1 to 9
+	 * @param syncFlush whether {@code flush()} flushes the compressor, as a streamed answer needs
+	 * @return the gzip stream
+	 * @throws IOException if writing the gzip header fails
+	 */
+	public static GZIPOutputStream gzip(OutputStream out, final int level, boolean syncFlush) throws IOException {
+		return new GZIPOutputStream(out, CHUNK, syncFlush) {
+			{
+				def.setLevel(level);
+			}
+		};
+	}
+
+	private static final int CHUNK = 64 * 1024;
 
 	/** How model objects are encoded on the wire. Readers accept either, whatever the request asked for. */
 	public enum ObjectEncoding {

@@ -37,6 +37,7 @@ import org.eclipse.emf.emfstore.internal.common.SocketUtil;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpEndpoint;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpWebServer;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
+import org.eclipse.emf.emfstore.internal.server.exceptions.ConnectionException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidInputException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
@@ -391,5 +392,83 @@ public class HttpTransportTest {
 		} finally {
 			connection.disconnect();
 		}
+	}
+
+	private static String words(int count) {
+		final String[] vocabulary = { "model", "element", "version", "change", "operation", "project", "branch", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$ //$NON-NLS-7$
+			"commit", "update", "folder", "reference", "attribute" }; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
+		final java.util.Random random = new java.util.Random(42);
+		final StringBuilder text = new StringBuilder();
+		for (int i = 0; i < count; i++) {
+			text.append(vocabulary[random.nextInt(vocabulary.length)]).append(random.nextInt(1000)).append(' ');
+		}
+		return text.toString();
+	}
+
+	@Test
+	public void clientCompressionLevelsWork() throws ESException {
+		final String previous = System.getProperty(HttpClientManager.COMPRESSION_PROPERTY);
+		final String text = words(50000);
+		try {
+			for (final String level : Arrays.asList("0", "1", "9")) { //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				System.setProperty(HttpClientManager.COMPRESSION_PROPERTY, level);
+				assertEquals(level, text, client.callWithResult("echo", Object.class, text)); //$NON-NLS-1$
+			}
+			System.setProperty(HttpClientManager.COMPRESSION_PROPERTY, "10"); //$NON-NLS-1$
+			try {
+				client.callWithResult("echo", Object.class, "x"); //$NON-NLS-1$ //$NON-NLS-2$
+				fail("an invalid level was accepted"); //$NON-NLS-1$
+			} catch (final ConnectionException expected) {
+				// a configuration mistake is reported, not ignored
+			}
+		} finally {
+			if (previous == null) {
+				System.clearProperty(HttpClientManager.COMPRESSION_PROPERTY);
+			} else {
+				System.setProperty(HttpClientManager.COMPRESSION_PROPERTY, previous);
+			}
+		}
+	}
+
+	/** Size of the server's answer to an echo, as sent, or -1 if it was not compressed. */
+	private static int answerSize(byte[] body, String level, boolean acceptGzip) throws Exception {
+		final HttpsURLConnection connection = open(WireFormat.PATH_PREFIX + ENDPOINT + "/echo"); //$NON-NLS-1$
+		connection.setRequestMethod("POST"); //$NON-NLS-1$
+		if (acceptGzip) {
+			connection.setRequestProperty("Accept-Encoding", "gzip"); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+		if (level != null) {
+			connection.setRequestProperty(WireFormat.COMPRESSION_HEADER, level);
+		}
+		connection.setDoOutput(true);
+		final OutputStream out = connection.getOutputStream();
+		out.write(body);
+		out.close();
+		try {
+			assertEquals(200, connection.getResponseCode());
+			final int size = readAll(connection.getInputStream()).length;
+			return "gzip".equals(connection.getContentEncoding()) ? size : -1; //$NON-NLS-1$
+		} finally {
+			connection.disconnect();
+		}
+	}
+
+	@Test
+	public void serverCompressesAtTheRequestedLevel() throws Exception {
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final DataOutputStream out = new DataOutputStream(bytes);
+		out.writeInt(1);
+		WireFormat.writeValue(out, words(50000));
+		out.close();
+		final byte[] body = bytes.toByteArray();
+
+		final int fast = answerSize(body, "1", true); //$NON-NLS-1$
+		final int best = answerSize(body, "9", true); //$NON-NLS-1$
+		final int byDefault = answerSize(body, null, true);
+		assertTrue("level 9 (" + best + ") smaller than level 1 (" + fast + ")", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			best > 0 && best < fast);
+		assertTrue("default between: " + byDefault, byDefault >= best && byDefault < fast); //$NON-NLS-1$
+		assertEquals("an invalid level gets the server's default", byDefault, answerSize(body, "11", true)); //$NON-NLS-1$ //$NON-NLS-2$
+		assertEquals("no compression without Accept-Encoding", -1, answerSize(body, "9", false)); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 }

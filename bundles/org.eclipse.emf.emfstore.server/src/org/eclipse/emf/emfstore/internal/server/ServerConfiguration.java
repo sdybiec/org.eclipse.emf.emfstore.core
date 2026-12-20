@@ -23,6 +23,7 @@ import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPointException;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.startup.PostStartupListener;
 import org.eclipse.emf.emfstore.internal.server.startup.StartupListener;
 import org.eclipse.emf.emfstore.server.ESLocationProvider;
@@ -104,6 +105,34 @@ public final class ServerConfiguration {
 		} catch (final NumberFormatException ex) {
 			return Integer.parseInt(PORT_DEFAULT);
 		}
+	}
+
+	/**
+	 * Server property with the gzip level, 0 to 9, for answers to clients that do not ask for a level. 0 sends
+	 * answers uncompressed.
+	 */
+	public static final String COMPRESSION = "emfstore.connection.http.compression"; //$NON-NLS-1$
+
+	/**
+	 * Returns the gzip level from {@link #COMPRESSION} as a system property or in the server's properties, else 6.
+	 * An invalid value is logged and ignored.
+	 *
+	 * @return the level, 0 to 9
+	 */
+	public static int getCompressionLevel() {
+		String value = System.getProperty(COMPRESSION);
+		if (value == null) {
+			value = getProperties().getProperty(COMPRESSION);
+		}
+		if (value == null) {
+			return WireFormat.DEFAULT_COMPRESSION;
+		}
+		final Integer level = WireFormat.parseCompression(value, 0);
+		if (level == null) {
+			ModelUtil.logWarning("Ignoring invalid " + COMPRESSION + ": " + value); //$NON-NLS-1$ //$NON-NLS-2$
+			return WireFormat.DEFAULT_COMPRESSION;
+		}
+		return level.intValue();
 	}
 
 	/**

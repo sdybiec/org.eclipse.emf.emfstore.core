@@ -628,6 +628,15 @@ public class WireFormatTest {
 	}
 
 	@Test
+	public void compressionLevelsAreParsedStrictly() {
+		assertEquals(Integer.valueOf(0), WireFormat.parseCompression("0", 0)); //$NON-NLS-1$
+		assertEquals(Integer.valueOf(9), WireFormat.parseCompression(" 9 ", 1)); //$NON-NLS-1$
+		for (final String bad : Arrays.asList(null, "", "0", "10", "-1", "6.5", "fast")) { //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
+			assertEquals(bad, null, WireFormat.parseCompression(bad, 1));
+		}
+	}
+
+	@Test
 	public void otherFailuresBecomePlainExceptions() throws IOException {
 		final ESException error = errorRoundTrip(new IllegalStateException("boom")); //$NON-NLS-1$
 		assertEquals(ESException.class, error.getClass());

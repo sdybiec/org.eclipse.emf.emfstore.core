@@ -25,7 +25,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 
 import javax.net.ssl.SSLContext;
 
@@ -280,7 +279,9 @@ public final class HttpWebServer {
 		private void writeBody(Request request, Response response, Callback callback, int status, Object result,
 			Throwable error, WireFormat.ObjectEncoding objectEncoding) {
 			final String accept = request.getHeaders().get(HttpHeader.ACCEPT_ENCODING);
-			final boolean gzip = accept != null && accept.contains(GZIP);
+			final Integer asked = WireFormat.parseCompression(request.getHeaders().get(WireFormat.COMPRESSION_HEADER), 1);
+			final int level = asked != null ? asked.intValue() : ServerConfiguration.getCompressionLevel();
+			final boolean gzip = accept != null && accept.contains(GZIP) && level > 0;
 			response.setStatus(status);
 			if (status == HttpStatus.UNAUTHORIZED_401) {
 				response.getHeaders().put(HttpHeader.WWW_AUTHENTICATE, challenge(error));
@@ -292,7 +293,7 @@ public final class HttpWebServer {
 			OutputStream body = new BufferedOutputStream(Content.Sink.asOutputStream(response));
 			try {
 				if (gzip) {
-					body = new GZIPOutputStream(body, true);
+					body = WireFormat.gzip(body, level, true);
 				}
 				try (DataOutputStream out = new DataOutputStream(body)) {
 					if (error == null) {
