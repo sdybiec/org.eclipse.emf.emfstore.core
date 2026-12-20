@@ -33,12 +33,10 @@ import java.util.Set;
 import java.util.zip.Deflater;
 import java.util.zip.GZIPOutputStream;
 
-import org.eclipse.emf.common.util.TreeIterator;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationFileWriter;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
-import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.common.util.BasicEList;
+import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.ecore.EDataType;
+import org.eclipse.emf.ecore.EFactory;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
@@ -48,20 +46,25 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.BinaryResourceImpl;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.XMLHelper;
 import org.eclipse.emf.ecore.xmi.XMLResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIHelperImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
+import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.common.model.util.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningPackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.FileBasedChangePackageImpl;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationFileWriter;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
@@ -696,7 +699,20 @@ public final class WireFormat {
 
 	private static EObject readEObjectXmi(DataInputStream in) throws IOException {
 		final ChunkedInputStream frames = new ChunkedInputStream(in);
-		final XMIResource resource = new XMIResourceImpl(ModelUtil.VIRTUAL_URI);
+		final XMIResource resource = new XMIResourceImpl(ModelUtil.VIRTUAL_URI) {
+			@Override
+			protected XMLHelper createXMLHelper() {
+				return new XMIHelperImpl(this) {
+					@Override
+					protected Object createFromString(EFactory eFactory, EDataType eDataType, String value) {
+						if (SerializationFilter.isSerialized(eDataType, value)) {
+							return SerializationFilter.createFromString(eFactory, eDataType, value);
+						}
+						return super.createFromString(eFactory, eDataType, value);
+					}
+				};
+			}
+		};
 		new ResourceSetImpl().getResources().add(resource);
 		try {
 			resource.load(frames, XMI_LOAD_OPTIONS);
@@ -978,6 +994,41 @@ public final class WireFormat {
 	}
 
 	/**
+	 * Reads the values of other data types as EMF writes them, a string from the factory, but decodes a value in
+	 * Java-serialization form through {@link SerializationFilter}. EMF uses that form for a data type whose
+	 * instance class it cannot convert otherwise. Used on the reading side only; the writing side is EMF's own.
+	 */
+	static final class FilteringConverter extends BinaryResourceImpl.DataConverter<Object> {
+
+		private final EFactory factory;
+		private final EDataType type;
+
+		FilteringConverter(EFactory factory, EDataType type) {
+			this.factory = factory;
+			this.type = type;
+		}
+
+		@Override
+		public boolean isTabulated() {
+			return false;
+		}
+
+		@Override
+		public Object read(BinaryResourceImpl.EObjectInputStream in) throws IOException {
+			try {
+				return SerializationFilter.createFromString(factory, type, in.readSegmentedString());
+			} catch (final IllegalArgumentException e) {
+				throw new IOException(e.getMessage(), e);
+			}
+		}
+
+		@Override
+		protected void doWrite(BinaryResourceImpl.EObjectOutputStream out, Object value) throws IOException {
+			out.writeSegmentedString(factory.convertToString(type, value));
+		}
+	}
+
+	/**
 	 * Encodes the values of {@code EJavaObject} attributes, such as an attribute operation's old and new values.
 	 * EMF writes them through Java serialization, which costs a new {@code ObjectInputStream}, about 3 KB, for every
 	 * value read. Null, strings, the boxed primitives and dates are written directly after a one-byte tag instead.
@@ -1036,7 +1087,12 @@ public final class WireFormat {
 			case DATE:
 				return new Date(in.readLong());
 			case SERIALIZED:
-				return SerializationFilter.decode(in.readSegmentedString());
+				try {
+					return SerializationFilter.createFromString(EcoreFactory.eINSTANCE,
+						EcorePackage.Literals.EJAVA_OBJECT, in.readSegmentedString());
+				} catch (final IllegalArgumentException e) {
+					throw new IOException(e.getMessage(), e);
+				}
 			default:
 				throw new IOException("Invalid value tag " + tag); //$NON-NLS-1$
 			}
@@ -1115,6 +1171,9 @@ public final class WireFormat {
 					if (data.dataConverter == null && JavaObjectConverter.applies(data.eDataType,
 						data.kind == FeatureKind.DATA, data.kind == FeatureKind.DATA_LIST)) {
 						data.dataConverter = JavaObjectConverter.INSTANCE;
+					} else if (data.dataConverter == null
+						&& (data.kind == FeatureKind.DATA || data.kind == FeatureKind.DATA_LIST)) {
+						data.dataConverter = new FilteringConverter(data.eFactory, data.eDataType);
 					}
 					return data;
 				}

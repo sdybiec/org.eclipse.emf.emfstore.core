@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EDataType;
+import org.eclipse.emf.ecore.EFactory;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -36,6 +38,7 @@ import org.eclipse.emf.ecore.xmi.impl.XMLHelperImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMLLoadImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMLParserPoolImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMLResourceImpl;
+import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 
@@ -167,7 +170,16 @@ public class OperationEmitter implements Closeable {
 		final ResourceSet resourceSet = new ResourceSetImpl();
 		final Resource resource = resourceSet.createResource(VIRTUAL_URI);
 		((XMLResourceImpl) resource).setIntrinsicIDToEObjectMap(Maps.<String, EObject> newLinkedHashMap());
-		final XMLLoadImpl load = new XMLLoadImpl(new XMLHelperImpl());
+		final XMLLoadImpl load = new XMLLoadImpl(new XMLHelperImpl() {
+			@Override
+			protected Object createFromString(EFactory eFactory, EDataType eDataType, String value) {
+				// operations can come from other clients: decode Java-serialized values through the filter
+				if (SerializationFilter.isSerialized(eDataType, value)) {
+					return SerializationFilter.createFromString(eFactory, eDataType, value);
+				}
+				return super.createFromString(eFactory, eDataType, value);
+			}
+		});
 		load.load((XMLResource) resource,
 			new ByteArrayInputStream(text.toString().getBytes(StandardCharsets.UTF_8)), options);
 		return resource.getContents().isEmpty() ? null : resource.getContents().get(0);

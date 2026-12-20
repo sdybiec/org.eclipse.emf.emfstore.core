@@ -13,6 +13,7 @@ package org.eclipse.emf.emfstore.server.test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -201,6 +202,26 @@ public class OperationEmitterTest {
 			Direction.Forward).get(0))), describeAll(read(new File(changePackage.getTempFilePath()),
 				Direction.Backward)));
 		assertEquals(1, changePackage.size());
+	}
+
+	@Test
+	public void serializedValuesAreFiltered() throws IOException {
+		final AttributeOperation allowed = attribute("x"); //$NON-NLS-1$
+		allowed.setNewValue(new java.math.BigDecimal("2.5")); //$NON-NLS-1$
+		final File good = new File(changePackage(Collections.<AbstractOperation> singletonList(allowed)).getTempFilePath());
+		assertEquals(new java.math.BigDecimal("2.5"), //$NON-NLS-1$
+			((AttributeOperation) read(good, Direction.Forward).get(0)).getNewValue());
+		final AttributeOperation refused = attribute("y"); //$NON-NLS-1$
+		refused.setNewValue(new java.util.HashMap<Object, Object>());
+		final File bad = new File(changePackage(Collections.<AbstractOperation> singletonList(refused)).getTempFilePath());
+		for (final Direction direction : Direction.values()) {
+			try {
+				final List<AbstractOperation> operations = read(bad, direction);
+				fail("Read " + operations); //$NON-NLS-1$
+			} catch (final IOException expected) {
+				SerializationFilterTest.assertRefusedByFilter(expected);
+			}
+		}
 	}
 
 	@Test

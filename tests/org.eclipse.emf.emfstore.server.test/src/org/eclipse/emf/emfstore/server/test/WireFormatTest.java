@@ -150,6 +150,21 @@ public class WireFormatTest {
 	 * before; either way each value must come back equal and of the same class.
 	 */
 	@Test
+	public void attributeValuesOfOtherClassesAreRefused() throws IOException {
+		final ChangePackage changePackage = VersioningFactory.eINSTANCE.createChangePackage();
+		final AttributeOperation operation = OperationsFactory.eINSTANCE.createAttributeOperation();
+		operation.setFeatureName("name"); //$NON-NLS-1$
+		operation.setNewValue(new java.util.HashMap<Object, Object>());
+		changePackage.getOperations().add(operation);
+		try {
+			roundTrip(changePackage);
+			fail("Received a HashMap"); //$NON-NLS-1$
+		} catch (final IOException expected) {
+			SerializationFilterTest.assertRefusedByFilter(expected);
+		}
+	}
+
+	@Test
 	public void attributeValuesKeepTheirTypes() throws IOException {
 		final Object[] values = { null, "text", "", "\u00e9\u4e2d\ud83d\ude00", 42, Integer.MIN_VALUE, 42L, //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 			Long.MAX_VALUE, true, false, 1.5d, Double.NaN, -0.0d, 1.5f, (short) -7, (byte) 3, 'x', '\u4e2d',

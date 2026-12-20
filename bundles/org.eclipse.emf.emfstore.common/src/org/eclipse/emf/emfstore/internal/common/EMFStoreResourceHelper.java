@@ -51,6 +51,20 @@ public class EMFStoreResourceHelper extends XMIHelperImpl {
 		return super.convertToString(factory, dataType, value);
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * A value in Java-serialization form is decoded through {@link SerializationFilter}, so loading data that
+	 * came from another client or the server cannot create arbitrary classes.
+	 */
+	@Override
+	protected Object createFromString(EFactory eFactory, EDataType eDataType, String value) {
+		if (SerializationFilter.isSerialized(eDataType, value)) {
+			return SerializationFilter.createFromString(eFactory, eDataType, value);
+		}
+		return super.createFromString(eFactory, eDataType, value);
+	}
+
 	private String format(Float value) {
 		return String.format(Locale.US, "%f", value.floatValue()); //$NON-NLS-1$
 	}

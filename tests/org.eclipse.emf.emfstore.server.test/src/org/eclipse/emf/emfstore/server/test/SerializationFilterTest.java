@@ -12,7 +12,9 @@ package org.eclipse.emf.emfstore.server.test;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.ByteArrayInputStream;
@@ -30,9 +32,15 @@ import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EDataType;
+import org.eclipse.emf.ecore.EFactory;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
-import org.eclipse.emf.emfstore.internal.common.model.util.SerializationFilter;
+import org.eclipse.emf.emfstore.internal.common.EMFStoreResource;
+import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
 import org.junit.Test;
 
 /**
@@ -109,6 +117,57 @@ public class SerializationFilterTest {
 		}
 	}
 
+	@Test
+	public void valuesOfAnyDataTypeAreChecked() {
+		final EDataType mapType = EcoreFactory.eINSTANCE.createEDataType();
+		mapType.setName("Map"); //$NON-NLS-1$
+		mapType.setInstanceClass(HashMap.class);
+		final EFactory factory = EcoreFactory.eINSTANCE.createEFactory();
+		final String serializedMap = encode(new HashMap<Object, Object>());
+		for (final EDataType type : new EDataType[] { EcorePackage.Literals.EJAVA_OBJECT, mapType }) {
+			assertTrue(SerializationFilter.isSerialized(type, serializedMap));
+			assertTrue(SerializationFilter.isSerialized(type, serializedMap.toLowerCase()));
+			try {
+				SerializationFilter.createFromString(factory, type, serializedMap);
+				fail("Decoded a HashMap as " + type.getName()); //$NON-NLS-1$
+			} catch (final IllegalArgumentException expected) {
+				assertRefusedByFilter(expected);
+			}
+		}
+		assertEquals(new BigDecimal("2.5"), SerializationFilter.createFromString(EcoreFactory.eINSTANCE, //$NON-NLS-1$
+			EcorePackage.Literals.EJAVA_OBJECT, encode(new BigDecimal("2.5")))); //$NON-NLS-1$
+		// a string that only looks serialized is left to the factory
+		assertFalse(SerializationFilter.isSerialized(EcorePackage.Literals.ESTRING, serializedMap));
+		assertEquals(serializedMap, SerializationFilter.createFromString(EcoreFactory.eINSTANCE,
+			EcorePackage.Literals.ESTRING, serializedMap));
+		assertEquals(42, SerializationFilter.createFromString(EcoreFactory.eINSTANCE, EcorePackage.Literals.EINT, "42")); //$NON-NLS-1$
+		assertFalse(SerializationFilter.isSerialized(EcorePackage.Literals.EJAVA_OBJECT, null));
+	}
+
+	@Test
+	public void emfstoreResourcesRefuseOtherClasses() throws IOException {
+		assertEquals(new BigDecimal("2.5"), loadAttributeValue(new BigDecimal("2.5"))); //$NON-NLS-1$ //$NON-NLS-2$
+		try {
+			loadAttributeValue(new HashMap<Object, Object>());
+			fail("Loaded a HashMap"); //$NON-NLS-1$
+		} catch (final IOException expected) {
+			assertRefusedByFilter(expected);
+		}
+	}
+
+	private static Object loadAttributeValue(Object value) throws IOException {
+		final AttributeOperation operation = OperationsFactory.eINSTANCE.createAttributeOperation();
+		operation.setFeatureName("name"); //$NON-NLS-1$
+		operation.setNewValue(value);
+		final EMFStoreResource out = new EMFStoreResource(URI.createURI("out.xmi")); //$NON-NLS-1$
+		out.getContents().add(operation);
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		out.save(bytes, null);
+		final EMFStoreResource in = new EMFStoreResource(URI.createURI("in.xmi")); //$NON-NLS-1$
+		in.load(new ByteArrayInputStream(bytes.toByteArray()), null);
+		return ((AttributeOperation) in.getContents().get(0)).getNewValue();
+	}
+
 	@Test(expected = IOException.class)
 	public void malformedTextIsRefused() throws IOException {
 		SerializationFilter.decode("zz"); //$NON-NLS-1$
@@ -123,5 +182,17 @@ public class SerializationFilterTest {
 			in.setObjectInputFilter(SerializationFilter.create(patterns == null ? "" : patterns)); //$NON-NLS-1$
 			return in.readObject();
 		}
+	}
+
+	/**
+	 * Asserts that EMFStore's own check refused the value, not a JVM-wide filter that may also be installed.
+	 */
+	static void assertRefusedByFilter(Throwable thrown) {
+		for (Throwable cause = thrown; cause != null; cause = cause.getCause()) {
+			if (cause.getMessage() != null && cause.getMessage().contains("Refused a serialized value")) { //$NON-NLS-1$
+				return;
+			}
+		}
+		throw new AssertionError("Not refused by EMFStore's check", thrown); //$NON-NLS-1$
 	}
 }

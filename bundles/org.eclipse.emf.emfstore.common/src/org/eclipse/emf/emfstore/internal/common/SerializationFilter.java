@@ -8,7 +8,7 @@
  *
  * Contributors: see the git history
  ******************************************************************************/
-package org.eclipse.emf.emfstore.internal.common.model.util;
+package org.eclipse.emf.emfstore.internal.common;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -16,6 +16,9 @@ import java.io.InvalidClassException;
 import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.util.Set;
+
+import org.eclipse.emf.ecore.EDataType;
+import org.eclipse.emf.ecore.EFactory;
 
 /**
  * Limits which classes Java deserialization may create from model data.
@@ -28,9 +31,11 @@ import java.util.Set;
  * which takes {@link ObjectInputFilter.Config#createFilter(String) filter patterns} such as
  * {@code com.example.model.*}.
  * <p>
- * {@link #decode(String)} applies the filter to one value. {@link #install(String)} applies it to every
- * deserialization in the JVM that has no filter of its own, which covers values EMF decodes while loading
- * XMI; the server installs it when it starts.
+ * {@link #createFromString(EFactory, EDataType, String)} applies the filter to one value of any data type
+ * that EMF would decode with Java serialization; EMFStore's own resources and wire format read every data
+ * value through it, on clients and the server alike. {@link #install(String)} also applies it to every
+ * deserialization in the JVM that has no filter of its own, which the server does when it starts. Clients do
+ * not, because a JVM-wide filter would apply to the whole host application.
  */
 public final class SerializationFilter implements ObjectInputFilter {
 
@@ -52,6 +57,9 @@ public final class SerializationFilter implements ObjectInputFilter {
 
 	/** Dates and times of {@code java.time}, which all serialize through {@code java.time.Ser}. */
 	private static final String JAVA_TIME = "java.time."; //$NON-NLS-1$
+
+	/** The Java serialization stream header, magic number and version, as EMF writes it in hexadecimal. */
+	private static final String STREAM_HEADER = "ACED0005"; //$NON-NLS-1$
 
 	private static final Object INSTALL_LOCK = new Object();
 	private static boolean installed;
@@ -75,6 +83,43 @@ public final class SerializationFilter implements ObjectInputFilter {
 		final ObjectInputFilter extra = effective == null || effective.isBlank()
 			? null : ObjectInputFilter.Config.createFilter(effective);
 		return new SerializationFilter(extra);
+	}
+
+	/**
+	 * Creates a data value from its string form, as {@link EFactory#createFromString(EDataType, String)} does,
+	 * except that a value in EMF's Java-serialization form is decoded through this filter. EMF uses that form
+	 * for {@code EJavaObject} and for data types whose instance class it cannot convert otherwise; it is a
+	 * hexadecimal string starting with the serialization stream header, {@code ACED0005}.
+	 *
+	 * @param factory the factory of the data type
+	 * @param type the data type
+	 * @param value the string form, may be {@code null}
+	 * @return the value
+	 * @throws IllegalArgumentException if the value is serialized and malformed or holds a class that is not
+	 *             allowed
+	 */
+	public static Object createFromString(EFactory factory, EDataType type, String value) {
+		if (isSerialized(type, value)) {
+			try {
+				return decode(value);
+			} catch (final IOException e) {
+				throw new IllegalArgumentException("Refused a serialized value of " + type.getName() //$NON-NLS-1$
+					+ ": " + e.getMessage(), e); //$NON-NLS-1$
+			}
+		}
+		return factory.createFromString(type, value);
+	}
+
+	/**
+	 * Tells whether EMF would decode a value of a data type with Java serialization.
+	 *
+	 * @param type the data type
+	 * @param value the string form, may be {@code null}
+	 * @return whether the value is in EMF's Java-serialization form
+	 */
+	public static boolean isSerialized(EDataType type, String value) {
+		return value != null && type.getInstanceClass() != String.class
+			&& value.regionMatches(true, 0, STREAM_HEADER, 0, STREAM_HEADER.length());
 	}
 
 	/**
