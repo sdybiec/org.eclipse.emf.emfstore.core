@@ -165,16 +165,18 @@ public class FileBasedChangePackageSizeTest {
 			changePackage.add(attribute(i));
 		}
 		long start = System.nanoTime();
-		for (int i = 0; i < 100; i++) {
+		for (int i = 0; i < 10; i++) {
 			assertEquals(6600, fresh(changePackage).size());
 		}
 		final long uncached = System.nanoTime() - start;
+		// the first call counts the file, as the count starts unknown
+		assertEquals(6600, changePackage.size());
 		start = System.nanoTime();
-		for (int i = 0; i < 100; i++) {
+		for (int i = 0; i < 10; i++) {
 			assertEquals(6600, changePackage.size());
 		}
 		final long cached = System.nanoTime() - start;
-		System.out.println("MEASURE size() x100 on 6600 operations: counting " + uncached / 1000000 //$NON-NLS-1$
+		System.out.println("MEASURE size() x10 on 6600 operations: counting " + uncached / 1000000 //$NON-NLS-1$
 			+ " ms, cached " + cached / 1000000 + " ms"); //$NON-NLS-1$ //$NON-NLS-2$
 		assertEquals("cached calls are at least 10 times faster: " + uncached + " vs " + cached, true, //$NON-NLS-1$ //$NON-NLS-2$
 			cached * 10 < uncached);

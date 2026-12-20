@@ -28,6 +28,7 @@ import org.junit.runners.Suite;
 	IntegrationTest.class,
 	ServerCallCountTest.class,
 	FileBasedChangePackageSizeTest.class,
+	OperationEmitterTest.class,
 	AdminBrokerTests.class,
 	AllAccessControlTests.class,
 	BranchTests.class,

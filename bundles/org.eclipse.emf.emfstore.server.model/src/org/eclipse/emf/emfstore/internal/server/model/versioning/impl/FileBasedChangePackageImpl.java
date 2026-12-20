@@ -689,6 +689,9 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 */
 	public List<AbstractOperation> removeAtEnd(int n) {
 		final List<AbstractOperation> ops = new ArrayList<AbstractOperation>();
+		if (n <= 0) {
+			return ops;
+		}
 		final String path = getTempFilePath();
 		Count before = count;
 		count = null;
