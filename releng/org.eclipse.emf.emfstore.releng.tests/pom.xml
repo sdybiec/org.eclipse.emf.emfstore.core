@@ -14,6 +14,13 @@
 	<version>1.9.0-SNAPSHOT</version>
 	<packaging>pom</packaging>
 
+	<properties>
+		<!-- Skip the plain test runs (default-test and the UI integration run). -->
+		<emfstore.tests.default.skip>false</emfstore.tests.default.skip>
+		<!-- Skip the TED, in-memory and server file-based change package runs. -->
+		<emfstore.tests.variants.skip>false</emfstore.tests.variants.skip>
+	</properties>
+
 	<modules>
 		<module>../../tests/org.eclipse.emf.emfstore.fuzzy.emf.test</module>
 	    <module>../../tests/org.eclipse.emf.emfstore.fuzzy.emf.diff.test</module>
@@ -32,4 +39,20 @@
 		<module>../../tests/org.eclipse.emf.emfstore.client.ui.test</module>
 		<module>../../tests/org.eclipse.emf.emfstore.migration.edapt.test</module>
 	</modules>
+
+	<build>
+		<pluginManagement>
+			<plugins>
+				<plugin>
+					<groupId>org.eclipse.tycho</groupId>
+					<artifactId>tycho-surefire-plugin</artifactId>
+					<version>${tycho-version}</version>
+					<configuration>
+						<!-- A deadlocked test run fails after 20 minutes instead of blocking the build -->
+						<forkedProcessTimeoutInSeconds>1200</forkedProcessTimeoutInSeconds>
+					</configuration>
+				</plugin>
+			</plugins>
+		</pluginManagement>
+	</build>
 </project>

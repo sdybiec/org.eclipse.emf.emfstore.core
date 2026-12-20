@@ -29,6 +29,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
 
 import com.google.common.base.Predicate;
+import com.google.common.base.Predicates;
 
 /**
  * A set of predicates used by mutations for selecting, filtering, checking objects and features.
@@ -409,7 +410,7 @@ public final class MutationPredicates {
 		return new Predicate<Object>() {
 			public boolean apply(Object input) {
 				return input != null
-					&& or(isListContainingEObjectWithMaxNumberOfContainments(maxNumberOfContainments),
+					&& Predicates.or(isListContainingEObjectWithMaxNumberOfContainments(maxNumberOfContainments),
 						isEObjectWithMaxNumberOfContainments(maxNumberOfContainments)).apply(input);
 			}
 		};

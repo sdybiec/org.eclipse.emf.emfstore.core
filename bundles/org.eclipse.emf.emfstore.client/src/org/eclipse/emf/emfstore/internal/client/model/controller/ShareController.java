@@ -15,7 +15,7 @@ package org.eclipse.emf.emfstore.internal.client.model.controller;
 import java.text.MessageFormat;
 import java.util.Date;
 
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.observer.ESLoginObserver;
 import org.eclipse.emf.emfstore.client.observer.ESShareObserver;

@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC
+    "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+    "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+<!-- Local copy of https://download.eclipse.org/ecp/config/suppressionsNew.xml -->
+<suppressions>
+	<suppress checks="Javadoc*|MissingJavadoc*|MaximumFileLength|MethodName" files=".*[/\\](test|integrationtest)[/\\].*\.java"/>
+	<suppress checks="Javadoc*|MissingJavadoc*|StaticVariableName|VisibilityModifier" files=".*.*Messages\.java"/>
+</suppressions>

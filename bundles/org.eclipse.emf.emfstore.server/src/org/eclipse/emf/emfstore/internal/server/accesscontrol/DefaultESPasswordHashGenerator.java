@@ -12,7 +12,7 @@
 package org.eclipse.emf.emfstore.internal.server.accesscontrol;
 
 import org.apache.commons.codec.digest.DigestUtils;
-import org.apache.commons.lang.RandomStringUtils;
+import org.apache.commons.lang3.RandomStringUtils;
 import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator;
 
 /**

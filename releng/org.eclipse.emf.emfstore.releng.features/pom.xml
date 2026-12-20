@@ -23,8 +23,8 @@
 		<module>../../features/org.eclipse.emf.emfstore.client.transaction.feature</module>
 		<module>../../features/org.eclipse.emf.emfstore.client.ui.historybrowsercomparator.feature</module>
 		<module>../../features/org.eclipse.emf.emfstore.example.feature</module>
-		<module>../../features/org.eclipse.emf.emfstore.mongodb.client.feature</module>
-		<module>../../features/org.eclipse.emf.emfstore.mongodb.server.feature</module>
+<!-- 		<module>../../features/org.eclipse.emf.emfstore.mongodb.client.feature</module>
+		<module>../../features/org.eclipse.emf.emfstore.mongodb.server.feature</module> -->
 		<module>../../features/org.eclipse.emf.emfstore.sdk.feature</module>
 		<module>../../features/org.eclipse.emf.emfstore.modelmutator.feature</module>
 		<module>../../features/org.eclipse.emf.emfstore.fuzzy.feature</module>
@@ -39,14 +39,14 @@
 		<plugins>
 			<!-- 1. -->
 			<!--<plugin>
-				<groupId>org.eclipse.tycho.extras</groupId>
-				<artifactId>tycho-source-feature-plugin</artifactId>
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>tycho-source-plugin</artifactId>
 				<version>${tycho-version}</version>
 				<executions>
 					<execution>
 						<id>generate-source-feature</id>
 						<goals>
-							<goal>source-feature</goal>
+							<goal>feature-source</goal>
 						</goals>
 					</execution>
 				</executions>

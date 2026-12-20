@@ -4,7 +4,7 @@ Bundle-Name: EMFStore Client UI for RCP
 Bundle-SymbolicName: org.eclipse.emf.emfstore.client.ui.rcp
 Bundle-Version: 1.9.0.qualifier
 Fragment-Host: org.eclipse.emf.emfstore.client.ui;bundle-version="1.9.0"
-Bundle-RequiredExecutionEnvironment: J2SE-1.5
+Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-Vendor: Eclipse Modeling Project
 Export-Package: org.eclipse.emf.emfstore.internal.client.ui.dialogs.lo
  gin;version="1.9.0";x-internal:=true,org.eclipse.emf.emfstore.interna
