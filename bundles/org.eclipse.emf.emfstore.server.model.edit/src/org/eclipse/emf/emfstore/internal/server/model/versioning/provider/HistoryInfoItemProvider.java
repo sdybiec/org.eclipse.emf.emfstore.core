@@ -228,8 +228,6 @@ public class HistoryInfoItemProvider extends ItemProviderAdapter
 		newChildDescriptors.add(createChildParameter(VersioningPackage.Literals.HISTORY_INFO__CHANGE_PACKAGE,
 			VersioningFactory.eINSTANCE.createFileBasedChangePackage()));
 
-		newChildDescriptors.add(createChildParameter(VersioningPackage.Literals.HISTORY_INFO__CHANGE_PACKAGE,
-			VersioningFactory.eINSTANCE.createChangePackageProxy()));
 	}
 
 	/**
