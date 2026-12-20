@@ -14,6 +14,15 @@
 	<artifactId>org.eclipse.emf.emfstore.performance.test</artifactId>
 	<version>1.9.0-SNAPSHOT</version>
 	<packaging>eclipse-test-plugin</packaging>
+
+	<properties>
+		<!-- The scenario harness runs in every build with one small round. On this baseline it
+		     records results only; the limits are checked on the fork. Pass -Dskip-scenarios=true
+		     to skip it, or set emfstore.perf.args to run larger or slower scenarios, for example
+		     -Demfstore.perf.args="-Demfstore.perf.profile=wan -Demfstore.perf.elements=10000" -->
+		<skip-scenarios>false</skip-scenarios>
+		<emfstore.perf.args></emfstore.perf.args>
+	</properties>
   <!-- Build the editing-domain bundles before this module and make them available
        to the TED test executions, without adding them to the default test runtime. -->
   <dependencies>
@@ -468,6 +477,23 @@
 									<autoStart>false</autoStart>
 								</bundle>
 							</bundleStartLevel>
+						</configuration>
+					</execution>
+
+					<execution>
+						<id>ScenarioTests</id>
+						<phase>integration-test</phase>
+						<goals>
+							<goal>test</goal>
+						</goals>
+						<configuration>
+							<reportsDirectory>${project.build.directory}/surefire-reports/scenarios</reportsDirectory>
+							<testClass>org.eclipse.emf.emfstore.performance.test.scenario.ScenarioPerformanceTest</testClass>
+							<useUIHarness>true</useUIHarness>
+							<useUIThread>false</useUIThread>
+							<argLine>${tycho.testArgLine} -Xmx1g -Demfstore.perf.repetitions=1 -Demfstore.perf.label=baseline-1.9.0 -Demfstore.perf.output=${project.build.directory}/performance ${emfstore.perf.args}</argLine>
+							<skipTests>${skip-scenarios}</skipTests>
+							<testFailureIgnore>true</testFailureIgnore>
 						</configuration>
 					</execution>
 
