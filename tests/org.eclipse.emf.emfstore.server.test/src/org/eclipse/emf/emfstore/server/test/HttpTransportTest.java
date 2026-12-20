@@ -24,6 +24,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -37,6 +38,9 @@ import org.eclipse.emf.emfstore.internal.server.connection.http.HttpEndpoint;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpWebServer;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidInputException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -81,6 +85,13 @@ public class HttpTransportTest {
 		 * @throws ESException never
 		 */
 		void crash() throws ESException;
+
+		/**
+		 * @param sessionId the caller's session
+		 * @param value a value
+		 * @return the value
+		 */
+		Object secured(SessionId sessionId, Object value) throws InvalidInputException;
 	}
 
 	/**
@@ -115,6 +126,28 @@ public class HttpTransportTest {
 		public void crash() {
 			throw new IllegalStateException("internal detail"); //$NON-NLS-1$
 		}
+
+		/**
+		 * {@inheritDoc}
+		 */
+		public Object secured(SessionId sessionId, Object value) throws InvalidInputException {
+			SECURED_CALLS.incrementAndGet();
+			if (sessionId == null) {
+				throw new InvalidInputException("no session"); //$NON-NLS-1$
+			}
+			assertEquals(GOOD_SESSION, sessionId.getId());
+			return value;
+		}
+	}
+
+	private static final String GOOD_SESSION = "good-session_1"; //$NON-NLS-1$
+	private static final AtomicInteger SECURED_CALLS = new AtomicInteger();
+
+	private static SessionId session(String id) {
+		final SessionId sessionId = org.eclipse.emf.emfstore.internal.server.model.ModelFactory.eINSTANCE
+			.createSessionId();
+		sessionId.setId(id);
+		return sessionId;
 	}
 
 	private static HttpClientManager client;
@@ -124,7 +157,14 @@ public class HttpTransportTest {
 	public static void beforeClass() throws Exception {
 		ServerUtil.startServer();
 		KeyStoreManager.getInstance().setupKeys();
-		HttpWebServer.getInstance().addEndpoint(new HttpEndpoint(ENDPOINT, Echo.class, new EchoImpl()));
+		HttpWebServer.getInstance().addEndpoint(new HttpEndpoint(ENDPOINT, Echo.class, new EchoImpl(),
+			new HttpEndpoint.SessionValidator() {
+				public void validate(SessionId sessionId) throws ESException {
+					if (!GOOD_SESSION.equals(sessionId.getId())) {
+						throw new SessionTimedOutException("unknown session"); //$NON-NLS-1$
+					}
+				}
+			}));
 		port = HttpWebServer.getInstance().getPort();
 		final ServerInfo serverInfo = EMFStoreClientUtil.createServerInfo("localhost", port, null); //$NON-NLS-1$
 		client = new HttpClientManager(ENDPOINT);
@@ -286,6 +326,52 @@ public class HttpTransportTest {
 		}
 		in.close();
 		return bytes.toByteArray();
+	}
+
+	@Test
+	public void sessionTravelsInTheHeader() throws ESException {
+		assertEquals("x", client.callWithResult("secured", Object.class, session(GOOD_SESSION), "x")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+	}
+
+	@Test
+	public void unknownSessionIsRefusedBeforeTheCall() {
+		final byte[] large = new byte[8 * 1024 * 1024];
+		for (final Object value : Arrays.<Object> asList("small", large)) { //$NON-NLS-1$
+			final int calls = SECURED_CALLS.get();
+			try {
+				client.callWithResult("secured", Object.class, session("expired"), value); //$NON-NLS-1$ //$NON-NLS-2$
+				fail();
+			} catch (final ESException ex) {
+				assertSame(String.valueOf(ex), SessionTimedOutException.class, ex.getClass());
+				assertEquals("unknown session", ex.getMessage()); //$NON-NLS-1$
+			}
+			assertEquals(calls, SECURED_CALLS.get());
+		}
+	}
+
+	@Test
+	public void missingOrMalformedSessionsAreRejected() throws Exception {
+		// without a session the call reaches the method with null, which refuses it as it did over XML-RPC
+		try {
+			client.callWithResult("secured", Object.class, null, "x"); //$NON-NLS-1$ //$NON-NLS-2$
+			fail();
+		} catch (final ESException ex) {
+			assertSame(String.valueOf(ex), InvalidInputException.class, ex.getClass());
+		}
+
+		final String method = WireFormat.PATH_PREFIX + ENDPOINT + "/secured"; //$NON-NLS-1$
+		final HttpsURLConnection malformed = open(method);
+		malformed.setRequestMethod("POST"); //$NON-NLS-1$
+		malformed.setRequestProperty("Authorization", "Bearer bad token!"); //$NON-NLS-1$ //$NON-NLS-2$
+		malformed.setDoOutput(true);
+		final OutputStream malformedOut = malformed.getOutputStream();
+		malformedOut.write(new byte[] { 0, 0, 0, 1, 0 });
+		malformedOut.close();
+		try {
+			assertEquals(400, malformed.getResponseCode());
+		} finally {
+			malformed.disconnect();
+		}
 	}
 
 	@Test

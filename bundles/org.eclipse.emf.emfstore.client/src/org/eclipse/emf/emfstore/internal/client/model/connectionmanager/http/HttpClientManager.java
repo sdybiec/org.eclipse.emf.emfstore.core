@@ -19,6 +19,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.Arrays;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -32,9 +33,16 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.Connecti
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcClientManager;
 import org.eclipse.emf.emfstore.internal.common.SocketUtil;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.exceptions.ConnectionException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SerializationException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
+import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
@@ -104,8 +112,24 @@ public class HttpClientManager extends XmlRpcClientManager {
 		if (connection instanceof HttpsURLConnection) {
 			((HttpsURLConnection) connection).setSSLSocketFactory(socketFactory);
 		}
+		// the session travels in a header, so the server can check it before reading the arguments
+		String session = null;
+		Object[] arguments = params;
+		if (params.length > 0 && params[0] instanceof SessionId) {
+			session = ((SessionId) params[0]).getId();
+			arguments = Arrays.copyOfRange(params, 1, params.length);
+		}
 		try {
-			sendRequest(connection, params);
+			try {
+				sendRequest(connection, session, arguments);
+			} catch (final ConnectionException ex) {
+				// the server may have refused the session before reading the body
+				final ESException refusal = readRefusal(connection);
+				if (refusal != null) {
+					throw refusal;
+				}
+				throw ex;
+			}
 			return readResponse(connection);
 		} finally {
 			connection.disconnect();
@@ -121,7 +145,21 @@ public class HttpClientManager extends XmlRpcClientManager {
 		return encoding;
 	}
 
-	private void sendRequest(HttpURLConnection connection, Object[] params) throws ESException {
+	/*
+	 * A call that carries a large value asks the server to confirm before the body is sent, so an expired session is
+	 * refused without uploading it. Small calls skip the extra round trip.
+	 */
+	private static boolean isLarge(Object[] params) {
+		for (final Object param : params) {
+			if (param instanceof AbstractChangePackage || param instanceof Project || param instanceof FileChunk
+				|| param instanceof ChangePackageEnvelope || param instanceof byte[]) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void sendRequest(HttpURLConnection connection, String session, Object[] params) throws ESException {
 		final WireFormat.ObjectEncoding encoding = objectEncoding();
 		try {
 			connection.setRequestMethod("POST"); //$NON-NLS-1$
@@ -132,6 +170,12 @@ public class HttpClientManager extends XmlRpcClientManager {
 			connection.setRequestProperty("Content-Encoding", GZIP); //$NON-NLS-1$
 			connection.setRequestProperty("Accept-Encoding", GZIP); //$NON-NLS-1$
 			connection.setRequestProperty(WireFormat.OBJECT_ENCODING_HEADER, encoding.name().toLowerCase(java.util.Locale.ROOT));
+			if (session != null) {
+				connection.setRequestProperty("Authorization", "Bearer " + session); //$NON-NLS-1$ //$NON-NLS-2$
+				if (isLarge(params)) {
+					connection.setRequestProperty("Expect", "100-continue"); //$NON-NLS-1$ //$NON-NLS-2$
+				}
+			}
 			connection.setChunkedStreamingMode(CHUNK_SIZE);
 		} catch (final IOException ex) {
 			throw new ConnectionException(ConnectionManager.REMOTE + ex.getMessage(), ex);
@@ -182,9 +226,56 @@ public class HttpClientManager extends XmlRpcClientManager {
 		}
 	}
 
+	private static final java.util.regex.Pattern INVALID_TOKEN = java.util.regex.Pattern
+		.compile("error=\"invalid_token\"(?:,\\s*error_description=\"([^\"]*)\")?"); //$NON-NLS-1$
+
+	/**
+	 * Reads the server's refusal of a session, if that is what it answered. The reason comes from the
+	 * {@code WWW-Authenticate} challenge, because the body of a 401 can be dropped.
+	 */
+	private static ESException readRefusal(HttpURLConnection connection) {
+		try {
+			if (connection.getResponseCode() != HttpURLConnection.HTTP_UNAUTHORIZED) {
+				return null;
+			}
+			final String challenge = connection.getHeaderField("WWW-Authenticate"); //$NON-NLS-1$
+			if (challenge != null) {
+				final java.util.regex.Matcher matcher = INVALID_TOKEN.matcher(challenge);
+				if (matcher.find()) {
+					return new SessionTimedOutException(matcher.group(1) == null ? "" : matcher.group(1)); //$NON-NLS-1$
+				}
+				return new AccessControlException("The server requires a session"); //$NON-NLS-1$
+			}
+			InputStream body = connection.getErrorStream();
+			if (body == null) {
+				return null;
+			}
+			if (GZIP.equals(connection.getContentEncoding())) {
+				body = new GZIPInputStream(body);
+			}
+			final DataInputStream in = new DataInputStream(new BufferedInputStream(body));
+			try {
+				if (in.readByte() != WireFormat.ERROR) {
+					return null;
+				}
+				return WireFormat.readError(in);
+			} finally {
+				in.close();
+			}
+		} catch (final IOException ex) {
+			return null;
+		}
+	}
+
 	private static Object readResponse(HttpURLConnection connection) throws ESException {
 		try {
 			final int status = connection.getResponseCode();
+			if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
+				final ESException refusal = readRefusal(connection);
+				if (refusal != null) {
+					throw refusal;
+				}
+			}
 			if (status != HttpURLConnection.HTTP_OK) {
 				throw new ConnectionException(ConnectionManager.REMOTE + "HTTP " + status + ' ' //$NON-NLS-1$
 					+ connection.getResponseMessage() + errorDetail(connection));

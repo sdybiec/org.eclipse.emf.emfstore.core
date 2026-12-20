@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -31,6 +32,8 @@ import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
+import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerInitException;
 import org.eclipse.jetty.http.HttpHeader;
@@ -59,6 +62,8 @@ import org.eclipse.jetty.util.thread.QueuedThreadPool;
 public final class HttpWebServer {
 
 	private static final String GZIP = "gzip"; //$NON-NLS-1$
+	private static final String BEARER = "Bearer "; //$NON-NLS-1$
+	private static final Pattern SESSION_TOKEN = Pattern.compile("[A-Za-z0-9._~+/=-]{1,256}"); //$NON-NLS-1$
 	private static final int MAX_ARGUMENTS = 64;
 	private static final int MAX_THREADS = 200;
 	private static final int IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -225,12 +230,35 @@ public final class HttpWebServer {
 				return true;
 			}
 
-			final List<Object> arguments;
+			final SessionId sessionId;
+			try {
+				sessionId = parseSession(request.getHeaders().get(HttpHeader.AUTHORIZATION));
+			} catch (final IllegalArgumentException ex) {
+				Response.writeError(request, response, callback, HttpStatus.BAD_REQUEST_400, ex.getMessage());
+				return true;
+			}
+			// check a sent session before reading the body, so a refused caller cannot make the server parse it.
+			// A call without one reaches the server method with a null session, which refuses it as XML-RPC did.
+			final Boolean needsSession = endpoint.requiresSession(methodName);
+			if (sessionId != null && !Boolean.FALSE.equals(needsSession)) {
+				try {
+					endpoint.validateSession(sessionId);
+				} catch (final ESException ex) {
+					writeBody(request, response, callback, HttpStatus.UNAUTHORIZED_401, null, ex, objectEncoding);
+					return true;
+				}
+			}
+
+			List<Object> arguments;
 			try {
 				arguments = readArguments(request);
 			} catch (final IOException ex) {
 				Response.writeError(request, response, callback, HttpStatus.BAD_REQUEST_400, ex.getMessage());
 				return true;
+			}
+			// a client given a null session sends it as an ordinary first argument
+			if (sessionId == null && endpoint.isNullSessionArgument(methodName, arguments)) {
+				arguments = arguments.subList(1, arguments.size());
 			}
 			if (!endpoint.hasMethod(methodName, arguments.size())) {
 				Response.writeError(request, response, callback, HttpStatus.NOT_FOUND_404,
@@ -241,7 +269,7 @@ public final class HttpWebServer {
 			Object result = null;
 			Throwable error = null;
 			try {
-				result = endpoint.invoke(methodName, arguments);
+				result = endpoint.invoke(methodName, sessionId, arguments);
 			} catch (final InvocationTargetException ex) {
 				error = ex.getCause();
 			} catch (final IllegalArgumentException ex) {
@@ -251,31 +279,67 @@ public final class HttpWebServer {
 				ModelUtil.logException("HTTP call " + endpoint.getName() + '.' + methodName + " failed", error); //$NON-NLS-1$ //$NON-NLS-2$
 			}
 
+			writeBody(request, response, callback, HttpStatus.OK_200, result, error, objectEncoding);
+			return true;
+		}
+
+		private void writeBody(Request request, Response response, Callback callback, int status, Object result,
+			Throwable error, WireFormat.ObjectEncoding objectEncoding) {
 			final String accept = request.getHeaders().get(HttpHeader.ACCEPT_ENCODING);
 			final boolean gzip = accept != null && accept.contains(GZIP);
-			response.setStatus(HttpStatus.OK_200);
+			response.setStatus(status);
+			if (status == HttpStatus.UNAUTHORIZED_401) {
+				response.getHeaders().put(HttpHeader.WWW_AUTHENTICATE, challenge(error));
+			}
 			response.getHeaders().put(HttpHeader.CONTENT_TYPE, WireFormat.CONTENT_TYPE);
 			if (gzip) {
 				response.getHeaders().put(HttpHeader.CONTENT_ENCODING, GZIP);
 			}
 			OutputStream body = new BufferedOutputStream(Content.Sink.asOutputStream(response));
-			if (gzip) {
-				body = new GZIPOutputStream(body, true);
-			}
-			try (DataOutputStream out = new DataOutputStream(body)) {
-				if (error == null) {
-					out.writeByte(WireFormat.RESULT);
-					WireFormat.writeValue(out, result, objectEncoding);
-				} else {
-					out.writeByte(WireFormat.ERROR);
-					WireFormat.writeError(out, error);
+			try {
+				if (gzip) {
+					body = new GZIPOutputStream(body, true);
+				}
+				try (DataOutputStream out = new DataOutputStream(body)) {
+					if (error == null) {
+						out.writeByte(WireFormat.RESULT);
+						WireFormat.writeValue(out, result, objectEncoding);
+					} else {
+						out.writeByte(WireFormat.ERROR);
+						WireFormat.writeError(out, error);
+					}
 				}
 			} catch (final IOException ex) {
 				callback.failed(ex);
-				return true;
+				return;
 			}
 			callback.succeeded();
-			return true;
+		}
+
+		/*
+		 * RFC 6750: a refused session gets error="invalid_token" with the reason. The
+		 * body carries the same error, but some HTTP clients drop the body of a 401.
+		 */
+		private String challenge(Throwable error) {
+			final String reason = error.getMessage() == null ? "" : error.getMessage(); //$NON-NLS-1$
+			return "Bearer error=\"invalid_token\", error_description=\"" //$NON-NLS-1$
+				+ reason.replaceAll("[^\\x20-\\x7e]|[\"\\\\]", " ") + '"'; //$NON-NLS-1$ //$NON-NLS-2$
+		}
+
+		private SessionId parseSession(String authorization) {
+			if (authorization == null) {
+				return null;
+			}
+			if (!authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
+				throw new IllegalArgumentException("Expected a Bearer authorization"); //$NON-NLS-1$
+			}
+			final String token = authorization.substring(BEARER.length()).trim();
+			if (!SESSION_TOKEN.matcher(token).matches()) {
+				throw new IllegalArgumentException("Malformed session token"); //$NON-NLS-1$
+			}
+			final SessionId sessionId = ModelFactory.eINSTANCE.createSessionId();
+			sessionId.setId(token);
+			return sessionId;
 		}
 
 		private List<Object> readArguments(Request request) throws IOException {

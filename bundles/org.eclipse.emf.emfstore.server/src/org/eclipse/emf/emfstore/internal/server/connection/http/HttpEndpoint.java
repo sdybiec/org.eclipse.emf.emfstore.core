@@ -10,41 +10,100 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.connection.http;
 
+
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
+import org.eclipse.emf.emfstore.server.exceptions.ESException;
+
 /**
  * Calls the methods of one server interface by name and argument count.
+ * <p>
+ * A method whose first parameter is a {@link SessionId} takes it from the request's {@code Authorization} header, not
+ * from its arguments, so its argument count on the wire is one less. The session can then be checked before the
+ * arguments are read.
  */
 public final class HttpEndpoint {
 
+	/**
+	 * Checks a session before a call's arguments are read.
+	 */
+	public interface SessionValidator {
+
+		/**
+		 * @param sessionId the session sent with the call
+		 * @throws ESException if the session is unknown or expired
+		 */
+		void validate(SessionId sessionId) throws ESException;
+	}
+
 	private final String name;
 	private final Object target;
+	private final SessionValidator validator;
 	private final Map<String, Method> methods = new HashMap<String, Method>();
+	private final Map<String, Boolean> sessionByName = new HashMap<String, Boolean>();
+
+	/**
+	 * Creates an endpoint whose calls are not checked for a session before their arguments are read.
+	 *
+	 * @param name the name of the interface in the request path
+	 * @param serverInterface the interface whose methods are offered
+	 * @param target the object that implements them
+	 */
+	public HttpEndpoint(String name, Class<?> serverInterface, Object target) {
+		this(name, serverInterface, target, null);
+	}
 
 	/**
 	 * Creates an endpoint.
 	 *
-	 * @param name the name of the interface in request paths, for example {@code EmfStore}
-	 * @param serverInterface the interface whose methods can be called
-	 * @param target the object that implements it; its other public methods can be called too
+	 * @param name the name of the interface in the request path
+	 * @param serverInterface the interface whose methods are offered
+	 * @param target the object that implements them
+	 * @param validator checks the session of calls that take one before their arguments are read, or {@code null}
 	 */
-	public HttpEndpoint(String name, Class<?> serverInterface, Object target) {
+	public HttpEndpoint(String name, Class<?> serverInterface, Object target, SessionValidator validator) {
 		this.name = name;
 		this.target = target;
+		this.validator = validator;
+		final List<Method> candidates = new ArrayList<Method>();
 		for (final Method method : serverInterface.getMethods()) {
-			methods.put(key(method.getName(), method.getParameterTypes().length), method);
+			candidates.add(method);
 		}
 		// the endpoint classes add methods the interface lacks, such as logIn and logout
 		for (final Method method : target.getClass().getMethods()) {
-			if (method.getDeclaringClass() != Object.class
-				&& !methods.containsKey(key(method.getName(), method.getParameterTypes().length))) {
-				methods.put(key(method.getName(), method.getParameterTypes().length), method);
+			if (method.getDeclaringClass() != Object.class) {
+				candidates.add(method);
 			}
 		}
+		for (final Method method : candidates) {
+			final String key = key(method.getName(), wireArgumentCount(method));
+			if (methods.containsKey(key)) {
+				continue;
+			}
+			methods.put(key, method);
+			final boolean takesSession = takesSession(method);
+			if (!sessionByName.containsKey(method.getName())) {
+				sessionByName.put(method.getName(), takesSession);
+			} else if (!Boolean.valueOf(takesSession).equals(sessionByName.get(method.getName()))) {
+				// overloads disagree: decided once the arguments are read
+				sessionByName.put(method.getName(), null);
+			}
+		}
+	}
+
+	private static boolean takesSession(Method method) {
+		final Class<?>[] types = method.getParameterTypes();
+		return types.length > 0 && types[0] == SessionId.class;
+	}
+
+	private static int wireArgumentCount(Method method) {
+		return method.getParameterTypes().length - (takesSession(method) ? 1 : 0);
 	}
 
 	private static String key(String methodName, int argumentCount) {
@@ -52,41 +111,86 @@ public final class HttpEndpoint {
 	}
 
 	/**
-	 * @return the name of the interface in request paths
+	 * @return the name of the interface in the request path
 	 */
 	public String getName() {
 		return name;
 	}
 
 	/**
-	 * Tells whether a method exists.
-	 *
 	 * @param methodName the method name
-	 * @param argumentCount the number of arguments
-	 * @return whether the interface has such a method
+	 * @param argumentCount the number of arguments sent, without the session
+	 * @return whether the endpoint offers the method
 	 */
 	public boolean hasMethod(String methodName, int argumentCount) {
 		return methods.containsKey(key(methodName, argumentCount));
 	}
 
 	/**
+	 * Tells whether the first argument sent stands for a session the caller left {@code null}: the method has no
+	 * overload for that many arguments, but one with a session for one fewer.
+	 *
+	 * @param methodName the method name
+	 * @param arguments the arguments sent
+	 * @return whether to drop the first argument and call with a {@code null} session
+	 */
+	public boolean isNullSessionArgument(String methodName, List<Object> arguments) {
+		if (arguments.isEmpty() || arguments.get(0) != null || hasMethod(methodName, arguments.size())) {
+			return false;
+		}
+		final Method method = methods.get(key(methodName, arguments.size() - 1));
+		return method != null && takesSession(method);
+	}
+
+	/**
+	 * Tells whether a method takes a session, before its arguments are read.
+	 *
+	 * @param methodName the method name
+	 * @return {@code TRUE} or {@code FALSE}, or {@code null} if it depends on the number of arguments
+	 */
+	public Boolean requiresSession(String methodName) {
+		if (!sessionByName.containsKey(methodName)) {
+			return Boolean.FALSE;
+		}
+		return sessionByName.get(methodName);
+	}
+
+	/**
+	 * Checks a session with the endpoint's validator, if it has one.
+	 *
+	 * @param sessionId the session
+	 * @throws ESException if the session is unknown or expired
+	 */
+	public void validateSession(SessionId sessionId) throws ESException {
+		if (validator != null) {
+			validator.validate(sessionId);
+		}
+	}
+
+	/**
 	 * Calls a method.
 	 *
 	 * @param methodName the method name
-	 * @param arguments the decoded arguments
+	 * @param sessionId the session from the request header, or {@code null}
+	 * @param arguments the arguments sent, without the session
 	 * @return the result
 	 * @throws InvocationTargetException if the method throws
-	 * @throws IllegalArgumentException if no method fits the arguments
 	 */
-	public Object invoke(String methodName, List<Object> arguments) throws InvocationTargetException {
+	public Object invoke(String methodName, SessionId sessionId, List<Object> arguments)
+		throws InvocationTargetException {
 		final Method method = methods.get(key(methodName, arguments.size()));
 		if (method == null) {
 			throw new IllegalArgumentException("Unknown method " + name + '.' + methodName); //$NON-NLS-1$
 		}
 		final Class<?>[] types = method.getParameterTypes();
 		final Object[] values = new Object[types.length];
-		for (int i = 0; i < types.length; i++) {
-			values[i] = coerce(arguments.get(i), types[i], methodName, i);
+		int first = 0;
+		if (takesSession(method)) {
+			values[0] = sessionId;
+			first = 1;
+		}
+		for (int i = first; i < types.length; i++) {
+			values[i] = coerce(arguments.get(i - first), types[i], methodName, i);
 		}
 		try {
 			return method.invoke(target, values);
@@ -94,7 +198,6 @@ public final class HttpEndpoint {
 			throw new IllegalStateException(ex);
 		}
 	}
-
 	private static Object coerce(Object value, Class<?> type, String methodName, int index) {
 		if (value == null) {
 			if (type.isPrimitive()) {
