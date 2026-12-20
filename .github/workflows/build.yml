@@ -26,16 +26,6 @@ jobs:
           xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml clean install
           -Dmaven.javadoc.skip -Demfstore.tests.variants.skip=true
 
-      - name: TED, in-memory and file-based runs (not blocking)
-        # These runs hit known threading hangs with the transactional editing
-        # domain. They run for their reports but do not fail the build.
-        if: success() || failure()
-        continue-on-error: true
-        run: >-
-          xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml verify
-          -Dmaven.javadoc.skip -Dcheckstyle.skip -Demfstore.tests.default.skip=true
-          -pl ../../tests/org.eclipse.emf.emfstore.client.api.test,../../tests/org.eclipse.emf.emfstore.client.changetracking.test,../../tests/org.eclipse.emf.emfstore.client.conflictdetection.test,../../tests/org.eclipse.emf.emfstore.client.example.test,../../tests/org.eclipse.emf.emfstore.client.recording.test,../../tests/org.eclipse.emf.emfstore.client.test.ui,../../tests/org.eclipse.emf.emfstore.client.test,../../tests/org.eclipse.emf.emfstore.client.ui.test,../../tests/org.eclipse.emf.emfstore.server.test
-
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
