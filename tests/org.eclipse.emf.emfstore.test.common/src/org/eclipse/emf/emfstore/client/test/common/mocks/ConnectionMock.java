@@ -27,7 +27,7 @@ import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.EMFStore;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
-import org.eclipse.emf.emfstore.internal.server.connection.xmlrpc.util.ShareProjectAdapter;
+import org.eclipse.emf.emfstore.internal.server.core.ShareProjectAdapter;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
@@ -159,7 +159,7 @@ public class ConnectionMock implements ConnectionManager {
 		if (FileBasedChangePackage.class.isInstance(changePackage)) {
 			final FileBasedChangePackage fileBased = FileBasedChangePackage.class.cast(changePackage);
 			if (ServerConfiguration.useFileBasedChangePackageOnServer()) {
-				// Like the XML-RPC upload: the server gets its own file, never the client's.
+				// Like a real upload: the server gets its own file, never the client's.
 				cp = copyToNewFile(fileBased);
 			} else {
 				cp = fileBased.toInMemoryChangePackage();
@@ -177,7 +177,7 @@ public class ConnectionMock implements ConnectionManager {
 	}
 
 	/**
-	 * Copies a file-based change package into a new file, as the XML-RPC transfer does, so that the
+	 * Copies a file-based change package into a new file, as a real transfer does, so that the
 	 * server and the clients never read, change or move each other's files.
 	 */
 	private static FileBasedChangePackage copyToNewFile(FileBasedChangePackage changePackage) {
@@ -214,7 +214,7 @@ public class ConnectionMock implements ConnectionManager {
 			ModelUtil.clone(projectId),
 			ModelUtil.clone(source),
 			ModelUtil.clone(target));
-		// Like the XML-RPC download: the client gets its own files, never the server's.
+		// Like a real download: the client gets its own files, never the server's.
 		final List<AbstractChangePackage> copies = new ArrayList<AbstractChangePackage>(changes.size());
 		for (final AbstractChangePackage change : changes) {
 			if (FileBasedChangePackage.class.isInstance(change)) {

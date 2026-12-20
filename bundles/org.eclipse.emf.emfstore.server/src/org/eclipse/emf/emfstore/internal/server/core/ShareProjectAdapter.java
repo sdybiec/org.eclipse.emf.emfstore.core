@@ -9,7 +9,7 @@
  * Contributors:
  * Edgar Mueller - initial API and implementation
  ******************************************************************************/
-package org.eclipse.emf.emfstore.internal.server.connection.xmlrpc.util;
+package org.eclipse.emf.emfstore.internal.server.core;
 
 import java.util.LinkedHashSet;
 import java.util.Set;

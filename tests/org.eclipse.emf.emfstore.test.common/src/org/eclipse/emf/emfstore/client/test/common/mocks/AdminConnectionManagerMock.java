@@ -45,8 +45,8 @@ public class AdminConnectionManagerMock extends AbstractConnectionManager<Object
 	}
 
 	public void initConnection(ServerInfo serverInfo, SessionId id) throws ConnectionException {
-		// final XmlRpcClientManager clientManager = new
-		// XmlRpcClientManager(XmlRpcAdminConnectionHandler.ADMINEMFSTORE);
+		// final HttpClientManager clientManager = new
+		// HttpClientManager(HttpAdminConnectionHandler.NAME_IN_PATH);
 		// clientManager.initConnection(serverInfo);
 		// map.put(id, clientManager);
 		addConnectionProxy(id, new Object());

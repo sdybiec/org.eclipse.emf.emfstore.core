@@ -13,7 +13,7 @@
 package org.eclipse.emf.emfstore.server.exceptions;
 
 /**
- * Indicates that the EMFStore XML RPC server failed to initialize.
+ * Indicates that the EMFStore server failed to initialize its connection handlers.
  *
  * @author Marco van Meegen
  *

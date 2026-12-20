@@ -9,7 +9,7 @@
  * Contributors:
  * wesendon
  ******************************************************************************/
-package org.eclipse.emf.emfstore.internal.server.connection.xmlrpc;
+package org.eclipse.emf.emfstore.internal.server.connection.http;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +20,7 @@ import org.eclipse.emf.emfstore.internal.common.model.EMFStoreProperty;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.server.EMFStore;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
-import org.eclipse.emf.emfstore.internal.server.connection.xmlrpc.util.ShareProjectAdapter;
+import org.eclipse.emf.emfstore.internal.server.core.ShareProjectAdapter;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FileNotOnServerException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
@@ -51,46 +51,33 @@ import org.eclipse.emf.emfstore.server.model.ESAuthenticationInformation;
 import org.eclipse.emf.emfstore.server.model.ESSessionId;
 
 /**
- * XML RPC connection interface for emfstore.
+ * The EMFStore interface as the HTTP transport offers it: logIn and logout added, and a new project shared with
+ * its creator.
  *
  * @author wesendon
  */
-public class XmlRpcEmfStoreImpl implements EMFStore {
+public class EmfStoreEndpoint implements EMFStore {
 
-	private final EMFStore explicitEmfStore;
-	private final AccessControl explicitAccessControl;
-
-	/**
-	 * Creates the endpoint the XML-RPC web server uses. It reaches the server through
-	 * {@link XmlRpcConnectionHandler}.
-	 */
-	public XmlRpcEmfStoreImpl() {
-		this(null, null);
-	}
+	private final EMFStore emfStore;
+	private final AccessControl accessControl;
 
 	/**
-	 * Creates an endpoint for another transport, bound to the given server.
+	 * Creates the endpoint, bound to the given server.
 	 *
 	 * @param emfStore the server
 	 * @param accessControl the server's access control
 	 */
-	public XmlRpcEmfStoreImpl(EMFStore emfStore, AccessControl accessControl) {
-		explicitEmfStore = emfStore;
-		explicitAccessControl = accessControl;
+	public EmfStoreEndpoint(EMFStore emfStore, AccessControl accessControl) {
+		this.emfStore = emfStore;
+		this.accessControl = accessControl;
 	}
 
 	private EMFStore getEmfStore() {
-		if (explicitEmfStore != null) {
-			return explicitEmfStore;
-		}
-		return XmlRpcConnectionHandler.getEmfStore();
+		return emfStore;
 	}
 
 	private AccessControl getAccessControl() {
-		if (explicitAccessControl != null) {
-			return explicitAccessControl;
-		}
-		return XmlRpcConnectionHandler.getAccessControl();
+		return accessControl;
 	}
 
 	/**

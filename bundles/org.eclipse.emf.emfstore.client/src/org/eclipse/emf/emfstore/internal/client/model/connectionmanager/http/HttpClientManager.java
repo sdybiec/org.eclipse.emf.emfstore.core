@@ -31,7 +31,6 @@ import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcClientManager;
 import org.eclipse.emf.emfstore.internal.common.SocketUtil;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
@@ -44,12 +43,26 @@ import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import java.io.File;
+import java.io.FileWriter;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import org.eclipse.emf.emfstore.internal.common.ESCollections;
+import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageProxy;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.util.ChangePackageUtil;
+import com.google.common.base.Optional;
 
 /**
  * Sends server calls over the HTTP transport. Everything except the call itself, such as uploading and
  * downloading change packages in fragments, is inherited.
  */
-public class HttpClientManager extends XmlRpcClientManager {
+public class HttpClientManager {
 
 	private static final String GZIP = "gzip"; //$NON-NLS-1$
 	private static final int CHUNK_SIZE = 64 * 1024;
@@ -71,14 +84,15 @@ public class HttpClientManager extends XmlRpcClientManager {
 	 * @param serverInterface the name of the server interface in request paths
 	 */
 	public HttpClientManager(String serverInterface) {
-		super(serverInterface);
 		this.serverInterface = serverInterface;
 	}
 
 	/**
-	 * {@inheritDoc}
+	 * Prepares calls to a server.
+	 *
+	 * @param serverInfo the server
+	 * @throws ConnectionException if the address or the certificate is unusable
 	 */
-	@Override
 	public void initConnection(ServerInfo serverInfo) throws ConnectionException {
 		final String host = serverInfo.getUrl();
 		if (host == null || host.isEmpty() || host.contains(":") || host.contains("/")) { //$NON-NLS-1$ //$NON-NLS-2$
@@ -96,9 +110,212 @@ public class HttpClientManager extends XmlRpcClientManager {
 	}
 
 	/**
-	 * {@inheritDoc}
+	 * Executes a server call with return value.
+	 *
+	 * @param <T> return type
+	 * @param methodName method name
+	 * @param returnType return type
+	 * @param parameters parameters
+	 * @return returned object from server
+	 * @throws ESException in case of failure
 	 */
-	@Override
+	public <T> T callWithResult(String methodName, Class<T> returnType, Object... parameters) throws ESException {
+		return executeCall(methodName, returnType, parameters);
+	}
+
+	/**
+	 * Executes a server call with list return value.
+	 *
+	 * @param <T> return type
+	 * @param methodName method name
+	 * @param returnType list return type
+	 * @param parameters parameters
+	 * @return list return type
+	 * @throws ESException in case of failure
+	 */
+	@SuppressWarnings("unchecked")
+	public <T> List<T> callWithListResult(String methodName, Class<T> returnType, Object... parameters)
+		throws ESException {
+		final List<T> result = new ArrayList<T>();
+		final Object callResult = executeCall(methodName, Object.class, parameters);
+		if (callResult instanceof Object[]) {
+			for (final Object obj : (Object[]) callResult) {
+				result.add((T) obj);
+			}
+		} else if (callResult instanceof List<?>) {
+			for (final Object obj : (List<?>) callResult) {
+				result.add((T) obj);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Executes a server call without return value.
+	 *
+	 * @param methodName method name
+	 * @param parameters parameters
+	 * @throws ESException in case of failure
+	 */
+	public void call(String methodName, Object... parameters) throws ESException {
+		executeCall(methodName, null, parameters);
+	}
+
+	@SuppressWarnings("unchecked")
+	private <T> T executeCall(String methodName, Class<T> returnType, Object[] params) throws ESException {
+		final Object[] adjustedParams = adjustParameters(params);
+		final Object result = invoke(methodName, adjustedParams);
+		return (T) adjustResult(
+			ESCollections.find(params, SessionId.class),
+			ESCollections.find(params, ProjectId.class),
+			result);
+	}
+
+	private Object[] adjustParameters(final Object[] params) throws ESException {
+		if (!Configuration.getClientBehavior().getChangePackageFragmentSize().isPresent()) {
+			return params;
+		}
+
+		final Optional<SessionId> maybeSessionId = ESCollections.find(params, SessionId.class);
+		final Optional<ProjectId> maybeProjectId = ESCollections.find(params, ProjectId.class);
+
+		if (!maybeSessionId.isPresent() || !maybeProjectId.isPresent()) {
+			// do not attempt to split
+			return params;
+		}
+
+		for (int i = 0; i < params.length; i++) {
+			final Object param = params[i];
+			if (FileBasedChangePackage.class.isInstance(param) && !ChangePackageProxy.class.isInstance(param)) {
+				params[i] = uploadInFragments(
+					maybeSessionId.get(),
+					maybeProjectId.get(),
+					FileBasedChangePackage.class.cast(param));
+			}
+		}
+
+		return params;
+	}
+
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	private <T> T adjustResult(
+		final Optional<SessionId> maybeSessionId,
+		final Optional<ProjectId> maybeProjectId,
+		final T result) throws ESException {
+		if (result instanceof Object[]) {
+			final Object[] objects = (Object[]) result;
+			for (int i = 0; i < objects.length; i++) {
+				final Object item = objects[i];
+				objects[i] = adjustResult(maybeSessionId, maybeProjectId, item);
+			}
+			return (T) objects;
+		} else if (result instanceof List) {
+			final List l = (List) result;
+			for (int i = 0; i < l.size(); i++) {
+				l.set(i, adjustResult(maybeSessionId, maybeProjectId, l.get(i)));
+			}
+		} else if (result instanceof ChangePackageProxy) {
+			return (T) downloadAndResolveChangePackage((ChangePackageProxy) result, maybeSessionId, maybeProjectId);
+		}
+
+		return result;
+	}
+
+	private AbstractChangePackage downloadAndResolveChangePackage(final ChangePackageProxy proxy,
+		final Optional<SessionId> maybeSession, Optional<ProjectId> maybeProjectId) throws ESException {
+
+		if (!maybeSession.isPresent()) {
+			throw new ESException(Messages.HttpClientManager_NoValidSessionId);
+		}
+
+		if (!maybeProjectId.isPresent()) {
+			throw new ESException(Messages.HttpClientManager_NoValidProjectId);
+		}
+
+		int fragmentIndex = 0;
+		final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE
+			.createFileBasedChangePackage();
+		changePackage.initialize(FileUtil.createLocationForTemporaryChangePackage());
+		final File file = new File(changePackage.getTempFilePath());
+		FileWriter writer = null;
+		try {
+			writer = new FileWriter(file);
+
+			ChangePackageEnvelope envelope;
+			do {
+				envelope = executeCall("downloadChangePackageFragment", ChangePackageEnvelope.class, new Object[] { //$NON-NLS-1$
+					maybeSession.get(),
+					maybeProjectId.get(),
+					proxy.getId(),
+					fragmentIndex
+				});
+				for (final String s : envelope.getFragment()) {
+					writer.write(s + System.getProperty("line.separator")); //$NON-NLS-1$
+				}
+				fragmentIndex += 1;
+			} while (!envelope.isLast());
+		} catch (final IOException ex) {
+			throw new ESException(Messages.HttpClientManager_DownloadOfFragmentFailed, ex);
+		} finally {
+			if (writer != null) {
+				try {
+					writer.close();
+				} catch (final IOException ex) {
+					throw new ESException(Messages.HttpClientManager_DownloadOfFragmentFailed, ex);
+				}
+			}
+		}
+
+		try {
+			changePackage.setLogMessage(
+				ModelUtil.clone(proxy.getLogMessage()));
+			changePackage.save();
+		} catch (final IOException ex) {
+			throw new ESException(Messages.HttpClientManager_SaveChangePackageFailed, ex);
+		}
+		return changePackage;
+	}
+
+	private ChangePackageProxy uploadInFragments(SessionId sessionId,
+		ProjectId projectId, FileBasedChangePackage changePackage)
+		throws ESException {
+
+		// get() is guarded
+		final Iterator<ChangePackageEnvelope> envelopes = ChangePackageUtil.splitChangePackage(
+			changePackage,
+			Configuration.getClientBehavior().getChangePackageFragmentSize().get());
+
+		String proxyId = null;
+		while (envelopes.hasNext()) {
+			proxyId = uploadChangePackageFragment(
+				sessionId,
+				projectId,
+				envelopes.next());
+		}
+
+		final ChangePackageProxy proxy = VersioningFactory.eINSTANCE.createChangePackageProxy();
+		proxy.setLogMessage(ModelUtil.clone(changePackage.getLogMessage()));
+		proxy.setId(proxyId);
+		return proxy;
+	}
+
+	private String uploadChangePackageFragment(final SessionId sessionId,
+		final ProjectId projectId, final ChangePackageEnvelope envelope) throws ESException {
+		return (String) invoke("uploadChangePackageFragment", //$NON-NLS-1$
+			new Object[] {
+				sessionId,
+				projectId,
+				envelope
+			});
+	}
+	/**
+	 * Sends one call and reads its result.
+	 *
+	 * @param methodName the method name
+	 * @param params the parameters, the session first if the method takes one
+	 * @return the result
+	 * @throws ESException if the call fails or the server refuses it
+	 */
 	protected Object invoke(String methodName, Object[] params) throws ESException {
 		if (baseUrl == null) {
 			throw new ConnectionException(ConnectionManager.REMOTE);
@@ -164,8 +381,8 @@ public class HttpClientManager extends XmlRpcClientManager {
 		try {
 			connection.setRequestMethod("POST"); //$NON-NLS-1$
 			connection.setDoOutput(true);
-			connection.setConnectTimeout(Configuration.getXMLRPC().getXMLRPCConnectionTimeout());
-			connection.setReadTimeout(Configuration.getXMLRPC().getXMLRPCReplyTimeout());
+			connection.setConnectTimeout(Configuration.getConnectionTimeouts().getConnectionTimeout());
+			connection.setReadTimeout(Configuration.getConnectionTimeouts().getReplyTimeout());
 			connection.setRequestProperty("Content-Type", WireFormat.CONTENT_TYPE); //$NON-NLS-1$
 			connection.setRequestProperty("Content-Encoding", GZIP); //$NON-NLS-1$
 			connection.setRequestProperty("Accept-Encoding", GZIP); //$NON-NLS-1$

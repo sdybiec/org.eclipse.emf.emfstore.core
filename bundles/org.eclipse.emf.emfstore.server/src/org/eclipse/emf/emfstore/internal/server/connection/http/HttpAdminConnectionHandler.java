@@ -13,7 +13,6 @@ package org.eclipse.emf.emfstore.internal.server.connection.http;
 import org.eclipse.emf.emfstore.internal.server.AdminEmfStore;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.connection.ConnectionHandler;
-import org.eclipse.emf.emfstore.internal.server.connection.xmlrpc.XmlRpcAdminEmfStoreImpl;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerInitException;
@@ -42,7 +41,7 @@ public class HttpAdminConnectionHandler implements ConnectionHandler<AdminEmfSto
 	 */
 	public void init(AdminEmfStore emfStore, AccessControl accessControl) throws ESServerInitException {
 		HttpWebServer.getInstance().addEndpoint(
-			new HttpEndpoint(NAME_IN_PATH, AdminEmfStore.class, new XmlRpcAdminEmfStoreImpl(emfStore), sessionValidator(accessControl)));
+			new HttpEndpoint(NAME_IN_PATH, AdminEmfStore.class, new AdminEmfStoreEndpoint(emfStore), sessionValidator(accessControl)));
 	}
 
 	private static HttpEndpoint.SessionValidator sessionValidator(final AccessControl accessControl) {

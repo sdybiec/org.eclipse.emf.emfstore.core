@@ -20,6 +20,10 @@ public final class Messages extends NLS {
 	// BEGIN COMPLEX CODE
 	public static String HttpClientManager_CertificateFailed;
 	public static String HttpClientManager_MalformedUrl;
+	public static String HttpClientManager_DownloadOfFragmentFailed;
+	public static String HttpClientManager_NoValidProjectId;
+	public static String HttpClientManager_NoValidSessionId;
+	public static String HttpClientManager_SaveChangePackageFailed;
 	// END COMPLEX CODE
 	static {
 		// initialize resource bundle

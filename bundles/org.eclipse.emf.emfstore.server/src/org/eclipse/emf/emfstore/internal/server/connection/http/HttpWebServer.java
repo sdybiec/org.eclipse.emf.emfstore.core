@@ -93,21 +93,9 @@ public final class HttpWebServer {
 	 * @return the port
 	 */
 	public static int getConfiguredPort() {
-		final String key = "http".equals(ServerConfiguration.getTransport()) //$NON-NLS-1$
-			? ServerConfiguration.XML_RPC_PORT
-			: ServerConfiguration.HTTP_PORT;
-		final String fallback = "http".equals(ServerConfiguration.getTransport()) //$NON-NLS-1$
-			? ServerConfiguration.XML_RPC_PORT_DEFAULT
-			: ServerConfiguration.HTTP_PORT_DEFAULT;
-		final String fromSystem = System.getProperty(key);
-		final String value = fromSystem != null ? fromSystem : ServerConfiguration.getProperties().getProperty(key,
-			fallback);
-		try {
-			return Integer.parseInt(value.trim());
-		} catch (final NumberFormatException ex) {
-			return Integer.parseInt(fallback);
-		}
+		return ServerConfiguration.getPort();
 	}
+
 
 	/**
 	 * Registers an endpoint and starts the server if it is not running.
@@ -159,7 +147,7 @@ public final class HttpWebServer {
 		ssl.setSniRequired(false);
 		final HttpConfiguration httpConfiguration = new HttpConfiguration();
 		final SecureRequestCustomizer secure = new SecureRequestCustomizer();
-		// EMFStore's certificates need not name the host, as with XML-RPC; clients trust the certificate itself
+		// EMFStore's certificates need not name the host; clients trust the certificate itself
 		secure.setSniHostCheck(false);
 		secure.setSniRequired(false);
 		httpConfiguration.addCustomizer(secure);
@@ -238,7 +226,7 @@ public final class HttpWebServer {
 				return true;
 			}
 			// check a sent session before reading the body, so a refused caller cannot make the server parse it.
-			// A call without one reaches the server method with a null session, which refuses it as XML-RPC did.
+			// A call without one reaches the server method with a null session, which refuses it as EMFStore always did.
 			final Boolean needsSession = endpoint.requiresSession(methodName);
 			if (sessionId != null && !Boolean.FALSE.equals(needsSession)) {
 				try {

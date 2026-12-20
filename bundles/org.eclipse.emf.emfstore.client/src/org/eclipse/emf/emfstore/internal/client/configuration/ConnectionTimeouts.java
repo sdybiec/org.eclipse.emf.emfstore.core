@@ -14,42 +14,42 @@
 package org.eclipse.emf.emfstore.internal.client.configuration;
 
 /**
- * Contains XML RPC configuration options.
+ * Timeouts of calls to the server.
  *
  * @author emueller
  * @author ovonwesen
  * @author mkoegel
  */
-public class XMLRPC {
+public class ConnectionTimeouts {
 
 	/**
-	 * Property for XML RPC connection timeout.
+	 * Default connection timeout in milliseconds.
 	 */
-	private static final int XML_RPC_CONNECTION_TIMEOUT = 600000;
+	private static final int CONNECTION_TIMEOUT = 600000;
 
 	/**
-	 * Property for XML RPC reply timeout.
+	 * Default reply timeout in milliseconds.
 	 */
-	private static final int XML_RPC_REPLY_TIMEOUT = 600000;
+	private static final int REPLY_TIMEOUT = 600000;
 
-	private static int xmlRPCConnectionTimeout = XML_RPC_CONNECTION_TIMEOUT;
-	private static int xmlRPCReplyTimeout = XML_RPC_REPLY_TIMEOUT;
+	private static int connectionTimeout = CONNECTION_TIMEOUT;
+	private static int replyTimeout = REPLY_TIMEOUT;
 
 	/**
-	 * Returns the XML RPC connection timeout value.
+	 * Returns the connection timeout.
 	 *
 	 * @return the connection timeout value
 	 */
-	public int getXMLRPCConnectionTimeout() {
-		return xmlRPCConnectionTimeout;
+	public int getConnectionTimeout() {
+		return connectionTimeout;
 	}
 
 	/**
-	 * Returns the XML RPC timeout value.
+	 * Returns the reply timeout.
 	 *
 	 * @return the timeout value
 	 */
-	public int getXMLRPCReplyTimeout() {
-		return xmlRPCReplyTimeout;
+	public int getReplyTimeout() {
+		return replyTimeout;
 	}
 }

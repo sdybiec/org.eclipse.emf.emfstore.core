@@ -351,7 +351,7 @@ public class HttpTransportTest {
 
 	@Test
 	public void missingOrMalformedSessionsAreRejected() throws Exception {
-		// without a session the call reaches the method with null, which refuses it as it did over XML-RPC
+		// without a session the call reaches the method with null, which refuses it as EMFStore always did
 		try {
 			client.callWithResult("secured", Object.class, null, "x"); //$NON-NLS-1$ //$NON-NLS-2$
 			fail();

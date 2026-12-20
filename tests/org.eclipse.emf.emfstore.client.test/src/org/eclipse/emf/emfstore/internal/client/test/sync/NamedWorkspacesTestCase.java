@@ -127,7 +127,7 @@ public abstract class NamedWorkspacesTestCase extends ESTestWithSharedProject {
 			public TestClient call() throws Exception {
 				final ESServer server = workspace.getWorkspace().addServer(ESServer.FACTORY.createServer(
 					"localhost", //$NON-NLS-1$
-					Integer.parseInt(ServerConfiguration.XML_RPC_PORT_DEFAULT),
+					Integer.parseInt(ServerConfiguration.PORT_DEFAULT),
 					KeyStoreManager.DEFAULT_CERTIFICATE));
 				final ESUsersession session = server.login(user, PASSWORD);
 				for (final ESRemoteProject remote : server.getRemoteProjects(session)) {

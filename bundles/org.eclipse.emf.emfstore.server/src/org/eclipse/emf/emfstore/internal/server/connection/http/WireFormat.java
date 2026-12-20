@@ -553,7 +553,7 @@ public final class WireFormat {
 		for (final EObject modelElement : collection.getAllModelElements()) {
 			String id = sentIds.get(modelElement);
 			if (id == null) {
-				// same as the XML-RPC transport: elements without an id get a new one
+				// elements without an id get a new one, as EMFStore always did
 				id = ModelFactory.eINSTANCE.createModelElementId().getId();
 			}
 			eObjectToIdMap.put(modelElement, id);

@@ -9,7 +9,7 @@
  * Contributors:
  * wesendon
  ******************************************************************************/
-package org.eclipse.emf.emfstore.internal.server.connection.xmlrpc;
+package org.eclipse.emf.emfstore.internal.server.connection.http;
 
 import java.util.List;
 
@@ -26,36 +26,25 @@ import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.Role;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
- * XML RPC connection interface for adminemfstore.
+ * The admin interface as the HTTP transport offers it.
  *
  * @author wesendon
  */
-public class XmlRpcAdminEmfStoreImpl implements AdminEmfStore {
+public class AdminEmfStoreEndpoint implements AdminEmfStore {
 
-	private final AdminEmfStore explicitAdminEmfStore;
-
-	/**
-	 * Creates the endpoint the XML-RPC web server uses. It reaches the server through
-	 * {@link XmlRpcAdminConnectionHandler}.
-	 */
-	public XmlRpcAdminEmfStoreImpl() {
-		this(null);
-	}
+	private final AdminEmfStore adminEmfStore;
 
 	/**
-	 * Creates an endpoint for another transport, bound to the given admin interface.
+	 * Creates the endpoint, bound to the given admin interface.
 	 *
 	 * @param adminEmfStore the admin interface of the server
 	 */
-	public XmlRpcAdminEmfStoreImpl(AdminEmfStore adminEmfStore) {
-		explicitAdminEmfStore = adminEmfStore;
+	public AdminEmfStoreEndpoint(AdminEmfStore adminEmfStore) {
+		this.adminEmfStore = adminEmfStore;
 	}
 
 	private AdminEmfStore getAdminEmfStore() {
-		if (explicitAdminEmfStore != null) {
-			return explicitAdminEmfStore;
-		}
-		return XmlRpcAdminConnectionHandler.getAdminEmfStore();
+		return adminEmfStore;
 	}
 
 	/**

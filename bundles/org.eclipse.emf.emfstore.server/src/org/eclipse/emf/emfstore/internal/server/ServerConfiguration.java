@@ -73,48 +73,39 @@ public final class ServerConfiguration {
 	public static final String RMI_ENCRYPTION_DEFAULT = "true"; //$NON-NLS-1$
 
 	/**
-	 * Option for defining port of XML RPC.
+	 * Port the server listens on. A system property of the same name takes precedence over the server configuration.
 	 */
-	public static final String XML_RPC_PORT = "emfstore.connection.xmlrpc.port"; //$NON-NLS-1$
+	public static final String PORT = "emfstore.connection.port"; //$NON-NLS-1$
 
 	/**
-	 * Default port for XML RPC.
+	 * Port key of servers configured before the fork removed XML-RPC. Read when {@link #PORT} is not set.
 	 */
-	public static final String XML_RPC_PORT_DEFAULT = "8080"; //$NON-NLS-1$
+	public static final String LEGACY_PORT = "emfstore.connection.xmlrpc.port"; //$NON-NLS-1$
 
 	/**
-	 * Which transports the server offers: {@code xmlrpc}, {@code http} or {@code both}. A system property of the
-	 * same name takes precedence over the server configuration. With {@code http}, the HTTP transport listens on
-	 * the port given by {@link #XML_RPC_PORT} in place of XML-RPC. With {@code both}, XML-RPC keeps that port and
-	 * HTTP listens on {@link #HTTP_PORT}.
+	 * Default value for {@link #PORT}.
 	 */
-	public static final String TRANSPORT = "emfstore.connection.transport"; //$NON-NLS-1$
+	public static final String PORT_DEFAULT = "8080"; //$NON-NLS-1$
 
 	/**
-	 * Default value for {@link #TRANSPORT}.
-	 */
-	public static final String TRANSPORT_DEFAULT = "xmlrpc"; //$NON-NLS-1$
-
-	/**
-	 * Port of the HTTP transport when the server offers both transports.
-	 */
-	public static final String HTTP_PORT = "emfstore.connection.http.port"; //$NON-NLS-1$
-
-	/**
-	 * Default value for {@link #HTTP_PORT}.
-	 */
-	public static final String HTTP_PORT_DEFAULT = "8443"; //$NON-NLS-1$
-
-	/**
-	 * Returns the transports the server offers, as set by {@link #TRANSPORT}.
+	 * Returns the port the server listens on, from {@link #PORT}, else {@link #LEGACY_PORT}, else
+	 * {@link #PORT_DEFAULT}.
 	 *
-	 * @return {@code xmlrpc}, {@code http} or {@code both}
+	 * @return the port
 	 */
-	public static String getTransport() {
-		final String fromSystem = System.getProperty(TRANSPORT);
-		final String value = fromSystem != null ? fromSystem : getProperties().getProperty(TRANSPORT,
-			TRANSPORT_DEFAULT);
-		return value.trim().toLowerCase(java.util.Locale.ROOT);
+	public static int getPort() {
+		String value = System.getProperty(PORT);
+		if (value == null) {
+			value = getProperties().getProperty(PORT);
+		}
+		if (value == null) {
+			value = getProperties().getProperty(LEGACY_PORT, PORT_DEFAULT);
+		}
+		try {
+			return Integer.parseInt(value.trim());
+		} catch (final NumberFormatException ex) {
+			return Integer.parseInt(PORT_DEFAULT);
+		}
 	}
 
 	/**

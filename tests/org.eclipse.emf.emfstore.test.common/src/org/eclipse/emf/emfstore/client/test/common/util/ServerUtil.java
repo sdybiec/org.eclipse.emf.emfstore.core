@@ -173,7 +173,7 @@ public final class ServerUtil {
 			new AdminConnectionManagerMock(daoFacadeMock, accessControl, serverSpace));
 
 		final ESServer createServer = ESServer.FACTORY.createServer("localhost", //$NON-NLS-1$
-			Integer.parseInt(ServerConfiguration.XML_RPC_PORT_DEFAULT),
+			Integer.parseInt(ServerConfiguration.PORT_DEFAULT),
 			KeyStoreManager.DEFAULT_CERTIFICATE);
 
 		return new ServerMock(createServer, emfStore, serverSpace);

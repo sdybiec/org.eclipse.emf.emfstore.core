@@ -110,7 +110,7 @@ public class ChangeCertificationTest extends ESTest {
 			}
 		}
 		final ESServer server = ESServer.FACTORY.createServer(LOCAL_SERVER, ServerUtil.localhost(),
-			Integer.parseInt(ServerConfiguration.XML_RPC_PORT_DEFAULT),
+			Integer.parseInt(ServerConfiguration.PORT_DEFAULT),
 			TEST_ALIAS);
 		return server;
 	}

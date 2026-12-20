@@ -24,8 +24,6 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpClientManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcClientManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
@@ -74,9 +72,9 @@ public class InvalidArgumentsTest {
 		CommonUtil.setTesting(true);
 
 		// SetupHelper.addUserFileToServer(false);
-		connectionManager = new XmlRpcConnectionManager() {
+		connectionManager = new HttpConnectionManager() {
 			@Override
-			protected XmlRpcClientManager getConnectionProxy(SessionId sessionId) throws UnknownSessionException {
+			protected HttpClientManager getConnectionProxy(SessionId sessionId) throws UnknownSessionException {
 				if (sessionId == null && getConnectionProxyMap().size() > 0) {
 					return getConnectionProxyMap().values().iterator().next();
 				}
@@ -84,13 +82,6 @@ public class InvalidArgumentsTest {
 
 			}
 
-			@Override
-			protected XmlRpcClientManager createClientManager(String serverInterface) {
-				if (HttpConnectionManager.isSelected()) {
-					return new HttpClientManager(serverInterface);
-				}
-				return super.createClientManager(serverInterface);
-			}
 		};
 		ESWorkspaceProviderImpl.getInstance().setConnectionManager(connectionManager);
 
