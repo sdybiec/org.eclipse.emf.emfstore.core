@@ -23,6 +23,7 @@ import org.junit.runners.Suite;
 @RunWith(Suite.class)
 @Suite.SuiteClasses({
 	WireFormatTest.class,
+	SerializationFilterTest.class,
 	HttpTransportTest.class,
 	ProjectLeaseManagerTest.class,
 	IntegrationTest.class,

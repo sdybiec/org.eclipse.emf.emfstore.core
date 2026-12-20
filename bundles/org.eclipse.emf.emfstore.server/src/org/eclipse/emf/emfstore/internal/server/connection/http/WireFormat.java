@@ -55,6 +55,7 @@ import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
@@ -1035,8 +1036,7 @@ public final class WireFormat {
 			case DATE:
 				return new Date(in.readLong());
 			case SERIALIZED:
-				return EcoreFactory.eINSTANCE.createFromString(EcorePackage.Literals.EJAVA_OBJECT,
-					in.readSegmentedString());
+				return SerializationFilter.decode(in.readSegmentedString());
 			default:
 				throw new IOException("Invalid value tag " + tag); //$NON-NLS-1$
 			}

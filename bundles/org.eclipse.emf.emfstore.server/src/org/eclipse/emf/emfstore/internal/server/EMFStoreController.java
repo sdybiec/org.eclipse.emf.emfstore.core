@@ -43,6 +43,7 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESPriorityComparator;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.connection.ConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpAdminConnectionHandler;
@@ -157,6 +158,8 @@ public class EMFStoreController implements IApplication, Runnable {
 
 		assureSuperUserPasswordIsSet(properties);
 
+		installSerializationFilter(properties);
+
 		logGeneralInformation();
 
 		registerDynamicModels();
@@ -256,6 +259,20 @@ public class EMFStoreController implements IApplication, Runnable {
 				MessageFormat.format(Messages.EMFStoreController_Dynamic_Model_Loaded, model.getNsURI()));
 		}
 
+	}
+
+	/**
+	 * Limits which classes Java deserialization may create, for every value the server decodes.
+	 */
+	private static void installSerializationFilter(Properties properties) {
+		final String patterns = properties.getProperty(SerializationFilter.ALLOW_PROPERTY,
+			System.getProperty(SerializationFilter.ALLOW_PROPERTY));
+		if (SerializationFilter.install(patterns)) {
+			ModelUtil.logInfo("Java deserialization is limited to value types" //$NON-NLS-1$
+				+ (patterns == null || patterns.isBlank() ? "" : " and " + patterns)); //$NON-NLS-1$ //$NON-NLS-2$
+		} else {
+			ModelUtil.logWarning("A JVM-wide deserialization filter is already set; EMFStore's filter was not installed"); //$NON-NLS-1$
+		}
 	}
 
 	private void initLogging() {
