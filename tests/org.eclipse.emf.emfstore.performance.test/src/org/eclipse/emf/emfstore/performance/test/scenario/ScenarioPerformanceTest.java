@@ -52,7 +52,9 @@ import org.junit.Test;
 
 /**
  * Runs typical client operations against a real server through a {@link LatencyProxy} and records time,
- * round trips, bytes on the wire and client allocation for each.
+ * round trips, bytes on the wire and allocation for each. Allocation is measured twice: on the calling thread, which
+ * is the client's own work unless it hands work to other threads, and in the whole JVM, which also counts helper
+ * threads and the in-process server.
  * <p>
  * The scenarios use only EMFStore's public API, so this class compiles and runs unchanged against
  * EMFStore 1.9.0 (the {@code baseline-1.9.0} branch) and against this fork. Sync exists only in the
@@ -318,10 +320,12 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		final long thread = Thread.currentThread().getId();
 		final Traffic before = proxy.snapshot();
 		final long allocatedBefore = threads.getThreadAllocatedBytes(thread);
+		final long totalBefore = threads.getTotalThreadAllocatedBytes();
 		final long start = System.nanoTime();
 		work.call();
 		final long nanos = System.nanoTime() - start;
 		final long allocated = threads.getThreadAllocatedBytes(thread) - allocatedBefore;
+		final long total = threads.getTotalThreadAllocatedBytes() - totalBefore;
 		final Traffic traffic = proxy.snapshot().minus(before);
 		if (!record) {
 			return;
@@ -331,7 +335,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			list = new ArrayList<Measurement>();
 			results.put(scenario, list);
 		}
-		list.add(new Measurement(nanos, traffic, allocated));
+		list.add(new Measurement(nanos, traffic, allocated, total));
 	}
 
 	private Measurement last(String scenario) {
@@ -402,9 +406,9 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		for (final Map.Entry<String, Summary> entry : summaries.entrySet()) {
 			final Summary s = entry.getValue();
 			System.out.println(String.format(Locale.ROOT,
-				"PERF %s %s %-14s time=%7.1fms roundTrips=%4d up=%9d down=%9d connections=%2d alloc=%11d%s", //$NON-NLS-1$
+				"PERF %s %s %-14s time=%7.1fms roundTrips=%4d up=%9d down=%9d connections=%2d alloc=%11d allocJvm=%11d%s", //$NON-NLS-1$
 				label, profile, entry.getKey(), s.medianMillis, s.roundTrips, s.bytesUp, s.bytesDown,
-				s.connections, s.allocatedBytes,
+				s.connections, s.allocatedBytes, s.allocatedBytesJvm,
 				s.retainedBytes < 0 ? "" : " retained=" + s.retainedBytes)); //$NON-NLS-1$ //$NON-NLS-2$
 			json.append(separator).append("    \"").append(entry.getKey()).append("\": {") //$NON-NLS-1$ //$NON-NLS-2$
 				.append(String.format(Locale.ROOT, "\"medianMillis\": %.2f", s.medianMillis)) //$NON-NLS-1$
@@ -413,7 +417,8 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 				.append(", \"bytesUp\": ").append(s.bytesUp) //$NON-NLS-1$
 				.append(", \"bytesDown\": ").append(s.bytesDown) //$NON-NLS-1$
 				.append(", \"connections\": ").append(s.connections) //$NON-NLS-1$
-				.append(", \"allocatedBytes\": ").append(s.allocatedBytes); //$NON-NLS-1$
+				.append(", \"allocatedBytes\": ").append(s.allocatedBytes) //$NON-NLS-1$
+				.append(", \"allocatedBytesJvm\": ").append(s.allocatedBytesJvm); //$NON-NLS-1$
 			if (s.retainedBytes >= 0) {
 				json.append(", \"retainedBytes\": ").append(s.retainedBytes); //$NON-NLS-1$
 			}
@@ -480,12 +485,14 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		private final long nanos;
 		private final Traffic traffic;
 		private final long allocatedBytes;
+		private final long allocatedBytesJvm;
 		private long retainedBytes = -1;
 
-		Measurement(long nanos, Traffic traffic, long allocatedBytes) {
+		Measurement(long nanos, Traffic traffic, long allocatedBytes, long allocatedBytesJvm) {
 			this.nanos = nanos;
 			this.traffic = traffic;
 			this.allocatedBytes = allocatedBytes;
+			this.allocatedBytesJvm = allocatedBytesJvm;
 		}
 	}
 
@@ -500,15 +507,18 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		private long bytesDown;
 		private long connections;
 		private long allocatedBytes;
+		private long allocatedBytesJvm;
 		private long retainedBytes = -1;
 
 		Summary(List<Measurement> measurements) {
 			final List<Long> times = new ArrayList<Long>();
 			final List<Long> allocations = new ArrayList<Long>();
+			final List<Long> jvmAllocations = new ArrayList<Long>();
 			final List<Long> retained = new ArrayList<Long>();
 			for (final Measurement m : measurements) {
 				times.add(m.nanos);
 				allocations.add(m.allocatedBytes);
+				jvmAllocations.add(m.allocatedBytesJvm);
 				if (m.retainedBytes >= 0) {
 					retained.add(m.retainedBytes);
 				}
@@ -520,6 +530,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			medianMillis = median(times) / 1e6;
 			minMillis = Collections.min(times) / 1e6;
 			allocatedBytes = (long) median(allocations);
+			allocatedBytesJvm = (long) median(jvmAllocations);
 			if (!retained.isEmpty()) {
 				retainedBytes = (long) median(retained);
 			}

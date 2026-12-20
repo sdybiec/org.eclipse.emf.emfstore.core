@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Date;
 import java.util.Map;
 import java.util.Set;
 import java.util.zip.Deflater;
@@ -37,7 +38,11 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
 import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.common.util.BasicEList;
+import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.BinaryResourceImpl;
@@ -830,6 +835,16 @@ public final class WireFormat {
 			eObjectIDMap = index;
 		}
 
+		@Override
+		protected EStructuralFeatureData createEStructuralFeatureData(EStructuralFeature.Internal feature) {
+			final EStructuralFeatureData data = super.createEStructuralFeatureData(feature);
+			if (JavaObjectConverter.applies(data.eDataType, data.kind == FeatureKind.DATA,
+				data.kind == FeatureKind.DATA_LIST)) {
+				data.dataConverter = JavaObjectConverter.INSTANCE;
+			}
+			return data;
+		}
+
 		/**
 		 * Writes an object tree.
 		 *
@@ -962,6 +977,117 @@ public final class WireFormat {
 	}
 
 	/**
+	 * Encodes the values of {@code EJavaObject} attributes, such as an attribute operation's old and new values.
+	 * EMF writes them through Java serialization, which costs a new {@code ObjectInputStream}, about 3 KB, for every
+	 * value read. Null, strings, the boxed primitives and dates are written directly after a one-byte tag instead.
+	 * Any other value, matched by exact class, is written as before, so every value round-trips.
+	 */
+	static final class JavaObjectConverter extends BinaryResourceImpl.DataConverter<Object> {
+
+		static final JavaObjectConverter INSTANCE = new JavaObjectConverter();
+
+		private static final int NULL = 0;
+		private static final int STRING = 1;
+		private static final int INTEGER = 2;
+		private static final int LONG = 3;
+		private static final int BOOLEAN = 4;
+		private static final int DOUBLE = 5;
+		private static final int FLOAT = 6;
+		private static final int SHORT = 7;
+		private static final int BYTE = 8;
+		private static final int CHARACTER = 9;
+		private static final int DATE = 10;
+		private static final int SERIALIZED = 11;
+
+		static boolean applies(EDataType type, boolean single, boolean list) {
+			return type == EcorePackage.Literals.EJAVA_OBJECT && (single || list);
+		}
+
+		@Override
+		public boolean isTabulated() {
+			return false;
+		}
+
+		@Override
+		public Object read(BinaryResourceImpl.EObjectInputStream in) throws IOException {
+			final int tag = in.readByte();
+			switch (tag) {
+			case NULL:
+				return null;
+			case STRING:
+				return in.readSegmentedString();
+			case INTEGER:
+				return in.readInt();
+			case LONG:
+				return in.readLong();
+			case BOOLEAN:
+				return in.readBoolean();
+			case DOUBLE:
+				return in.readDouble();
+			case FLOAT:
+				return in.readFloat();
+			case SHORT:
+				return in.readShort();
+			case BYTE:
+				return in.readByte();
+			case CHARACTER:
+				return in.readChar();
+			case DATE:
+				return new Date(in.readLong());
+			case SERIALIZED:
+				return EcoreFactory.eINSTANCE.createFromString(EcorePackage.Literals.EJAVA_OBJECT,
+					in.readSegmentedString());
+			default:
+				throw new IOException("Invalid value tag " + tag); //$NON-NLS-1$
+			}
+		}
+
+		@Override
+		protected void doWrite(BinaryResourceImpl.EObjectOutputStream out, Object value) throws IOException {
+			if (value == null) {
+				out.writeByte(NULL);
+				return;
+			}
+			final Class<?> type = value.getClass();
+			if (type == String.class) {
+				out.writeByte(STRING);
+				out.writeSegmentedString((String) value);
+			} else if (type == Integer.class) {
+				out.writeByte(INTEGER);
+				out.writeInt((Integer) value);
+			} else if (type == Long.class) {
+				out.writeByte(LONG);
+				out.writeLong((Long) value);
+			} else if (type == Boolean.class) {
+				out.writeByte(BOOLEAN);
+				out.writeBoolean((Boolean) value);
+			} else if (type == Double.class) {
+				out.writeByte(DOUBLE);
+				out.writeDouble((Double) value);
+			} else if (type == Float.class) {
+				out.writeByte(FLOAT);
+				out.writeFloat((Float) value);
+			} else if (type == Short.class) {
+				out.writeByte(SHORT);
+				out.writeShort((Short) value);
+			} else if (type == Byte.class) {
+				out.writeByte(BYTE);
+				out.writeByte((Byte) value);
+			} else if (type == Character.class) {
+				out.writeByte(CHARACTER);
+				out.writeChar((Character) value);
+			} else if (type == Date.class) {
+				out.writeByte(DATE);
+				out.writeLong(((Date) value).getTime());
+			} else {
+				out.writeByte(SERIALIZED);
+				out.writeSegmentedString(
+					EcoreFactory.eINSTANCE.convertToString(EcorePackage.Literals.EJAVA_OBJECT, value));
+			}
+		}
+	}
+
+	/**
 	 * A binary resource that keeps the objects it loaded in the order they were read, to match the ids sent after
 	 * them.
 	 */
@@ -981,6 +1107,17 @@ public final class WireFormat {
 			final EObjectInputStream eObjectInputStream = new EObjectInputStream(inputStream, options) {
 
 				private int depth;
+
+				@Override
+				protected EStructuralFeatureData getEStructuralFeatureData(EClassData eClassData, int featureID)
+					throws IOException {
+					final EStructuralFeatureData data = super.getEStructuralFeatureData(eClassData, featureID);
+					if (data.dataConverter == null && JavaObjectConverter.applies(data.eDataType,
+						data.kind == FeatureKind.DATA, data.kind == FeatureKind.DATA_LIST)) {
+						data.dataConverter = JavaObjectConverter.INSTANCE;
+					}
+					return data;
+				}
 
 				@Override
 				public void loadResource(Resource resource) throws IOException {

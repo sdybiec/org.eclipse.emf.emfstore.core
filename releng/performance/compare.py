@@ -13,7 +13,10 @@ Usage: compare.py BEFORE.json AFTER.json [BEFORE.json AFTER.json ...]
 Each pair is one comparison, as written by ScenarioPerformanceTest, and is
 named after the two runs' labels. Prints a Markdown report: times and
 allocation as a ratio of after to before, round trips, bytes and
-connections as plain counts. The ratios
+connections as plain counts. Allocation is shown twice: on the calling
+thread, and in the whole JVM, which also counts helper threads and the
+in-process server (results from before the JVM figure was recorded show
+a dash). The ratios
 are for tracking, not pass or fail: shared CI machines vary between runs,
 which is why both builds run in the same job.
 """
@@ -41,6 +44,10 @@ def kilobytes(n):
     return "%.1f KB" % (n / 1e3)
 
 
+def jvm(scenario):
+    return megabytes(scenario["allocatedBytesJvm"]) if "allocatedBytesJvm" in scenario else "–"
+
+
 def name_of(result):
     """The run's label, with TED marked, as the harness records it."""
     name = result["label"]
@@ -54,22 +61,26 @@ def report(base, fork):
     lines.append("### %s against %s, %s profile (%d elements, %d repetitions)" % (
         name_of(fork), name_of(base), fork["profile"], fork["elements"], fork["repetitions"]))
     lines.append("")
-    lines.append("| Scenario | Time %s | Time %s | Ratio | Round trips | Connections | Bytes | Allocated | Ratio |" % (
-        name_of(base), name_of(fork)))
-    lines.append("|---|---|---|---|---|---|---|---|---|")
+    lines.append("| Scenario | Time %s | Time %s | Ratio | Round trips | Connections | Bytes "
+                 "| Allocated, calling thread | Ratio | Allocated, whole JVM | Ratio |" % (name_of(base), name_of(fork)))
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|")
     for name, f in fork["scenarios"].items():
         b = base["scenarios"].get(name)
         if b is None:
-            lines.append("| %s | – | %.0f ms | – | %d | %d | %s | %s | – |" % (
+            lines.append("| %s | – | %.0f ms | – | %d | %d | %s | %s | – | %s | – |" % (
                 name, f["medianMillis"], f["roundTrips"], f["connections"],
-                kilobytes(f["bytesUp"] + f["bytesDown"]), megabytes(f["allocatedBytes"])))
+                kilobytes(f["bytesUp"] + f["bytesDown"]), megabytes(f["allocatedBytes"]),
+                jvm(f)))
             continue
-        lines.append("| %s | %.0f ms | %.0f ms | %s | %d → %d | %d → %d | %s → %s | %s → %s | %s |" % (
+        lines.append("| %s | %.0f ms | %.0f ms | %s | %d → %d | %d → %d | %s → %s | %s → %s | %s | %s → %s | %s |" % (
             name, b["medianMillis"], f["medianMillis"], ratio(f["medianMillis"], b["medianMillis"]),
             b["roundTrips"], f["roundTrips"], b["connections"], f["connections"],
             kilobytes(b["bytesUp"] + b["bytesDown"]), kilobytes(f["bytesUp"] + f["bytesDown"]),
             megabytes(b["allocatedBytes"]), megabytes(f["allocatedBytes"]),
-            ratio(f["allocatedBytes"], b["allocatedBytes"])))
+            ratio(f["allocatedBytes"], b["allocatedBytes"]),
+            jvm(b), jvm(f),
+            ratio(f["allocatedBytesJvm"], b["allocatedBytesJvm"])
+            if "allocatedBytesJvm" in f and "allocatedBytesJvm" in b else "–"))
     b = base["scenarios"].get("checkout", {}).get("retainedBytes")
     f = fork["scenarios"].get("checkout", {}).get("retainedBytes")
     if b is not None and f is not None:

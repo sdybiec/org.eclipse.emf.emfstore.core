@@ -30,6 +30,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Date;
+import java.util.concurrent.TimeUnit;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.concurrent.Callable;
 
@@ -60,6 +64,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFacto
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -137,6 +142,52 @@ public class WireFormatTest {
 			fail();
 		} catch (final IOException expected) {
 			// expected
+		}
+	}
+
+	/**
+	 * Attribute values are written by type on the binary wire, and anything else through Java serialization as
+	 * before; either way each value must come back equal and of the same class.
+	 */
+	@Test
+	public void attributeValuesKeepTheirTypes() throws IOException {
+		final Object[] values = { null, "text", "", "\u00e9\u4e2d\ud83d\ude00", 42, Integer.MIN_VALUE, 42L, //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			Long.MAX_VALUE, true, false, 1.5d, Double.NaN, -0.0d, 1.5f, (short) -7, (byte) 3, 'x', '\u4e2d',
+			new Date(123456789L), new BigDecimal("1.25"), new Timestamp(987654321L), TimeUnit.SECONDS }; //$NON-NLS-1$
+		final ChangePackage changePackage = VersioningFactory.eINSTANCE.createChangePackage();
+		for (final Object value : values) {
+			final AttributeOperation operation = OperationsFactory.eINSTANCE.createAttributeOperation();
+			operation.setFeatureName("name"); //$NON-NLS-1$
+			operation.setOldValue(value);
+			operation.setNewValue(value);
+			changePackage.getOperations().add(operation);
+		}
+		final MultiAttributeOperation multi = OperationsFactory.eINSTANCE.createMultiAttributeOperation();
+		multi.setFeatureName("strings"); //$NON-NLS-1$
+		for (final Object value : values) {
+			if (value != null) {
+				multi.getReferencedValues().add(value);
+			}
+		}
+		changePackage.getOperations().add(multi);
+
+		final ChangePackage copy = (ChangePackage) roundTrip(changePackage);
+		for (int i = 0; i < values.length; i++) {
+			final AttributeOperation operation = (AttributeOperation) copy.getOperations().get(i);
+			assertSameValue(values[i], operation.getOldValue());
+			assertSameValue(values[i], operation.getNewValue());
+		}
+		final MultiAttributeOperation multiCopy = (MultiAttributeOperation) copy.getOperations().get(values.length);
+		assertEquals(multi.getReferencedValues().size(), multiCopy.getReferencedValues().size());
+		for (int i = 0; i < multi.getReferencedValues().size(); i++) {
+			assertSameValue(multi.getReferencedValues().get(i), multiCopy.getReferencedValues().get(i));
+		}
+	}
+
+	private static void assertSameValue(Object expected, Object actual) {
+		assertEquals(expected, actual);
+		if (expected != null) {
+			assertSame(expected.getClass(), actual.getClass());
 		}
 	}
 
