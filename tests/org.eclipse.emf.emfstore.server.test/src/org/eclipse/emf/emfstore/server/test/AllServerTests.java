@@ -27,6 +27,7 @@ import org.junit.runners.Suite;
 	ProjectLeaseManagerTest.class,
 	IntegrationTest.class,
 	ServerCallCountTest.class,
+	FileBasedChangePackageSizeTest.class,
 	AdminBrokerTests.class,
 	AllAccessControlTests.class,
 	BranchTests.class,
