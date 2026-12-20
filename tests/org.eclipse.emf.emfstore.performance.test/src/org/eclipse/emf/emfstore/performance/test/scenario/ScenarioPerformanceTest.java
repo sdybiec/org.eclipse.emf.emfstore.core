@@ -78,6 +78,11 @@ import org.junit.Test;
  * <li>{@code emfstore.perf.limits}: a properties file of upper limits, as {@code <scenario>.roundTrips},
  * {@code <scenario>.bytes} (both directions) and {@code <scenario>.connections}; the test fails if a
  * scenario goes over one</li>
+ * <li>{@code emfstore.perf.histogram}: a directory; the first measured round writes the JVM's class histogram
+ * just before and just after the checkout there, as {@code <label>-before-checkout.txt} and
+ * {@code <label>-after-checkout.txt}, to see which classes a checked-out project keeps</li>
+ * <li>{@code emfstore.perf.heapTrace}: if {@code true}, prints the heap in use after a full collection after
+ * every measured scenario, as {@code HEAP} lines, to see whether memory grows over a session</li>
  * <li>{@code emfstore.perf.requireTransactional}: if {@code true}, the test fails unless the workspace uses a
  * transactional editing domain, so a TED run cannot silently measure the plain one</li>
  * </ul>
@@ -92,6 +97,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 	private final Map<String, List<Measurement>> results = new LinkedHashMap<String, List<Measurement>>();
 	private final Random random = new Random(SEED);
 	private int nameCounter;
+	private boolean histogramWritten;
 
 	@BeforeClass
 	public static void beforeClass() throws IOException {
@@ -170,6 +176,10 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 
 		final ESLocalProject[] other = new ESLocalProject[1];
 		final long heapBefore = usedHeapAfterGc();
+		final boolean histogram = record && !histogramWritten && setting("histogram", null) != null; //$NON-NLS-1$
+		if (histogram) {
+			writeHistogram("before-checkout"); //$NON-NLS-1$
+		}
 		measure("checkout", record, new Callable<Void>() { //$NON-NLS-1$
 			public Void call() throws Exception {
 				other[0] = remote[0].checkout("perf-other", session, new NullProgressMonitor()); //$NON-NLS-1$
@@ -177,6 +187,10 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			}
 		});
 		final long retained = usedHeapAfterGc() - heapBefore;
+		if (histogram) {
+			writeHistogram("after-checkout"); //$NON-NLS-1$
+			histogramWritten = true;
+		}
 		if (record) {
 			last("checkout").retainedBytes = retained; //$NON-NLS-1$
 		}
@@ -336,11 +350,30 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			results.put(scenario, list);
 		}
 		list.add(new Measurement(nanos, traffic, allocated, total));
+		if (Boolean.parseBoolean(setting("heapTrace", "false"))) { //$NON-NLS-1$ //$NON-NLS-2$
+			System.out.println(String.format("HEAP %s %-14s round=%d used=%d", setting("label", "unnamed"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				scenario, list.size(), usedHeapAfterGc()));
+		}
 	}
 
 	private Measurement last(String scenario) {
 		final List<Measurement> list = results.get(scenario);
 		return list.get(list.size() - 1);
+	}
+
+	/**
+	 * Writes the class histogram of this JVM, after a full collection, with the JDK's {@code jcmd}.
+	 */
+	private static void writeHistogram(String name) throws IOException, InterruptedException {
+		final File directory = new File(setting("histogram", null)); //$NON-NLS-1$
+		directory.mkdirs();
+		final File file = new File(directory, setting("label", "unnamed") + "-" + name + ".txt"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+		final File jcmd = new File(System.getProperty("java.home"), "bin/jcmd"); //$NON-NLS-1$ //$NON-NLS-2$
+		final Process process = new ProcessBuilder(jcmd.getPath(), String.valueOf(ProcessHandle.current().pid()),
+			"GC.class_histogram").redirectErrorStream(true).redirectOutput(file).start(); //$NON-NLS-1$
+		if (process.waitFor() != 0) {
+			throw new IOException("jcmd failed, see " + file); //$NON-NLS-1$
+		}
 	}
 
 	private static long usedHeapAfterGc() {
