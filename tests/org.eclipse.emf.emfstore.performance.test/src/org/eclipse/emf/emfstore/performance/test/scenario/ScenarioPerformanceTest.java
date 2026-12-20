@@ -42,6 +42,7 @@ import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithServer;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Delete;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.performance.test.scenario.LatencyProxy.Traffic;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
@@ -75,6 +76,8 @@ import org.junit.Test;
  * <li>{@code emfstore.perf.limits}: a properties file of upper limits, as {@code <scenario>.roundTrips},
  * {@code <scenario>.bytes} (both directions) and {@code <scenario>.connections}; the test fails if a
  * scenario goes over one</li>
+ * <li>{@code emfstore.perf.requireTransactional}: if {@code true}, the test fails unless the workspace uses a
+ * transactional editing domain, so a TED run cannot silently measure the plain one</li>
  * </ul>
  */
 public class ScenarioPerformanceTest extends ESTestWithServer {
@@ -130,6 +133,10 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		final int changes = intSetting("changes", 10); //$NON-NLS-1$
 		final int largeChanges = intSetting("largeChanges", 1000); //$NON-NLS-1$
 		final int repetitions = intSetting("repetitions", 3); //$NON-NLS-1$
+		if (Boolean.parseBoolean(setting("requireTransactional", "false"))) { //$NON-NLS-1$ //$NON-NLS-2$
+			assertTrue("Expected a transactional editing domain, found " + editingDomain(), //$NON-NLS-1$
+				isTransactional());
+		}
 
 		final ESServer server = ESServer.FACTORY.createServer(ServerUtil.localhost(), proxy.getPort(),
 			"emfstore test certificate (do not use in production!)"); //$NON-NLS-1$
@@ -353,6 +360,31 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		return summaries;
 	}
 
+	private static String editingDomain() {
+		return ESWorkspaceProviderImpl.getInstance().getEditingDomain().getClass().getName();
+	}
+
+	/** Whether the workspace's editing domain is EMF's transactional one, found by name to need no import. */
+	private static boolean isTransactional() {
+		return implementsByName(ESWorkspaceProviderImpl.getInstance().getEditingDomain().getClass(),
+			"org.eclipse.emf.transaction.TransactionalEditingDomain"); //$NON-NLS-1$
+	}
+
+	private static boolean implementsByName(Class<?> type, String name) {
+		if (type == null) {
+			return false;
+		}
+		if (name.equals(type.getName())) {
+			return true;
+		}
+		for (final Class<?> i : type.getInterfaces()) {
+			if (implementsByName(i, name)) {
+				return true;
+			}
+		}
+		return implementsByName(type.getSuperclass(), name);
+	}
+
 	private void report(int elements, int changes, int largeChanges, int repetitions,
 		Map<String, Summary> summaries) throws IOException {
 		final String label = setting("label", "unnamed"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -364,6 +396,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		json.append("  \"changes\": ").append(changes).append(",\n"); //$NON-NLS-1$ //$NON-NLS-2$
 		json.append("  \"largeChanges\": ").append(largeChanges).append(",\n"); //$NON-NLS-1$ //$NON-NLS-2$
 		json.append("  \"repetitions\": ").append(repetitions).append(",\n"); //$NON-NLS-1$ //$NON-NLS-2$
+		json.append("  \"transactional\": ").append(isTransactional()).append(",\n"); //$NON-NLS-1$ //$NON-NLS-2$
 		json.append("  \"scenarios\": {"); //$NON-NLS-1$
 		String separator = "\n"; //$NON-NLS-1$
 		for (final Map.Entry<String, Summary> entry : summaries.entrySet()) {

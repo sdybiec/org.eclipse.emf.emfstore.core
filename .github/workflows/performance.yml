@@ -6,6 +6,9 @@ name: Performance against 1.9.0
 # between jobs, so only results from one job are compared. Times and
 # allocation are for tracking; this workflow never blocks anything. The
 # round-trip, byte and connection limits are enforced by the normal build.
+# The fork's scenarios also run under TED (the transactional editing
+# domain); a second table compares that with the fork's plain run. 1.9.0
+# cannot run them under TED: its checkout fails inside a write transaction.
 on:
   workflow_dispatch:
     inputs:
@@ -93,6 +96,7 @@ jobs:
           cp fork/tests/org.eclipse.emf.emfstore.performance.test/target/performance/scenarios-*.json results/
           python3 -I fork/releng/performance/compare.py \
             results/scenarios-baseline-1.9.0-$PROFILE.json results/scenarios-fork-$PROFILE.json \
+            results/scenarios-fork-$PROFILE.json results/scenarios-fork-ted-$PROFILE.json \
             | tee results/comparison.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload results
@@ -102,5 +106,5 @@ jobs:
           name: performance-${{ env.PROFILE }}
           path: |
             results/
-            */tests/org.eclipse.emf.emfstore.performance.test/target/surefire-reports/scenarios/
+            */tests/org.eclipse.emf.emfstore.performance.test/target/surefire-reports/scenarios*/
           if-no-files-found: ignore

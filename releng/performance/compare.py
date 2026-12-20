@@ -6,13 +6,14 @@
 # http://www.eclipse.org/legal/epl-v10.html
 #
 # Contributors: see the git history
-"""Compares scenario results of the 1.9.0 baseline and the fork.
+"""Compares two sets of scenario results, such as the 1.9.0 baseline and the fork.
 
-Usage: compare.py BASELINE.json FORK.json [BASELINE.json FORK.json ...]
+Usage: compare.py BEFORE.json AFTER.json [BEFORE.json AFTER.json ...]
 
-Each pair is one network profile, as written by ScenarioPerformanceTest.
-Prints a Markdown report: times and allocation as a ratio of fork to
-baseline, round trips, bytes and connections as plain counts. The ratios
+Each pair is one comparison, as written by ScenarioPerformanceTest, and is
+named after the two runs' labels. Prints a Markdown report: times and
+allocation as a ratio of after to before, round trips, bytes and
+connections as plain counts. The ratios
 are for tracking, not pass or fail: shared CI machines vary between runs,
 which is why both builds run in the same job.
 """
@@ -40,12 +41,21 @@ def kilobytes(n):
     return "%.1f KB" % (n / 1e3)
 
 
+def name_of(result):
+    """The run's label, with TED marked, as the harness records it."""
+    name = result["label"]
+    if result.get("transactional") and not name.endswith("-ted"):
+        name += " (TED)"
+    return name
+
+
 def report(base, fork):
     lines = []
-    lines.append("### %s profile (%d elements, %d repetitions)" % (
-        fork["profile"], fork["elements"], fork["repetitions"]))
+    lines.append("### %s against %s, %s profile (%d elements, %d repetitions)" % (
+        name_of(fork), name_of(base), fork["profile"], fork["elements"], fork["repetitions"]))
     lines.append("")
-    lines.append("| Scenario | Time 1.9.0 | Time fork | Ratio | Round trips | Connections | Bytes | Allocated | Ratio |")
+    lines.append("| Scenario | Time %s | Time %s | Ratio | Round trips | Connections | Bytes | Allocated | Ratio |" % (
+        name_of(base), name_of(fork)))
     lines.append("|---|---|---|---|---|---|---|---|---|")
     for name, f in fork["scenarios"].items():
         b = base["scenarios"].get(name)
@@ -64,8 +74,8 @@ def report(base, fork):
     f = fork["scenarios"].get("checkout", {}).get("retainedBytes")
     if b is not None and f is not None:
         lines.append("")
-        lines.append("Memory kept after a checkout: %s on 1.9.0, %s on the fork (%s)." % (
-            kilobytes(b), kilobytes(f), ratio(f, b)))
+        lines.append("Memory kept after a checkout: %s on %s, %s on %s (%s)." % (
+            kilobytes(b), name_of(base), kilobytes(f), name_of(fork), ratio(f, b)))
     lines.append("")
     return "\n".join(lines)
 
@@ -73,9 +83,9 @@ def report(base, fork):
 def main(args):
     if not args or len(args) % 2:
         sys.exit(__doc__)
-    out = ["## Fork against 1.9.0", "",
+    out = ["## Scenario comparison", "",
            "Medians of the measured rounds; counts are the maximum over the rounds. "
-           "A ratio below 1 means the fork is faster or allocates less.", ""]
+           "A ratio below 1 means the second run is faster or allocates less.", ""]
     for i in range(0, len(args), 2):
         out.append(report(load(args[i]), load(args[i + 1])))
     print("\n".join(out))
