@@ -217,6 +217,33 @@ public class WireFormatTest {
 	}
 
 	@Test
+	public void longChainsOfReferencesDoNotOverflowTheStack() throws Exception {
+		// each element references the next, so the binary format meets every element through a reference before
+		// containment reaches it, and nests one level deeper for each
+		final int count = 50000;
+		final Project project = org.eclipse.emf.emfstore.internal.common.model.ModelFactory.eINSTANCE.createProject();
+		final List<TestElement> elements = new ArrayList<TestElement>(count);
+		for (int i = 0; i < count; i++) {
+			elements.add(Create.testElement("e" + i)); //$NON-NLS-1$
+		}
+		for (int i = 0; i < count - 1; i++) {
+			elements.get(i).setReference(elements.get(i + 1));
+		}
+		project.getModelElements().addAll(elements);
+		project.initMapping();
+
+		final Project copy = (Project) roundTrip(project);
+
+		assertEquals(count, copy.getModelElements().size());
+		TestElement element = (TestElement) copy.getModelElements().get(0);
+		for (int i = 0; i < count; i++) {
+			assertEquals("e" + i, element.getName()); //$NON-NLS-1$
+			element = element.getReference();
+		}
+		assertNull(element);
+	}
+
+	@Test
 	public void projectKeepsIdsAndChecksum() throws Exception {
 		final ESLocalProject localProject = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("wire"); //$NON-NLS-1$
 		try {

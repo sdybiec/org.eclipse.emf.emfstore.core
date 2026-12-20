@@ -18,18 +18,28 @@ import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Date;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.Deflater;
 import java.util.zip.GZIPOutputStream;
 
@@ -223,6 +233,15 @@ public final class WireFormat {
 	 * grows, up to the largest frame, and only when an object is that large.
 	 */
 	private static final int BUFFER_SIZE = 1 << 13;
+
+	/** System property with the stack size, in bytes, of the threads that write and read objects. */
+	public static final String DEEP_STACK_PROPERTY = "emfstore.connection.http.stackSize"; //$NON-NLS-1$
+
+	/** Default stack size: 1 GB of reserved address space, far more than a chain of 50,000 references needs. */
+	private static final long DEEP_STACK_DEFAULT = 1L << 30;
+
+	private static final String DEEP_STACK_THREAD_NAME = "EMFStore object transfer "; //$NON-NLS-1$
+
 	private static final int CHUNK_SIZE = 1 << 16;
 	private static final int FIRST_CHUNK_BUFFER = 1 << 12;
 	private static final Map<String, Object> XMI_SAVE_OPTIONS = xmiSaveOptions();
@@ -551,7 +570,16 @@ public final class WireFormat {
 	 * and without holding the whole encoding in memory, and the reader parses it from the frames as they arrive.
 	 * The element ids of a collection follow, as a separate list, in the order the writer met the objects.
 	 */
-	private static void writeEObject(DataOutputStream out, EObject value) throws IOException {
+	private static void writeEObject(final DataOutputStream out, final EObject value) throws IOException {
+		onDeepStack(new DeepStackTask<Void>() {
+			public Void call() throws IOException {
+				writeEObjectOnThisThread(out, value);
+				return null;
+			}
+		});
+	}
+
+	private static void writeEObjectOnThisThread(DataOutputStream out, EObject value) throws IOException {
 		final ChunkedOutputStream frames = new ChunkedOutputStream(out);
 		final StreamingWriter writer = new StreamingWriter(frames, value instanceof IdEObjectCollection);
 		writer.writeRoot((InternalEObject) value);
@@ -571,7 +599,78 @@ public final class WireFormat {
 		}
 	}
 
-	private static EObject readEObject(DataInputStream in, ChangePackageFiles files) throws IOException {
+	private static EObject readEObject(final DataInputStream in, final ChangePackageFiles files) throws IOException {
+		return onDeepStack(new DeepStackTask<EObject>() {
+			public EObject call() throws IOException {
+				return readEObjectOnThisThread(in, files);
+			}
+		});
+	}
+
+	/**
+	 * Work that EMF's binary format does recursively.
+	 *
+	 * @param <T> the result type
+	 */
+	private interface DeepStackTask<T> {
+		T call() throws IOException;
+	}
+
+	/*
+	 * EMF's binary format writes an object that is referenced before it is reached through containment in full, at
+	 * the point of the reference, and reads it back the same way, so each step of a chain of references nests the
+	 * calls one level deeper. In a project with many cross-references the chain can run through most of the
+	 * project: 10,000 elements with random references overflow an ordinary thread's stack. Objects are therefore
+	 * written and read on a thread with a large stack. The stack is only reserved address space; memory is used
+	 * only as deep as a transfer actually goes.
+	 */
+	private static final long DEEP_STACK_SIZE = Long.getLong(DEEP_STACK_PROPERTY, DEEP_STACK_DEFAULT);
+
+	private static final ExecutorService DEEP_STACK_THREADS = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30,
+		TimeUnit.SECONDS, new SynchronousQueue<Runnable>(), new ThreadFactory() {
+			private final AtomicInteger count = new AtomicInteger();
+
+			public Thread newThread(Runnable task) {
+				final Thread thread = new Thread(null, task,
+					DEEP_STACK_THREAD_NAME + count.incrementAndGet(), DEEP_STACK_SIZE);
+				thread.setDaemon(true);
+				return thread;
+			}
+		});
+
+	private static <T> T onDeepStack(final DeepStackTask<T> task) throws IOException {
+		if (Thread.currentThread().getName().startsWith(DEEP_STACK_THREAD_NAME)) {
+			return task.call();
+		}
+		final Future<T> result = DEEP_STACK_THREADS.submit(new Callable<T>() {
+			public T call() throws IOException {
+				return task.call();
+			}
+		});
+		try {
+			return result.get();
+		} catch (final InterruptedException e) {
+			result.cancel(true);
+			Thread.currentThread().interrupt();
+			final InterruptedIOException interrupted = new InterruptedIOException("Interrupted during a transfer"); //$NON-NLS-1$
+			interrupted.initCause(e);
+			throw interrupted;
+		} catch (final ExecutionException e) {
+			final Throwable cause = e.getCause();
+			if (cause instanceof IOException) {
+				throw (IOException) cause;
+			}
+			if (cause instanceof RuntimeException) {
+				throw (RuntimeException) cause;
+			}
+			if (cause instanceof Error) {
+				throw (Error) cause;
+			}
+			throw new IOException(cause);
+		}
+	}
+
+	private static EObject readEObjectOnThisThread(DataInputStream in, ChangePackageFiles files) throws IOException {
 		final ChunkedInputStream frames = new ChunkedInputStream(in);
 		final StreamingResource resource = new StreamingResource(files);
 		new ResourceSetImpl().getResources().add(resource);
@@ -758,6 +857,9 @@ public final class WireFormat {
 		features.put("http://apache.org/xml/features/nonvalidating/load-external-dtd", Boolean.FALSE); //$NON-NLS-1$
 		final Map<String, Object> options = new HashMap<String, Object>();
 		options.put(XMLResource.OPTION_PARSER_FEATURES, features);
+		// resolve references to objects further on in the text once at the end, rather than each by a search of
+		// everything read so far, which makes a project with many forward references take quadratic time
+		options.put(XMLResource.OPTION_DEFER_IDREF_RESOLUTION, Boolean.TRUE);
 		return Collections.unmodifiableMap(options);
 	}
 
