@@ -295,6 +295,8 @@ public final class FileUtil {
 		try {
 			tempFile = File.createTempFile("temp-", ".eoc"); //$NON-NLS-1$ //$NON-NLS-2$
 			tempFile.deleteOnExit();
+			// a file based change package keeps its working copy next to the file, with this suffix
+			new File(tempFile.getPath() + ".temp").deleteOnExit(); //$NON-NLS-1$
 			return tempFile.getAbsolutePath();
 		} catch (final IOException ex) {
 			ex.printStackTrace();
