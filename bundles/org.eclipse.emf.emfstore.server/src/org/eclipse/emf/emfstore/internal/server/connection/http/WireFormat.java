@@ -10,6 +10,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.connection.http;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -423,7 +424,9 @@ public final class WireFormat {
 		final StreamingResource resource = new StreamingResource();
 		new ResourceSetImpl().getResources().add(resource);
 		try {
-			resource.load(frames, null);
+			// EMF's binary reader takes one byte at a time when loaded without a buffer; the frames end at their
+			// end marker, so the buffer cannot read past the object
+			resource.load(new BufferedInputStream(frames, BUFFER_SIZE), null);
 		} finally {
 			frames.drain();
 		}
