@@ -405,7 +405,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 
 	private static void checkLimits(Map<String, Summary> summaries) throws IOException {
 		final String path = setting("limits", null); //$NON-NLS-1$
-		if (path == null) {
+		if (path == null || path.trim().length() == 0) {
 			return;
 		}
 		final Properties limits = new Properties();
