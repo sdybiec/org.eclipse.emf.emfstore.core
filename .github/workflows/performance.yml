@@ -1,0 +1,106 @@
+name: Performance against 1.9.0
+
+# Runs the scenario harness on the 1.9.0 baseline (branch baseline-1.9.0) and
+# on this branch, in the same job on the same machine, and writes the
+# comparison to the job summary. Shared runners vary by tens of percent
+# between jobs, so only results from one job are compared. Times and
+# allocation are for tracking; this workflow never blocks anything. The
+# round-trip, byte and connection limits are enforced by the normal build.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Network profile (lan, wan or slow)
+        default: wan
+      repetitions:
+        description: Measured rounds per scenario, after one warm-up round
+        default: '7'
+      elements:
+        description: Elements in the generated project
+        default: '1000'
+  push:
+    paths:
+      - 'bundles/**'
+      - 'tests/org.eclipse.emf.emfstore.performance.test/**'
+      - 'releng/performance/**'
+      - '.github/workflows/performance.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROFILE: ${{ inputs.profile || 'wan' }}
+  REPETITIONS: ${{ inputs.repetitions || '7' }}
+  ELEMENTS: ${{ inputs.elements || '1000' }}
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@v4
+        with:
+          path: fork
+
+      - name: Check out the 1.9.0 baseline
+        uses: actions/checkout@v4
+        with:
+          ref: baseline-1.9.0
+          path: baseline
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: fork/**/pom.xml
+
+      - name: Cache the Maven distribution used by the wrapper
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('fork/.mvn/wrapper/maven-wrapper.properties') }}
+
+      - name: Download Maven, retrying network failures
+        working-directory: fork
+        run: for i in 1 2 3 4; do ./mvnw -B -v && break; sleep $((i * 15)); done
+
+      # Both builds skip the test suites; the scenario execution has its own
+      # skip setting and still runs. Tycho resolves bundles from their
+      # manifests, so each side builds its whole reactor.
+      - name: Build and measure 1.9.0
+        working-directory: baseline
+        # Without localArtifacts=ignore Tycho could pick up the fork's newer
+        # bundles from the local Maven repository.
+        run: >-
+          xvfb-run -a ./mvnw -B -e -f releng/emfstore-parent/pom.xml clean verify
+          -Dtycho.localArtifacts=ignore -DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip
+          "-Demfstore.perf.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.repetitions=$REPETITIONS -Demfstore.perf.elements=$ELEMENTS"
+
+      - name: Build and measure the fork
+        working-directory: fork
+        run: >-
+          xvfb-run -a ./mvnw -B -e -f releng/emfstore-parent/pom.xml clean verify
+          -Dtycho.localArtifacts=ignore -DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip
+          "-Demfstore.perf.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.repetitions=$REPETITIONS -Demfstore.perf.elements=$ELEMENTS"
+
+      - name: Compare
+        run: |
+          mkdir results
+          cp baseline/tests/org.eclipse.emf.emfstore.performance.test/target/performance/scenarios-*.json results/
+          cp fork/tests/org.eclipse.emf.emfstore.performance.test/target/performance/scenarios-*.json results/
+          python3 -I fork/releng/performance/compare.py \
+            results/scenarios-baseline-1.9.0-$PROFILE.json results/scenarios-fork-$PROFILE.json \
+            | tee results/comparison.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-${{ env.PROFILE }}
+          path: |
+            results/
+            */tests/org.eclipse.emf.emfstore.performance.test/target/surefire-reports/scenarios/
+          if-no-files-found: ignore
