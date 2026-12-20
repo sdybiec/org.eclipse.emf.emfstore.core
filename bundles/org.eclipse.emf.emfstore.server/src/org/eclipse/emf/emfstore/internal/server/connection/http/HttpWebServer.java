@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -34,6 +35,7 @@ import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager
 import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerInitException;
 import org.eclipse.jetty.http.HttpHeader;
@@ -249,6 +251,7 @@ public final class HttpWebServer {
 				arguments = arguments.subList(1, arguments.size());
 			}
 			if (!endpoint.hasMethod(methodName, arguments.size())) {
+				deleteUnclaimed(receivedFiles(arguments));
 				Response.writeError(request, response, callback, HttpStatus.NOT_FOUND_404,
 					"No method " + methodName + " with " + arguments.size() + " arguments"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 				return true;
@@ -256,12 +259,15 @@ public final class HttpWebServer {
 
 			Object result = null;
 			Throwable error = null;
+			final Map<FileBasedChangePackage, String> receivedFiles = receivedFiles(arguments);
 			try {
 				result = endpoint.invoke(methodName, sessionId, arguments);
 			} catch (final InvocationTargetException ex) {
 				error = ex.getCause();
 			} catch (final IllegalArgumentException ex) {
 				error = new ESException(ex.getMessage());
+			} finally {
+				deleteUnclaimed(receivedFiles);
 			}
 			if (error != null && !(error instanceof ESException)) {
 				ModelUtil.logException("HTTP call " + endpoint.getName() + '.' + methodName + " failed", error); //$NON-NLS-1$ //$NON-NLS-2$
@@ -342,10 +348,53 @@ public final class HttpWebServer {
 				throw new IOException("Invalid argument count " + count); //$NON-NLS-1$
 			}
 			final List<Object> arguments = new ArrayList<Object>(count);
-			for (int i = 0; i < count; i++) {
-				arguments.add(WireFormat.readValue(in));
+			// a server that stores change packages in files receives them straight into files
+			final WireFormat.ChangePackageFiles files = ServerConfiguration.useFileBasedChangePackageOnServer()
+				? SERVER_FILES
+				: null;
+			try {
+				for (int i = 0; i < count; i++) {
+					arguments.add(WireFormat.readValue(in, files));
+				}
+			} catch (final IOException ex) {
+				deleteUnclaimed(receivedFiles(arguments));
+				throw ex;
 			}
 			return arguments;
 		}
+
+		/*
+		 * Change packages received into temporary files, with the path each was received at. A server method that
+		 * keeps one moves it into the project's storage; the files of any other are deleted after the call.
+		 */
+		private Map<FileBasedChangePackage, String> receivedFiles(List<Object> arguments) {
+			final Map<FileBasedChangePackage, String> received = new IdentityHashMap<FileBasedChangePackage, String>();
+			for (final Object argument : arguments) {
+				if (argument instanceof FileBasedChangePackage) {
+					final FileBasedChangePackage changePackage = (FileBasedChangePackage) argument;
+					received.put(changePackage, changePackage.getFilePath());
+				}
+			}
+			return received;
+		}
+
+		private void deleteUnclaimed(Map<FileBasedChangePackage, String> received) {
+			for (final Map.Entry<FileBasedChangePackage, String> entry : received.entrySet()) {
+				final FileBasedChangePackage changePackage = entry.getKey();
+				if (entry.getValue() != null && entry.getValue().equals(changePackage.getFilePath())) {
+					WireFormat.deleteFiles(changePackage);
+				}
+			}
+		}
 	}
+
+	private static final WireFormat.ChangePackageFiles SERVER_FILES = new WireFormat.ChangePackageFiles() {
+		public int getThreshold() {
+			return 0;
+		}
+
+		public FileBasedChangePackage create() throws IOException {
+			return WireFormat.newTemporaryChangePackage(false);
+		}
+	};
 }

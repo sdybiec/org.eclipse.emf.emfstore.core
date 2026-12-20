@@ -67,6 +67,28 @@ public class IntegrationTest extends ESTestWithLoggedInUser {
 
 	@Test
 	public void test() throws ESException {
+		shareCommitAndUpdate();
+	}
+
+	/**
+	 * Without fragments, the change package is streamed in one call; a server that keeps change packages in files
+	 * receives it straight into a file.
+	 *
+	 * @throws ESException on failure
+	 */
+	@Test
+	public void withoutFragments() throws ESException {
+		Configuration.getClientBehavior().setChangePackageFragmentSize(Optional.<Integer> absent());
+		ServerConfiguration.setChangePackageFragmentSize(Optional.<Integer> absent());
+		try {
+			shareCommitAndUpdate();
+		} finally {
+			Configuration.getClientBehavior().setChangePackageFragmentSize(FRAGMENT_SIZE);
+			ServerConfiguration.setChangePackageFragmentSize(FRAGMENT_SIZE);
+		}
+	}
+
+	private void shareCommitAndUpdate() throws ESException {
 		final TestElement testElement = Create.testElement("foo"); //$NON-NLS-1$
 		share(getUsersession(), getLocalProject());
 
@@ -86,6 +108,6 @@ public class IntegrationTest extends ESTestWithLoggedInUser {
 
 		assertThat(changes.size(), equalTo(1));
 		assertThat(getLocalProject().getBaseVersion().getIdentifier(), equalTo(1));
-
+		assertThat(clonedProject.getModelElements().size(), equalTo(2));
 	}
 }

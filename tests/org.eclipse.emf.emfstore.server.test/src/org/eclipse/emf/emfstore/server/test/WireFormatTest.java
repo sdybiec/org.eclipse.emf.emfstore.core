@@ -23,6 +23,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.file.Paths;
+import java.nio.charset.StandardCharsets;
+import java.lang.ref.WeakReference;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -58,6 +62,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Abst
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.junit.Test;
@@ -93,12 +98,16 @@ public class WireFormatTest {
 	}
 
 	private Object roundTrip(Object value) throws IOException {
+		return roundTrip(value, null);
+	}
+
+	private Object roundTrip(Object value, WireFormat.ChangePackageFiles files) throws IOException {
 		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		final DataOutputStream out = new DataOutputStream(bytes);
 		WireFormat.writeValue(out, value, encoding);
 		out.close();
 		final DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
-		final Object result = WireFormat.readValue(in);
+		final Object result = WireFormat.readValue(in, files);
 		assertEquals("all bytes read", -1, in.read()); //$NON-NLS-1$
 		return result;
 	}
@@ -240,6 +249,197 @@ public class WireFormatTest {
 			assertTrue("remembered at most " + writer.getPeakRemembered(), writer.getPeakRemembered() < 10); //$NON-NLS-1$
 		} finally {
 			((org.eclipse.emf.emfstore.internal.server.model.versioning.impl.FileBasedChangePackageImpl) changePackage).delete();
+		}
+	}
+
+	private static ChangePackage changePackage(int count) {
+		final ChangePackage changePackage = VersioningFactory.eINSTANCE.createChangePackage();
+		final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
+		message.setMessage("many changes"); //$NON-NLS-1$
+		changePackage.setLogMessage(message);
+		for (int i = 0; i < count; i++) {
+			final AttributeOperation operation = OperationsFactory.eINSTANCE.createAttributeOperation();
+			operation.setModelElementId(
+				org.eclipse.emf.emfstore.internal.common.model.ModelFactory.eINSTANCE.createModelElementId());
+			operation.setFeatureName("name"); //$NON-NLS-1$
+			operation.setNewValue("value " + i); //$NON-NLS-1$
+			changePackage.getOperations().add(operation);
+		}
+		return changePackage;
+	}
+
+	/** Receives change packages into temporary files from a threshold, and records what it received. */
+	private static final class Files implements WireFormat.ChangePackageFiles {
+
+		private final int threshold;
+		private final List<FileBasedChangePackage> created = new ArrayList<FileBasedChangePackage>();
+		private final List<WeakReference<AbstractOperation>> written = new ArrayList<WeakReference<AbstractOperation>>();
+		private int collectedWhileReceiving = -1;
+
+		Files(int threshold) {
+			this.threshold = threshold;
+		}
+
+		public int getThreshold() {
+			return threshold;
+		}
+
+		public FileBasedChangePackage create() throws IOException {
+			final FileBasedChangePackage changePackage = WireFormat.newTemporaryChangePackage(true);
+			created.add(changePackage);
+			return changePackage;
+		}
+
+		@Override
+		public void written(AbstractOperation operation, int index) {
+			written.add(new WeakReference<AbstractOperation>(operation));
+			if (index == 1999) {
+				// halfway through, the operations already in the file must no longer be held
+				collectedWhileReceiving = collected(1000);
+			}
+		}
+
+		private int collected(int first) {
+			for (int attempt = 0; attempt < 20; attempt++) {
+				System.gc();
+				int count = 0;
+				for (int i = 0; i < first; i++) {
+					if (written.get(i).get() == null) {
+						count++;
+					}
+				}
+				if (count == first) {
+					return count;
+				}
+				try {
+					Thread.sleep(50);
+				} catch (final InterruptedException ex) {
+					Thread.currentThread().interrupt();
+				}
+			}
+			int count = 0;
+			for (int i = 0; i < first; i++) {
+				if (written.get(i).get() == null) {
+					count++;
+				}
+			}
+			return count;
+		}
+
+		void delete() {
+			for (final FileBasedChangePackage changePackage : created) {
+				WireFormat.deleteFiles(changePackage);
+			}
+		}
+	}
+
+	@Test
+	public void changePackageIsReceivedIntoAFile() throws IOException {
+		final ChangePackage original = changePackage(4000);
+		final Files files = new Files(0);
+		try {
+			final Object received = roundTrip(original, files);
+
+			assertTrue(received instanceof FileBasedChangePackage);
+			final FileBasedChangePackage copy = (FileBasedChangePackage) received;
+			assertEquals("many changes", copy.getLogMessage().getMessage()); //$NON-NLS-1$
+			assertEquals(4000, copy.size());
+			int i = 0;
+			final ESCloseableIterable<AbstractOperation> operations = copy.operations();
+			try {
+				for (final AbstractOperation operation : operations.iterable()) {
+					final AttributeOperation expected = (AttributeOperation) original.getOperations().get(i++);
+					assertEquals(expected.getNewValue(), ((AttributeOperation) operation).getNewValue());
+					assertEquals(expected.getModelElementId().getId(), operation.getModelElementId().getId());
+				}
+			} finally {
+				operations.close();
+			}
+			assertEquals(4000, i);
+			// what was written is what the change package's own add writes
+			final FileBasedChangePackage added = WireFormat.newTemporaryChangePackage(true);
+			try {
+				for (final AbstractOperation operation : original.getOperations()) {
+					added.add(ModelUtil.clone(operation));
+				}
+				assertEquals(new String(java.nio.file.Files.readAllBytes(Paths.get(added.getTempFilePath())),
+					StandardCharsets.UTF_8),
+					new String(java.nio.file.Files.readAllBytes(Paths.get(copy.getFilePath())),
+						StandardCharsets.UTF_8));
+			} finally {
+				WireFormat.deleteFiles(added);
+			}
+			if (encoding == ObjectEncoding.BINARY) {
+				// binary is received one operation at a time; XMI is read whole first
+				assertEquals("operations forgotten once written", 1000, files.collectedWhileReceiving); //$NON-NLS-1$
+			}
+		} finally {
+			files.delete();
+		}
+	}
+
+	@Test
+	public void smallChangePackageStaysInMemory() throws IOException {
+		final Files files = new Files(101);
+		try {
+			final Object received = roundTrip(changePackage(100), files);
+			assertTrue(received instanceof ChangePackage);
+			assertEquals(100, ((ChangePackage) received).getOperations().size());
+			assertTrue(files.created.isEmpty());
+
+			final Object large = roundTrip(changePackage(101), files);
+			assertTrue(large instanceof FileBasedChangePackage);
+			assertEquals(101, ((FileBasedChangePackage) large).size());
+		} finally {
+			files.delete();
+		}
+	}
+
+	@Test
+	public void emptyChangePackageIsReceivedIntoAFileWhenAlwaysWanted() throws IOException {
+		final Files files = new Files(0);
+		try {
+			final Object received = roundTrip(changePackage(0), files);
+			assertTrue(received instanceof FileBasedChangePackage);
+			assertEquals(0, ((FileBasedChangePackage) received).size());
+		} finally {
+			files.delete();
+		}
+	}
+
+	@Test
+	public void changePackageInsideAnotherObjectStaysInMemory() throws IOException {
+		final Files files = new Files(0);
+		try {
+			final org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo info = VersioningFactory.eINSTANCE
+				.createHistoryInfo();
+			info.setChangePackage(changePackage(3));
+			final Object received = roundTrip(info, files);
+			assertTrue(((org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo) received)
+				.getChangePackage() instanceof ChangePackage);
+			assertTrue(files.created.isEmpty());
+		} finally {
+			files.delete();
+		}
+	}
+
+	@Test
+	public void failedReceiveLeavesNoFile() throws IOException {
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final DataOutputStream out = new DataOutputStream(bytes);
+		WireFormat.writeValue(out, changePackage(500), encoding);
+		out.close();
+		final byte[] cut = Arrays.copyOf(bytes.toByteArray(), bytes.size() / 2);
+		final Files files = new Files(0);
+		try {
+			WireFormat.readValue(new DataInputStream(new ByteArrayInputStream(cut)), files);
+			fail();
+		} catch (final IOException expected) {
+			// a truncated body
+		}
+		for (final FileBasedChangePackage changePackage : files.created) {
+			assertTrue(!new File(changePackage.getFilePath()).exists());
+			assertTrue(!new File(changePackage.getTempFilePath()).exists());
 		}
 	}
 

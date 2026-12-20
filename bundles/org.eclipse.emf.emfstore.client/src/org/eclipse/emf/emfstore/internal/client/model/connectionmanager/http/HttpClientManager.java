@@ -505,7 +505,7 @@ public class HttpClientManager {
 			try {
 				final byte kind = in.readByte();
 				if (kind == WireFormat.RESULT) {
-					return WireFormat.readValue(in);
+					return WireFormat.readValue(in, receivingFiles());
 				}
 				throw WireFormat.readError(in);
 			} finally {
@@ -514,5 +514,34 @@ public class HttpClientManager {
 		} catch (final IOException ex) {
 			throw new ConnectionException(ConnectionManager.REMOTE + ex.getMessage(), ex);
 		}
+	}
+
+	/**
+	 * System property: the number of operations from which a client that keeps its change packages in files receives
+	 * a change package straight into a file. Default {@value #FILE_THRESHOLD_DEFAULT}.
+	 */
+	public static final String FILE_THRESHOLD_PROPERTY = "emfstore.connection.http.fileThreshold"; //$NON-NLS-1$
+
+	/** Default of {@link #FILE_THRESHOLD_PROPERTY}. */
+	public static final int FILE_THRESHOLD_DEFAULT = 10000;
+
+	/*
+	 * A client that keeps change packages in files receives large ones into files; small ones stay in memory, where
+	 * conflict detection reads them faster.
+	 */
+	private static WireFormat.ChangePackageFiles receivingFiles() {
+		if (Configuration.getClientBehavior().useInMemoryChangePackage()) {
+			return null;
+		}
+		final int threshold = Math.max(0, Integer.getInteger(FILE_THRESHOLD_PROPERTY, FILE_THRESHOLD_DEFAULT));
+		return new WireFormat.ChangePackageFiles() {
+			public int getThreshold() {
+				return threshold;
+			}
+
+			public FileBasedChangePackage create() throws IOException {
+				return WireFormat.newTemporaryChangePackage(true);
+			}
+		};
 	}
 }

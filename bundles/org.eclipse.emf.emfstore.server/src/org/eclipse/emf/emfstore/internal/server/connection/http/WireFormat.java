@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -30,6 +31,10 @@ import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.emf.common.util.TreeIterator;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationFileWriter;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
+import org.eclipse.emf.ecore.util.InternalEList;
+import org.eclipse.emf.common.util.BasicEList;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -47,6 +52,8 @@ import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningPackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.FileBasedChangePackageImpl;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.ChangePackageImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
@@ -103,6 +110,37 @@ public final class WireFormat {
 
 	/** First byte of a response that carries a result. */
 	public static final byte RESULT = 0;
+
+	/**
+	 * Where a receiver wants change packages received into files rather than into memory. A change package with at
+	 * least {@link #getThreshold()} operations is written to its file one operation at a time as it arrives, so the
+	 * receiver never holds more than one operation of it.
+	 */
+	public interface ChangePackageFiles {
+
+		/**
+		 * @return the number of operations from which a change package is received into a file; 0 for every change
+		 *         package, however small
+		 */
+		int getThreshold();
+
+		/**
+		 * @return a new, empty file based change package to receive into
+		 * @throws IOException if it cannot be created
+		 */
+		FileBasedChangePackage create() throws IOException;
+
+		/**
+		 * Called after each operation of a change package received into a file has been written to it, for example
+		 * to report progress. The operation is about to be forgotten; do not keep it.
+		 *
+		 * @param operation the operation
+		 * @param index its position in the change package
+		 */
+		default void written(AbstractOperation operation, int index) {
+			// nothing by default
+		}
+	}
 
 	/** First byte of a response that carries an error. */
 	public static final byte ERROR = 1;
@@ -209,6 +247,19 @@ public final class WireFormat {
 	 * @throws IOException if reading fails or the data is malformed
 	 */
 	public static Object readValue(DataInputStream in) throws IOException {
+		return readValue(in, null);
+	}
+
+	/**
+	 * Reads a value written by {@link #writeValue(DataOutputStream, Object)}, receiving large change packages into
+	 * files.
+	 *
+	 * @param in the stream
+	 * @param files where to receive change packages into files, or {@code null} to receive them in memory
+	 * @return the value
+	 * @throws IOException if reading fails or the data is malformed
+	 */
+	public static Object readValue(DataInputStream in, ChangePackageFiles files) throws IOException {
 		final byte tag = in.readByte();
 		switch (tag) {
 		case NULL:
@@ -230,13 +281,13 @@ public final class WireFormat {
 			}
 			final List<Object> list = new ArrayList<Object>(Math.min(size, 1024));
 			for (int i = 0; i < size; i++) {
-				list.add(readValue(in));
+				list.add(readValue(in, files));
 			}
 			return list;
 		case EOBJECT:
-			return readEObject(in);
+			return readEObject(in, files);
 		case EOBJECT_XMI:
-			return readEObjectXmi(in);
+			return toFileIfLarge(readEObjectXmi(in), files);
 		case FILE_CHUNK:
 			final FileTransferInformation information = readFileTransferInformation(in);
 			final boolean last = in.readBoolean();
@@ -419,15 +470,20 @@ public final class WireFormat {
 		}
 	}
 
-	private static EObject readEObject(DataInputStream in) throws IOException {
+	private static EObject readEObject(DataInputStream in, ChangePackageFiles files) throws IOException {
 		final ChunkedInputStream frames = new ChunkedInputStream(in);
-		final StreamingResource resource = new StreamingResource();
+		final StreamingResource resource = new StreamingResource(files);
 		new ResourceSetImpl().getResources().add(resource);
+		boolean loaded = false;
 		try {
 			// EMF's binary reader takes one byte at a time when loaded without a buffer; the frames end at their
 			// end marker, so the buffer cannot read past the object
 			resource.load(new BufferedInputStream(frames, BUFFER_SIZE), null);
+			loaded = true;
 		} finally {
+			if (!loaded) {
+				resource.deleteReceived();
+			}
 			frames.drain();
 		}
 		if (resource.getContents().size() != 1) {
@@ -457,9 +513,53 @@ public final class WireFormat {
 			initIds((IdEObjectCollection) result, sentIds);
 		}
 		resource.releaseLoadedObjects();
+		final FileBasedChangePackage received = resource.getReceived();
+		if (received != null) {
+			// the operations went straight into the file; the rest of the change package is its log message
+			try {
+				received.setLogMessage(((ChangePackage) result).getLogMessage());
+				received.save();
+			} catch (final IOException ex) {
+				deleteFiles(received);
+				throw ex;
+			}
+			return received;
+		}
 		EcoreUtil.resolveAll(result);
 		resource.getContents().remove(result);
-		return result;
+		return toFileIfLarge(result, files);
+	}
+
+	/*
+	 * A change package that was received in memory, because it was sent as XMI or was small, goes into a file if the
+	 * receiver wants it there.
+	 */
+	private static EObject toFileIfLarge(EObject value, ChangePackageFiles files) throws IOException {
+		if (files == null || value == null || value.eClass() != VersioningPackage.Literals.CHANGE_PACKAGE) {
+			return value;
+		}
+		final ChangePackage changePackage = (ChangePackage) value;
+		if (files.getThreshold() > 0 && changePackage.getOperations().size() < files.getThreshold()) {
+			return value;
+		}
+		final FileBasedChangePackage received = files.create();
+		try {
+			final OperationFileWriter writer = new OperationFileWriter(received);
+			try {
+				for (final AbstractOperation operation : new ArrayList<AbstractOperation>(
+					changePackage.getOperations())) {
+					writer.write(operation);
+				}
+			} finally {
+				writer.close();
+			}
+			received.setLogMessage(changePackage.getLogMessage());
+			received.save();
+		} catch (final IOException ex) {
+			deleteFiles(received);
+			throw ex;
+		}
+		return received;
 	}
 
 	/*
@@ -548,6 +648,42 @@ public final class WireFormat {
 		final Map<String, Object> options = new HashMap<String, Object>();
 		options.put(XMLResource.OPTION_PARSER_FEATURES, features);
 		return Collections.unmodifiableMap(options);
+	}
+
+	/**
+	 * Creates an empty file based change package in a new temporary file.
+	 *
+	 * @param deleteOnExit whether the JVM should delete the file when it exits, for a receiver that may keep it
+	 * @return the change package
+	 * @throws IOException if the file cannot be created
+	 */
+	public static FileBasedChangePackage newTemporaryChangePackage(boolean deleteOnExit) throws IOException {
+		final File file = File.createTempFile("temp-", ".eoc"); //$NON-NLS-1$ //$NON-NLS-2$
+		if (deleteOnExit) {
+			file.deleteOnExit();
+			new File(file.getPath() + FileBasedChangePackageImpl.TEMP_SUFFIX).deleteOnExit();
+		}
+		final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
+		try {
+			changePackage.initialize(file.getAbsolutePath());
+		} catch (final IllegalStateException ex) {
+			deleteFiles(changePackage);
+			throw new IOException(ex);
+		}
+		return changePackage;
+	}
+
+	/**
+	 * Deletes the files of a change package received into files, for a receiver that no longer needs them.
+	 *
+	 * @param changePackage the change package
+	 */
+	public static void deleteFiles(FileBasedChangePackage changePackage) {
+		if (changePackage.getFilePath() == null) {
+			return;
+		}
+		new File(changePackage.getFilePath()).delete();
+		new File(changePackage.getTempFilePath()).delete();
 	}
 
 	private static void initIds(IdEObjectCollection collection, Map<EObject, String> sentIds) {
@@ -647,6 +783,14 @@ public final class WireFormat {
 			}
 		}
 
+		private void writeOperation(AbstractOperation operation) throws IOException {
+			current = (InternalEObject) operation;
+			index.mark();
+			super.saveEObject(current, Check.NOTHING);
+			index.forgetSinceMark();
+			current = null;
+		}
+
 		private boolean isInTree(EObject eObject) {
 			return EcoreUtil.isAncestor(root, eObject) || current != null && EcoreUtil.isAncestor(current, eObject);
 		}
@@ -654,8 +798,19 @@ public final class WireFormat {
 		@Override
 		protected void saveFeatureValue(InternalEObject internalEObject, Object value, int featureID,
 			EStructuralFeatureData eStructuralFeatureData) throws IOException {
-			if (internalEObject != header || featureID != VersioningPackage.CHANGE_PACKAGE__OPERATIONS) {
+			if (internalEObject != root || root.eClass() != VersioningPackage.Literals.CHANGE_PACKAGE
+				|| featureID != VersioningPackage.CHANGE_PACKAGE__OPERATIONS) {
 				super.saveFeatureValue(internalEObject, value, featureID, eStructuralFeatureData);
+				return;
+			}
+			if (fileBased == null) {
+				// operations stand alone, as in a change package file; each is forgotten once written, so a
+				// receiver can write them to a file as they arrive and forget them too
+				final List<AbstractOperation> operations = ((ChangePackage) root).getOperations();
+				writeCompressedInt(operations.size());
+				for (final AbstractOperation operation : operations) {
+					writeOperation(operation);
+				}
 				return;
 			}
 			// the operations are read from disk one at a time and forgotten once written
@@ -664,11 +819,7 @@ public final class WireFormat {
 			final ESCloseableIterable<AbstractOperation> operations = fileBased.operations();
 			try {
 				for (final AbstractOperation operation : operations.iterable()) {
-					current = (InternalEObject) operation;
-					index.mark();
-					super.saveEObject(current, Check.NOTHING);
-					index.forgetSinceMark();
-					current = null;
+					writeOperation(operation);
 					written++;
 				}
 			} finally {
@@ -767,22 +918,102 @@ public final class WireFormat {
 	 */
 	private static final class StreamingResource extends BinaryResourceImpl {
 
+		private final ChangePackageFiles files;
 		private List<InternalEObject> loaded;
+		private FileBasedChangePackage received;
 
-		StreamingResource() {
+		StreamingResource(ChangePackageFiles files) {
 			super(ModelUtil.VIRTUAL_URI);
+			this.files = files;
 		}
 
 		@Override
 		protected void doLoad(InputStream inputStream, Map<?, ?> options) throws IOException {
 			final EObjectInputStream eObjectInputStream = new EObjectInputStream(inputStream, options) {
+
+				private int depth;
+
 				@Override
 				public void loadResource(Resource resource) throws IOException {
 					super.loadResource(resource);
 					loaded = eObjectList;
 				}
+
+				@Override
+				public InternalEObject loadEObject() throws IOException {
+					depth++;
+					try {
+						return super.loadEObject();
+					} finally {
+						depth--;
+					}
+				}
+
+				@Override
+				protected void loadFeatureValue(InternalEObject internalEObject,
+					EStructuralFeatureData eStructuralFeatureData) throws IOException {
+					// only the operations of a change package sent on its own, not one inside another object
+					if (files == null || depth != 1
+						|| internalEObject.eClass() != VersioningPackage.Literals.CHANGE_PACKAGE
+						|| eStructuralFeatureData.featureID != VersioningPackage.CHANGE_PACKAGE__OPERATIONS) {
+						super.loadFeatureValue(internalEObject, eStructuralFeatureData);
+						return;
+					}
+					final int size = readCompressedInt();
+					if (size < 0 || size > MAX_LIST_SIZE) {
+						throw new IOException("Invalid operation count " + size); //$NON-NLS-1$
+					}
+					if (files.getThreshold() > 0 && size < files.getThreshold()) {
+						@SuppressWarnings("unchecked")
+						final InternalEList<InternalEObject> operations = (InternalEList<InternalEObject>) (InternalEList<?>) ((ChangePackage) internalEObject)
+							.getOperations();
+						for (int i = 0; i < size; i++) {
+							operations.addUnique(loadEObject());
+						}
+						return;
+					}
+					receive(size);
+				}
+
+				/*
+				 * The sender forgets the objects of each operation once it is written, so nothing later refers back to
+				 * them, and the reader can forget them too once the operation is in the file.
+				 */
+				private void receive(int size) throws IOException {
+					received = files.create();
+					final OperationFileWriter writer = new OperationFileWriter(received);
+					try {
+						final BasicEList<?> objects = (BasicEList<?>) eObjectList;
+						for (int i = 0; i < size; i++) {
+							final int mark = objects.size();
+							final InternalEObject operation = loadEObject();
+							if (!(operation instanceof AbstractOperation)) {
+								throw new IOException("Expected an operation"); //$NON-NLS-1$
+							}
+							writer.write((AbstractOperation) operation);
+							files.written((AbstractOperation) operation, i);
+							final Object[] data = objects.data();
+							for (int j = mark; j < objects.size(); j++) {
+								data[j] = null;
+							}
+						}
+					} finally {
+						writer.close();
+					}
+				}
 			};
 			eObjectInputStream.loadResource(this);
+		}
+
+		FileBasedChangePackage getReceived() {
+			return received;
+		}
+
+		void deleteReceived() {
+			if (received != null) {
+				deleteFiles(received);
+				received = null;
+			}
 		}
 
 		List<InternalEObject> getLoadedObjects() {

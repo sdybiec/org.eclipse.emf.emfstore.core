@@ -19,9 +19,7 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import org.apache.commons.io.input.ReversedLinesFileReader;
 import org.eclipse.emf.common.notify.Notification;
@@ -32,15 +30,8 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.impl.ENotificationImpl;
 import org.eclipse.emf.ecore.impl.EObjectImpl;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EObjectContainmentEList;
 import org.eclipse.emf.ecore.util.InternalEList;
-import org.eclipse.emf.ecore.xmi.XMLResource;
-import org.eclipse.emf.ecore.xmi.impl.XMLHelperImpl;
-import org.eclipse.emf.ecore.xmi.impl.XMLSaveImpl;
-import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -55,6 +46,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.Direction;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.FileBasedOperationIterable;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationEmitter;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationFileWriter;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.XmlTags;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
@@ -84,11 +76,6 @@ import com.google.common.io.Closeables;
  * @generated
  */
 public class FileBasedChangePackageImpl extends EObjectImpl implements FileBasedChangePackage {
-
-	/**
-	 * @generated NOT
-	 */
-	private static final URI VIRTUAL_URI = URI.createURI("virtualResource.xmi"); // $NON-NLS-0$ //$NON-NLS-1$
 
 	/**
 	 * @generated NOT
@@ -126,13 +113,6 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 * @ordered
 	 */
 	protected LogMessage logMessage;
-
-	/**
-	 * Resource loading options.
-	 *
-	 * @generated NOT
-	 */
-	private static Map<Object, Object> resourceOptions;
 
 	/**
 	 * The API representation of this change package.
@@ -507,20 +487,11 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	public void add(AbstractOperation op) {
 
 		final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-		final Resource resource = createVirtualResource();
-		resource.getContents().add(op);
 
 		Optional<RandomAccessFile> maybeRandomAccessFile = Optional.absent();
 
 		try {
-			outputStream.write(asBytes(XmlTags.OPERATIONS_START_TAG + XmlTags.NEWLINE));
-
-			final XMLHelperImpl helper = new XMLHelperImpl((XMLResource) resource);
-			final XMLSaveImpl save = new XMLSaveImpl(helper);
-			save.save((XMLResource) resource, outputStream, resourceOptions());
-			// resource.save(outputStream, resourceOptions());
-
-			outputStream.write(asBytes(XmlTags.OPERATIONS_END_TAG + XmlTags.NEWLINE));
+			OperationFileWriter.writeOperation(outputStream, op);
 
 			final RandomAccessFile randomAccessFile = new RandomAccessFile(getTempFilePath(), "rw"); //$NON-NLS-1$
 			maybeRandomAccessFile = Optional.of(randomAccessFile);
@@ -616,31 +587,8 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 *
 	 * @generated NOT
 	 */
-	private static Map<Object, Object> resourceOptions() {
-		if (resourceOptions == null) {
-			resourceOptions = new LinkedHashMap<Object, Object>();
-			resourceOptions.put(XMLResource.OPTION_DECLARE_XML, Boolean.FALSE);
-			resourceOptions.put(XMLResource.OPTION_RECORD_ANY_TYPE_NAMESPACE_DECLARATIONS, Boolean.TRUE);
-		}
-		return resourceOptions;
-	}
-
-	/**
-	 *
-	 * @generated NOT
-	 */
 	private static byte[] asBytes(String s) {
 		return s.getBytes();
-	}
-
-	/**
-	 *
-	 * @generated NOT
-	 */
-	private static Resource createVirtualResource() {
-		final ResourceSet resourceSet = new ResourceSetImpl();
-		resourceSet.setResourceFactoryRegistry(new ResourceFactoryRegistry());
-		return resourceSet.createResource(VIRTUAL_URI);
 	}
 
 	/**
