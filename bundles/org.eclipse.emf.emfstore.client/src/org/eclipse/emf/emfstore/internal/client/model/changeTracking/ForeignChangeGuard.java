@@ -148,6 +148,15 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 	private static final String E_NOTIFY = "eNotify"; //$NON-NLS-1$
 	private static final String NOTIFY_CHANGED = "notifyChanged"; //$NON-NLS-1$
 	private static final StackWalker WALKER = StackWalker.getInstance();
+	/*
+	 * The frames where the update starts changing the project. A listener's change nests inside a
+	 * notification that EMFStore caused above one of these, so the walk stops there instead of walking
+	 * the caller's whole stack for every notification of an update. It also keeps an update that was
+	 * itself started from a listener from counting EMFStore's own changes as foreign.
+	 */
+	private static final String UPDATE_CLASS = "org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase"; //$NON-NLS-1$
+	private static final String APPLY_CHANGES = "applyChanges"; //$NON-NLS-1$
+	private static final String ROLL_BACK = "rollBack"; //$NON-NLS-1$
 
 	private final ForeignChangeMode mode;
 	private final List<ForeignChange> changes = new ArrayList<ForeignChange>();
@@ -345,6 +354,10 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 		String nearest = null;
 		for (final StackFrame frame : (Iterable<StackFrame>) frames::iterator) {
 			final String method = frame.getMethodName();
+			if ((APPLY_CHANGES.equals(method) || ROLL_BACK.equals(method))
+				&& UPDATE_CLASS.equals(frame.getClassName())) {
+				return null;
+			}
 			if (E_NOTIFY.equals(method)) {
 				eNotifyFrames++;
 				if (eNotifyFrames == 2) {
