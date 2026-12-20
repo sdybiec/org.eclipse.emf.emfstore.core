@@ -38,7 +38,6 @@ import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.OrgUnitPrope
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryQuery;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
@@ -345,42 +344,6 @@ public class HttpConnectionManager extends AbstractConnectionManager<HttpClientM
 	public String getVersion(SessionId sessionId) throws ESException {
 		return getConnectionProxy(sessionId)
 			.callWithResult("getVersion", String.class, sessionId); //$NON-NLS-1$
-	}
-
-	/**
-	 *
-	 * {@inheritDoc}
-	 *
-	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#uploadChangePackageFragment(org.eclipse.emf.emfstore.internal.server.model.SessionId,
-	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId,
-	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope)
-	 */
-	public String uploadChangePackageFragment(SessionId sessionId, ProjectId projectId,
-		ChangePackageEnvelope envelope) throws ESException {
-		return getConnectionProxy(sessionId)
-			.callWithResult("uploadChangePackageFragment", String.class, //$NON-NLS-1$
-				sessionId,
-				projectId,
-				envelope);
-	}
-
-	/**
-	 *
-	 * {@inheritDoc}
-	 *
-	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#downloadChangePackageFragment(org.eclipse.emf.emfstore.internal.server.model.SessionId,
-	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId, java.lang.String, int)
-	 */
-	public ChangePackageEnvelope downloadChangePackageFragment(SessionId sessionId, ProjectId projectId, String proxyId,
-		int fragmentIndex)
-		throws ESException {
-		return getConnectionProxy(sessionId)
-			.callWithResult("downloadChangePackageFragment", //$NON-NLS-1$
-				ChangePackageEnvelope.class,
-				sessionId,
-				projectId,
-				proxyId,
-				fragmentIndex);
 	}
 
 	/**

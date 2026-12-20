@@ -54,9 +54,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChange
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningPackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.FileBasedChangePackageImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.ChangePackageImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
-import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
@@ -156,6 +154,7 @@ public final class WireFormat {
 	private static final byte FILE_CHUNK = 8;
 	private static final byte FILE_TRANSFER_INFORMATION = 9;
 	private static final byte EOBJECT_XMI = 10;
+	private static final byte CHANGE_PACKAGE_FILE = 11;
 
 	private static final int MAX_LIST_SIZE = 10000000;
 	private static final int DIRECT_READ_LIMIT = 1 << 20;
@@ -218,6 +217,9 @@ public final class WireFormat {
 			for (final Object item : array) {
 				writeValue(out, item, encoding);
 			}
+		} else if (value instanceof FileBasedChangePackage) {
+			out.writeByte(CHANGE_PACKAGE_FILE);
+			ChangePackageFileTransfer.write(out, (FileBasedChangePackage) value, encoding);
 		} else if (value instanceof EObject && encoding == ObjectEncoding.XMI) {
 			out.writeByte(EOBJECT_XMI);
 			writeEObjectXmi(out, (EObject) value);
@@ -288,6 +290,8 @@ public final class WireFormat {
 			return readEObject(in, files);
 		case EOBJECT_XMI:
 			return toFileIfLarge(readEObjectXmi(in), files);
+		case CHANGE_PACKAGE_FILE:
+			return ChangePackageFileTransfer.read(in, files);
 		case FILE_CHUNK:
 			final FileTransferInformation information = readFileTransferInformation(in);
 			final boolean last = in.readBoolean();
@@ -449,11 +453,7 @@ public final class WireFormat {
 	private static void writeEObject(DataOutputStream out, EObject value) throws IOException {
 		final ChunkedOutputStream frames = new ChunkedOutputStream(out);
 		final StreamingWriter writer = new StreamingWriter(frames, value instanceof IdEObjectCollection);
-		if (value instanceof FileBasedChangePackage) {
-			writer.writeFileBased((FileBasedChangePackage) value);
-		} else {
-			writer.writeRoot((InternalEObject) value);
-		}
+		writer.writeRoot((InternalEObject) value);
 		writer.flush();
 		frames.finish();
 
@@ -491,7 +491,7 @@ public final class WireFormat {
 		}
 		final EObject result = resource.getContents().get(0);
 		if (result instanceof FileBasedChangePackage) {
-			throw new IOException("File based change packages must be sent in fragments"); //$NON-NLS-1$
+			throw new IOException("A file based change package must be sent as its file"); //$NON-NLS-1$
 		}
 
 		final int idCount = in.readInt();
@@ -564,13 +564,10 @@ public final class WireFormat {
 
 	/*
 	 * XMI travels in the same frames. A collection's element ids are written inline, as xmi:id attributes, so they
-	 * can be read in the text. XMI needs the object in a resource of its own, so it is copied first, and a file based
-	 * change package is read into memory.
+	 * can be read in the text. XMI needs the object in a resource of its own, so it is copied first.
 	 */
 	private static void writeEObjectXmi(DataOutputStream out, EObject value) throws IOException {
-		final EObject source = value instanceof FileBasedChangePackage
-			? ((FileBasedChangePackage) value).toInMemoryChangePackage()
-			: value;
+		final EObject source = value;
 		final XMIResource resource = new XMIResourceImpl(ModelUtil.VIRTUAL_URI);
 		new ResourceSetImpl().getResources().add(resource);
 		final EObject copy = ModelUtil.clone(source);
@@ -613,7 +610,7 @@ public final class WireFormat {
 		}
 		final EObject result = resource.getContents().get(0);
 		if (result instanceof FileBasedChangePackage) {
-			throw new IOException("File based change packages must be sent in fragments"); //$NON-NLS-1$
+			throw new IOException("A file based change package must be sent as its file"); //$NON-NLS-1$
 		}
 		if (result instanceof IdEObjectCollection) {
 			final Map<EObject, String> sentIds = new IdentityHashMap<EObject, String>();
@@ -707,17 +704,14 @@ public final class WireFormat {
 	 * EMF's writer keeps the objects it has written in a hash map, and some EMFStore classes, such as model element
 	 * ids, are equal when their content is; two equal ids in one change package would be written as one object and
 	 * one of them lost. This writer tells objects apart by identity. It writes objects inside the tree being sent in
-	 * full, as a copy in its own resource would be, and objects outside it as references by URI. For a file based
-	 * change package it reads the operations from disk one at a time and forgets each after writing it, so memory
-	 * stays bounded by the largest single operation.
+	 * full, as a copy in its own resource would be, and objects outside it as references by URI. A change package's
+	 * operations are each forgotten once written, so memory stays bounded by the largest single operation.
 	 */
 	public static final class StreamingWriter extends BinaryResourceImpl.EObjectOutputStream {
 
 		private final IndexMap index;
 		private InternalEObject root;
 		private InternalEObject current;
-		private FileBasedChangePackage fileBased;
-		private StreamedChangePackage header;
 
 		/**
 		 * Creates a writer. Model objects are normally written through
@@ -743,21 +737,6 @@ public final class WireFormat {
 			root = value;
 			writeCompressedInt(1);
 			saveEObject(value, Check.NOTHING);
-		}
-
-		/**
-		 * Writes a file based change package as an in-memory one, reading its operations from disk one at a time.
-		 *
-		 * @param changePackage the change package
-		 * @throws IOException if reading or writing fails
-		 */
-		public void writeFileBased(FileBasedChangePackage changePackage) throws IOException {
-			fileBased = changePackage;
-			header = new StreamedChangePackage();
-			if (changePackage.getLogMessage() != null) {
-				header.setLogMessage(ModelUtil.clone(changePackage.getLogMessage()));
-			}
-			writeRoot(header);
 		}
 
 		/**
@@ -803,46 +782,13 @@ public final class WireFormat {
 				super.saveFeatureValue(internalEObject, value, featureID, eStructuralFeatureData);
 				return;
 			}
-			if (fileBased == null) {
-				// operations stand alone, as in a change package file; each is forgotten once written, so a
-				// receiver can write them to a file as they arrive and forget them too
-				final List<AbstractOperation> operations = ((ChangePackage) root).getOperations();
-				writeCompressedInt(operations.size());
-				for (final AbstractOperation operation : operations) {
-					writeOperation(operation);
-				}
-				return;
+			// operations stand alone, as in a change package file; each is forgotten once written, so a receiver can
+			// write them to a file as they arrive and forget them too
+			final List<AbstractOperation> operations = ((ChangePackage) root).getOperations();
+			writeCompressedInt(operations.size());
+			for (final AbstractOperation operation : operations) {
+				writeOperation(operation);
 			}
-			// the operations are read from disk one at a time and forgotten once written
-			writeCompressedInt(fileBased.size());
-			int written = 0;
-			final ESCloseableIterable<AbstractOperation> operations = fileBased.operations();
-			try {
-				for (final AbstractOperation operation : operations.iterable()) {
-					writeOperation(operation);
-					written++;
-				}
-			} finally {
-				operations.close();
-			}
-			if (written != fileBased.size()) {
-				throw new IOException("The change package file holds " + written //$NON-NLS-1$
-					+ " operations but reported " + fileBased.size()); //$NON-NLS-1$
-			}
-		}
-	}
-
-	/**
-	 * An empty in-memory change package standing in for a file based one: its operations are written from the file.
-	 */
-	private static final class StreamedChangePackage extends ChangePackageImpl {
-
-		StreamedChangePackage() {
-		}
-
-		@Override
-		public boolean eIsSet(int featureID) {
-			return featureID == VersioningPackage.CHANGE_PACKAGE__OPERATIONS || super.eIsSet(featureID);
 		}
 	}
 

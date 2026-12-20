@@ -44,7 +44,6 @@ import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
-import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat.ObjectEncoding;
@@ -215,41 +214,189 @@ public class WireFormatTest {
 	}
 
 	@Test
-	public void fileBasedChangePackageIsSentFromDisk() throws Exception {
-		final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
-		changePackage.initialize(FileUtil.createLocationForTemporaryChangePackage());
-		try {
-			final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
-			message.setMessage("many changes"); //$NON-NLS-1$
-			changePackage.setLogMessage(message);
-			final int count = 500;
-			for (int i = 0; i < count; i++) {
-				final AttributeOperation operation = OperationsFactory.eINSTANCE.createAttributeOperation();
-				operation.setModelElementId(
-					org.eclipse.emf.emfstore.internal.common.model.ModelFactory.eINSTANCE.createModelElementId());
-				operation.setFeatureName("name"); //$NON-NLS-1$
-				operation.setNewValue("value " + i); //$NON-NLS-1$
-				changePackage.add(operation);
-			}
+	public void changePackageWriterForgetsOperations() throws Exception {
+		// the writer forgets each operation once written, so what it holds does not grow with the size
+		final StreamingWriter writer = new StreamingWriter(new ByteArrayOutputStream(), false);
+		writer.writeRoot((org.eclipse.emf.ecore.InternalEObject) changePackage(500));
+		writer.flush();
+		assertTrue("remembered at most " + writer.getPeakRemembered(), writer.getPeakRemembered() < 10); //$NON-NLS-1$
+	}
 
-			final AbstractChangePackage copy = (AbstractChangePackage) roundTrip(changePackage);
-
-			assertTrue(copy instanceof ChangePackage);
-			assertEquals("many changes", copy.getLogMessage().getMessage()); //$NON-NLS-1$
-			final List<AbstractOperation> operations = ((ChangePackage) copy).getOperations();
-			assertEquals(count, operations.size());
-			for (int i = 0; i < count; i++) {
-				assertEquals("value " + i, ((AttributeOperation) operations.get(i)).getNewValue()); //$NON-NLS-1$
-			}
-
-			// the writer forgets each operation once written, so what it holds does not grow with the size
-			final StreamingWriter writer = new StreamingWriter(new ByteArrayOutputStream(), false);
-			writer.writeFileBased(changePackage);
-			writer.flush();
-			assertTrue("remembered at most " + writer.getPeakRemembered(), writer.getPeakRemembered() < 10); //$NON-NLS-1$
-		} finally {
-			((org.eclipse.emf.emfstore.internal.server.model.versioning.impl.FileBasedChangePackageImpl) changePackage).delete();
+	private static FileBasedChangePackage fileBased(int count) throws IOException {
+		final FileBasedChangePackage changePackage = WireFormat.newTemporaryChangePackage(true);
+		final ChangePackage source = changePackage(count);
+		for (final AbstractOperation operation : source.getOperations()) {
+			changePackage.add(ModelUtil.clone(operation));
 		}
+		changePackage.setLogMessage(ModelUtil.clone(source.getLogMessage()));
+		return changePackage;
+	}
+
+	private static String text(String path) throws IOException {
+		return new String(java.nio.file.Files.readAllBytes(Paths.get(path)), StandardCharsets.UTF_8);
+	}
+
+	private static void assertOperations(int count, AbstractChangePackage changePackage) {
+		assertEquals("many changes", changePackage.getLogMessage().getMessage()); //$NON-NLS-1$
+		assertEquals(count, changePackage.size());
+		int i = 0;
+		final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+		try {
+			for (final AbstractOperation operation : operations.iterable()) {
+				assertEquals("value " + i++, ((AttributeOperation) operation).getNewValue()); //$NON-NLS-1$
+			}
+		} finally {
+			operations.close();
+		}
+		assertEquals(count, i);
+	}
+
+	@Test
+	public void fileBasedChangePackageIsSentAsItsFile() throws Exception {
+		final FileBasedChangePackage original = fileBased(500);
+		final Files files = new Files(0);
+		try {
+			final Object received = roundTrip(original, files);
+
+			assertTrue(received instanceof FileBasedChangePackage);
+			final FileBasedChangePackage copy = (FileBasedChangePackage) received;
+			assertOperations(500, copy);
+			assertEquals(text(original.getTempFilePath()), text(copy.getFilePath()));
+			assertEquals(text(original.getTempFilePath()), text(copy.getTempFilePath()));
+		} finally {
+			files.delete();
+			WireFormat.deleteFiles(original);
+		}
+	}
+
+	@Test
+	public void fileBasedChangePackageIsReadIntoMemory() throws Exception {
+		final FileBasedChangePackage original = fileBased(500);
+		try {
+			final Object received = roundTrip(original);
+
+			assertTrue(received instanceof ChangePackage);
+			assertOperations(500, (ChangePackage) received);
+		} finally {
+			WireFormat.deleteFiles(original);
+		}
+	}
+
+	@Test
+	public void smallFileBasedChangePackageStaysInMemory() throws Exception {
+		final FileBasedChangePackage original = fileBased(50);
+		final Files files = new Files(51);
+		try {
+			final Object received = roundTrip(original, files);
+
+			assertTrue(received instanceof ChangePackage);
+			assertOperations(50, (ChangePackage) received);
+			assertNoFilesLeft(files);
+		} finally {
+			files.delete();
+			WireFormat.deleteFiles(original);
+		}
+	}
+
+	@Test
+	public void emptyFileBasedChangePackageIsSent() throws Exception {
+		final FileBasedChangePackage original = fileBased(0);
+		final Files files = new Files(0);
+		try {
+			final Object received = roundTrip(original, files);
+
+			assertTrue(received instanceof FileBasedChangePackage);
+			assertOperations(0, (FileBasedChangePackage) received);
+		} finally {
+			files.delete();
+			WireFormat.deleteFiles(original);
+		}
+	}
+
+	private static void assertNoFilesLeft(Files files) {
+		for (final FileBasedChangePackage changePackage : files.created) {
+			assertTrue(!new File(changePackage.getFilePath()).exists());
+			assertTrue(!new File(changePackage.getTempFilePath()).exists());
+		}
+	}
+
+	/*
+	 * Sends a change package whose file was changed to the given text, and expects the receiver to refuse it.
+	 */
+	private void assertRefused(String reason, String text) throws Exception {
+		final FileBasedChangePackage original = fileBased(0);
+		final Files files = new Files(0);
+		try {
+			java.nio.file.Files.write(Paths.get(original.getTempFilePath()), text.getBytes(StandardCharsets.UTF_8));
+			final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			final DataOutputStream out = new DataOutputStream(bytes);
+			WireFormat.writeValue(out, original, encoding);
+			out.close();
+			try {
+				WireFormat.readValue(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())), files);
+				fail(reason + " was accepted"); //$NON-NLS-1$
+			} catch (final IOException expected) {
+				// refused
+			}
+			assertNoFilesLeft(files);
+		} finally {
+			files.delete();
+			WireFormat.deleteFiles(original);
+		}
+	}
+
+	@Test
+	public void forgedChangePackageFilesAreRefused() throws Exception {
+		final FileBasedChangePackage good = fileBased(2);
+		final String text;
+		try {
+			text = text(good.getTempFilePath());
+		} finally {
+			WireFormat.deleteFiles(good);
+		}
+		final String declaration = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"; //$NON-NLS-1$
+		assertTrue(text.startsWith(declaration));
+		final String rest = text.substring(declaration.length());
+		final String operationStart = "<operations>\n"; //$NON-NLS-1$
+		final int firstOperation = text.indexOf(operationStart);
+		final int firstOperationEnd = text.indexOf("</operations>\n") + "</operations>\n".length(); //$NON-NLS-1$ //$NON-NLS-2$
+		final String operation = text.substring(firstOperation + operationStart.length(),
+			firstOperationEnd - "</operations>\n".length()); //$NON-NLS-1$
+
+		// the unchanged text is accepted
+		final FileBasedChangePackage original = fileBased(0);
+		final Files files = new Files(0);
+		try {
+			java.nio.file.Files.write(Paths.get(original.getTempFilePath()), text.getBytes(StandardCharsets.UTF_8));
+			final Object received = roundTrip(original, files);
+			assertTrue(received instanceof FileBasedChangePackage);
+			assertEquals(2, ((FileBasedChangePackage) received).size());
+		} finally {
+			files.delete();
+			WireFormat.deleteFiles(original);
+		}
+
+		assertRefused("A document type", //$NON-NLS-1$
+			declaration + "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]>\n" + rest); //$NON-NLS-1$
+		assertRefused("Another first line", //$NON-NLS-1$
+			"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n" + rest); //$NON-NLS-1$
+		assertRefused("A truncated file", text.substring(0, text.length() - 20)); //$NON-NLS-1$
+		assertRefused("Text after the end", text + "\n<extra/>"); //$NON-NLS-1$ //$NON-NLS-2$
+		assertRefused("An operations tag on a shared line", //$NON-NLS-1$
+			text.substring(0, firstOperation) + "<operations>" + operation + "</operations>\n" //$NON-NLS-1$ //$NON-NLS-2$
+				+ text.substring(firstOperationEnd));
+		assertRefused("Two operations in one element", //$NON-NLS-1$
+			text.substring(0, firstOperation) + operationStart + operation + operation + "</operations>\n" //$NON-NLS-1$
+				+ text.substring(firstOperationEnd));
+		assertRefused("An empty operations element", //$NON-NLS-1$
+			text.substring(0, firstOperation) + operationStart + "</operations>\n" //$NON-NLS-1$
+				+ text.substring(firstOperationEnd));
+		assertRefused("Another element in the change package", //$NON-NLS-1$
+			text.substring(0, firstOperation) + "<logMessage/>\n" + text.substring(firstOperation)); //$NON-NLS-1$
+		assertRefused("A second change package", text.replace( //$NON-NLS-1$
+			"</org.eclipse.emf.emfstore.internal.server.model.versioning:ChangePackage>", //$NON-NLS-1$
+			"</org.eclipse.emf.emfstore.internal.server.model.versioning:ChangePackage>\n" //$NON-NLS-1$
+				+ rest.substring(rest.indexOf('\n') + 1)));
 	}
 
 	private static ChangePackage changePackage(int count) {

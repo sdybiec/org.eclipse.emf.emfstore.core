@@ -13,14 +13,12 @@ package org.eclipse.emf.emfstore.internal.server.model.versioning.operations.uti
 
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
@@ -58,20 +56,6 @@ public final class ChangePackageUtil {
 			.createFileBasedChangePackage();
 		fileBasedChangePackage.initialize(FileUtil.createLocationForTemporaryChangePackage());
 		return fileBasedChangePackage;
-	}
-
-	/**
-	 * Given a single change package, splits it into multiple fragments.
-	 *
-	 * @param changePackage
-	 *            the change package to be splitted
-	 * @param changePackageFragmentSize
-	 *            the max number of operations a single fragment may consists of
-	 * @return an iterator for the created fragments
-	 */
-	public static Iterator<ChangePackageEnvelope> splitChangePackage(final FileBasedChangePackage changePackage,
-		final int changePackageFragmentSize) {
-		return new ChangePackageSplittingIterator(changePackageFragmentSize, changePackage);
 	}
 
 	/**

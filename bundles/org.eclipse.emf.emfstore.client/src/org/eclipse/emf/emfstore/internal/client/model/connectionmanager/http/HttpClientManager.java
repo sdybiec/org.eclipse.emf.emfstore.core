@@ -41,22 +41,10 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutExcept
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
-import java.io.File;
-import java.io.FileWriter;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import org.eclipse.emf.emfstore.internal.common.ESCollections;
-import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
-import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageProxy;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.util.ChangePackageUtil;
-import com.google.common.base.Optional;
 
 /**
  * Sends server calls over the HTTP transport. Everything except the call itself, such as uploading and
@@ -163,150 +151,7 @@ public class HttpClientManager {
 
 	@SuppressWarnings("unchecked")
 	private <T> T executeCall(String methodName, Class<T> returnType, Object[] params) throws ESException {
-		final Object[] adjustedParams = adjustParameters(params);
-		final Object result = invoke(methodName, adjustedParams);
-		return (T) adjustResult(
-			ESCollections.find(params, SessionId.class),
-			ESCollections.find(params, ProjectId.class),
-			result);
-	}
-
-	private Object[] adjustParameters(final Object[] params) throws ESException {
-		if (!Configuration.getClientBehavior().getChangePackageFragmentSize().isPresent()) {
-			return params;
-		}
-
-		final Optional<SessionId> maybeSessionId = ESCollections.find(params, SessionId.class);
-		final Optional<ProjectId> maybeProjectId = ESCollections.find(params, ProjectId.class);
-
-		if (!maybeSessionId.isPresent() || !maybeProjectId.isPresent()) {
-			// do not attempt to split
-			return params;
-		}
-
-		for (int i = 0; i < params.length; i++) {
-			final Object param = params[i];
-			if (FileBasedChangePackage.class.isInstance(param) && !ChangePackageProxy.class.isInstance(param)) {
-				params[i] = uploadInFragments(
-					maybeSessionId.get(),
-					maybeProjectId.get(),
-					FileBasedChangePackage.class.cast(param));
-			}
-		}
-
-		return params;
-	}
-
-	@SuppressWarnings({ "rawtypes", "unchecked" })
-	private <T> T adjustResult(
-		final Optional<SessionId> maybeSessionId,
-		final Optional<ProjectId> maybeProjectId,
-		final T result) throws ESException {
-		if (result instanceof Object[]) {
-			final Object[] objects = (Object[]) result;
-			for (int i = 0; i < objects.length; i++) {
-				final Object item = objects[i];
-				objects[i] = adjustResult(maybeSessionId, maybeProjectId, item);
-			}
-			return (T) objects;
-		} else if (result instanceof List) {
-			final List l = (List) result;
-			for (int i = 0; i < l.size(); i++) {
-				l.set(i, adjustResult(maybeSessionId, maybeProjectId, l.get(i)));
-			}
-		} else if (result instanceof ChangePackageProxy) {
-			return (T) downloadAndResolveChangePackage((ChangePackageProxy) result, maybeSessionId, maybeProjectId);
-		}
-
-		return result;
-	}
-
-	private AbstractChangePackage downloadAndResolveChangePackage(final ChangePackageProxy proxy,
-		final Optional<SessionId> maybeSession, Optional<ProjectId> maybeProjectId) throws ESException {
-
-		if (!maybeSession.isPresent()) {
-			throw new ESException(Messages.HttpClientManager_NoValidSessionId);
-		}
-
-		if (!maybeProjectId.isPresent()) {
-			throw new ESException(Messages.HttpClientManager_NoValidProjectId);
-		}
-
-		int fragmentIndex = 0;
-		final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE
-			.createFileBasedChangePackage();
-		changePackage.initialize(FileUtil.createLocationForTemporaryChangePackage());
-		final File file = new File(changePackage.getTempFilePath());
-		FileWriter writer = null;
-		try {
-			writer = new FileWriter(file);
-
-			ChangePackageEnvelope envelope;
-			do {
-				envelope = executeCall("downloadChangePackageFragment", ChangePackageEnvelope.class, new Object[] { //$NON-NLS-1$
-					maybeSession.get(),
-					maybeProjectId.get(),
-					proxy.getId(),
-					fragmentIndex
-				});
-				for (final String s : envelope.getFragment()) {
-					writer.write(s + System.getProperty("line.separator")); //$NON-NLS-1$
-				}
-				fragmentIndex += 1;
-			} while (!envelope.isLast());
-		} catch (final IOException ex) {
-			throw new ESException(Messages.HttpClientManager_DownloadOfFragmentFailed, ex);
-		} finally {
-			if (writer != null) {
-				try {
-					writer.close();
-				} catch (final IOException ex) {
-					throw new ESException(Messages.HttpClientManager_DownloadOfFragmentFailed, ex);
-				}
-			}
-		}
-
-		try {
-			changePackage.setLogMessage(
-				ModelUtil.clone(proxy.getLogMessage()));
-			changePackage.save();
-		} catch (final IOException ex) {
-			throw new ESException(Messages.HttpClientManager_SaveChangePackageFailed, ex);
-		}
-		return changePackage;
-	}
-
-	private ChangePackageProxy uploadInFragments(SessionId sessionId,
-		ProjectId projectId, FileBasedChangePackage changePackage)
-		throws ESException {
-
-		// get() is guarded
-		final Iterator<ChangePackageEnvelope> envelopes = ChangePackageUtil.splitChangePackage(
-			changePackage,
-			Configuration.getClientBehavior().getChangePackageFragmentSize().get());
-
-		String proxyId = null;
-		while (envelopes.hasNext()) {
-			proxyId = uploadChangePackageFragment(
-				sessionId,
-				projectId,
-				envelopes.next());
-		}
-
-		final ChangePackageProxy proxy = VersioningFactory.eINSTANCE.createChangePackageProxy();
-		proxy.setLogMessage(ModelUtil.clone(changePackage.getLogMessage()));
-		proxy.setId(proxyId);
-		return proxy;
-	}
-
-	private String uploadChangePackageFragment(final SessionId sessionId,
-		final ProjectId projectId, final ChangePackageEnvelope envelope) throws ESException {
-		return (String) invoke("uploadChangePackageFragment", //$NON-NLS-1$
-			new Object[] {
-				sessionId,
-				projectId,
-				envelope
-			});
+		return (T) invoke(methodName, params);
 	}
 	/**
 	 * Sends one call and reads its result.
@@ -369,7 +214,7 @@ public class HttpClientManager {
 	private static boolean isLarge(Object[] params) {
 		for (final Object param : params) {
 			if (param instanceof AbstractChangePackage || param instanceof Project || param instanceof FileChunk
-				|| param instanceof ChangePackageEnvelope || param instanceof byte[]) {
+				|| param instanceof byte[]) {
 				return true;
 			}
 		}

@@ -34,7 +34,6 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.ChecksumErrorHandler;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 
-import com.google.common.base.Optional;
 
 /**
  * Configuration options that influence the behavior of the client.
@@ -86,11 +85,6 @@ public class Behavior {
 	public static final String USE_IN_MEMORY_CHANGE_PACKAGE = "useInMemoryChangePackage"; //$NON-NLS-1$
 
 	/**
-	 * Change package fragment size option identifier.
-	 */
-	public static final String CHANGEPACKAGE_FRAGMENT_SIZE = "changePackageFragmentationSize"; //$NON-NLS-1$
-
-	/**
 	 * Operation modifier option identifier.
 	 */
 	public static final String OPERATION_MODIFIER = "operationModifier"; //$NON-NLS-1$
@@ -140,7 +134,6 @@ public class Behavior {
 	private static Boolean isForceCommandsActive;
 	private static Boolean isDenyAddCutElementsToModelElementsFeatureActive;
 	private static Boolean isUseMemoryChangePackageActive;
-	private static Optional<Integer> changePackageFragmentSize;
 	private static ESOperationModifier operationModifier;
 	private static List<ESCopier> copierList;
 	private static ForeignChangeMode foreignChangeMode;
@@ -377,25 +370,6 @@ public class Behavior {
 	}
 
 	/**
-	 * Returns the change package fragments size.
-	 *
-	 * @return the fragment size in operations, or absent, if none configured
-	 */
-	public Optional<Integer> getChangePackageFragmentSize() {
-		if (changePackageFragmentSize == null) {
-			final Integer fragmentSize = new ESExtensionPoint(RESOURCE_OPTIONS_EXTENSION_POINT_NAME)
-				.getInteger(CHANGEPACKAGE_FRAGMENT_SIZE);
-			if (fragmentSize == null) {
-				changePackageFragmentSize = Optional.absent();
-			} else {
-				changePackageFragmentSize = Optional.of(fragmentSize);
-			}
-		}
-
-		return changePackageFragmentSize;
-	}
-
-	/**
 	 * Returns the operation modifier.
 	 *
 	 * @return the operation modifier in use
@@ -440,16 +414,6 @@ public class Behavior {
 		}
 
 		return selectedCopier;
-	}
-
-	/**
-	 * Sets the fragment size to be used when splitting change packages.
-	 *
-	 * @param fragmentSize
-	 *            the fragment size (operation count)
-	 */
-	public void setChangePackageFragmentSize(Optional<Integer> fragmentSize) {
-		changePackageFragmentSize = fragmentSize;
 	}
 
 	/**

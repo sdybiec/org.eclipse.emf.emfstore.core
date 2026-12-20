@@ -18,13 +18,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.emfstore.internal.common.APIUtil;
-import org.eclipse.emf.emfstore.internal.common.ESCollections;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -48,7 +45,6 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.AncestorVersion
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.DateVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.HeadVersionSpec;
@@ -67,10 +63,8 @@ import org.eclipse.emf.emfstore.server.auth.ESMethod.MethodId;
 import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
-import org.eclipse.emf.emfstore.server.model.ESSessionId;
 import org.eclipse.emf.emfstore.server.model.ESUser;
 
-import com.google.common.base.Optional;
 
 /**
  * This subinterface implements all version related functionality.
@@ -252,101 +246,6 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 			throw new BranchInfoMissingException(Messages.VersionSubInterfaceImpl_NoBranchInfo);
 		}
 		return branchInfo.getHead();
-	}
-
-	/**
-	 * Given a {@link ChangePackageEnvelope} which contains a change package fragment,
-	 * stores one or more fragments by attaching them to a session specific adapter.
-	 *
-	 * @param sessionId
-	 *            the {@link SessionId} belonging to the calling user
-	 * @param projectId
-	 *            the {@link ProjectId}
-	 * @param envelope
-	 *            the {@link ChangePackageEnvelope} containing the fragment
-	 * @return an ID identifying the stored fragment(s)
-	 * @throws ESException in case the fragment couldn't be stored
-	 */
-	@ESMethod(MethodId.UPLOADCHANGEPACKAGEFRAGMENT)
-	public String uploadChangePackageFragment(SessionId sessionId,
-		ProjectId projectId,
-		ChangePackageEnvelope envelope) throws ESException {
-
-		final String proxyId = generateProxyId(projectId.getId());
-
-		final ESSessionId resolvedSession = getAccessControl().getSessions().resolveSessionById(sessionId.getId());
-
-		if (resolvedSession == null) {
-			throw new ESException(
-				MessageFormat.format(
-					Messages.VersionSubInterfaceImpl_0, sessionId.getId()));
-		}
-
-		final SessionId session = APIUtil.toInternal(SessionId.class, resolvedSession);
-		final Optional<ChangePackageFragmentUploadAdapter> maybeAdapter = ESCollections.find(session.eAdapters(),
-			ChangePackageFragmentUploadAdapter.class);
-		ChangePackageFragmentUploadAdapter adapter;
-
-		if (!maybeAdapter.isPresent()) {
-			adapter = new ChangePackageFragmentUploadAdapter();
-			session.eAdapters().add(adapter);
-		} else {
-			adapter = maybeAdapter.get();
-		}
-
-		adapter.addFragment(proxyId, envelope.getFragment());
-		if (envelope.isLast()) {
-			adapter.markAsComplete(proxyId);
-		}
-
-		return proxyId;
-	}
-
-	/**
-	 * Fetches a single change package fragment.
-	 *
-	 * @param sessionId
-	 *            the {@link SessionId} representing the requesting user
-	 * @param projectId the {@link ProjectId} of the associated Project
-	 * @param proxyId
-	 *            the ID that identifies the list of stored fragments
-	 * @param fragmentIndex
-	 *            allows to request different change package fragments
-	 * @return a {@link ChangePackageEnvelope} containing the change package fragment
-	 * @throws ESException in case the mandatory session adapter is missing
-	 */
-	@ESMethod(MethodId.DOWNLOADCHANGEPACKAGEFRAGMENT)
-	public ChangePackageEnvelope downloadChangePackageFragment(SessionId sessionId, ProjectId projectId, String proxyId,
-		int fragmentIndex)
-		throws ESException {
-
-		final ESSessionId resolvedSession = getAccessControl().getSessions().resolveSessionById(sessionId.getId());
-		final SessionId session = APIUtil.toInternal(SessionId.class, resolvedSession);
-		final Optional<ChangePackageFragmentProviderAdapter> maybeAdapter = ESCollections.find(session.eAdapters(),
-			ChangePackageFragmentProviderAdapter.class);
-
-		if (!maybeAdapter.isPresent()) {
-			throw new ESException(Messages.VersionSubInterfaceImpl_ChangePackageFragmentProviderAdapterMissing
-				+ sessionId);
-		}
-
-		final ChangePackageFragmentProviderAdapter adapter = maybeAdapter.get();
-		final ChangePackageEnvelope envelope = VersioningFactory.eINSTANCE.createChangePackageEnvelope();
-		final List<String> fragment = adapter.getFragment(proxyId, fragmentIndex);
-
-		envelope.getFragment().addAll(fragment);
-		envelope.setFragmentCount(adapter.getFragmentSize(proxyId));
-		envelope.setFragmentIndex(fragmentIndex);
-
-		if (envelope.isLast()) {
-			adapter.markAsConsumed(proxyId);
-		}
-
-		return envelope;
-	}
-
-	private String generateProxyId(String projectId) {
-		return UUID.nameUUIDFromBytes(projectId.getBytes()).toString();
 	}
 
 	/**

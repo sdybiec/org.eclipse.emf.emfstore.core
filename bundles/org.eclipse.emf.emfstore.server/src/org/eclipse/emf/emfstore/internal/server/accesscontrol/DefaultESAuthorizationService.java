@@ -87,15 +87,13 @@ public class DefaultESAuthorizationService implements ESAuthorizationService {
 			MethodId.GETHISTORYINFO,
 			MethodId.GETCHANGES,
 			MethodId.RESOLVEVERSIONSPEC,
-			MethodId.DOWNLOADFILECHUNK,
-			MethodId.DOWNLOADCHANGEPACKAGEFRAGMENT);
+			MethodId.DOWNLOADFILECHUNK);
 
 		addAccessMapping(AccessLevel.PROJECT_WRITE,
 			MethodId.SETEMFPROPERTIES,
 			MethodId.TRANSMITPROPERTY,
 			MethodId.UPLOADFILECHUNK,
 			MethodId.CREATEVERSION,
-			MethodId.UPLOADCHANGEPACKAGEFRAGMENT,
 			MethodId.DELETEFILE,
 			MethodId.GETBRANCHES,
 			MethodId.ACQUIREPROJECTLEASE,

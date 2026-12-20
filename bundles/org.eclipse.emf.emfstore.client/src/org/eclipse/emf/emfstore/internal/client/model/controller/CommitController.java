@@ -33,6 +33,7 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ModelElementIdToEObjectMappingImpl;
@@ -389,13 +390,21 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 	}
 
 	/**
-	 * Copies the local changes, holding the editing domain so that no edit is recorded meanwhile.
+	 * Copies the local changes, holding the editing domain so that no edit is recorded meanwhile. A file based change
+	 * package is copied as its file, without reading its operations.
 	 */
 	private AbstractChangePackage snapshot(final AbstractChangePackage changePackage) {
 		return RunESCommand.runWithResult(new Callable<AbstractChangePackage>() {
 			public AbstractChangePackage call() throws Exception {
-				final AbstractChangePackage copy = ChangePackageUtil.createChangePackage(
-					!(changePackage instanceof FileBasedChangePackage));
+				if (changePackage instanceof FileBasedChangePackage) {
+					final FileBasedChangePackage source = (FileBasedChangePackage) changePackage;
+					final FileBasedChangePackage copy = (FileBasedChangePackage) ChangePackageUtil
+						.createChangePackage(false);
+					FileUtil.copyFile(new File(source.getTempFilePath()), new File(copy.getTempFilePath()));
+					copy.setLogMessage(ModelUtil.clone(source.getLogMessage()));
+					return copy;
+				}
+				final AbstractChangePackage copy = ChangePackageUtil.createChangePackage(true);
 				final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
 				try {
 					for (final AbstractOperation operation : operations.iterable()) {
