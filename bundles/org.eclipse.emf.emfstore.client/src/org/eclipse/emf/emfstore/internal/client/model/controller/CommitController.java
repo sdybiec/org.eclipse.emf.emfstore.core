@@ -60,6 +60,9 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 
 	private static final String LOGGING_PREFIX = "COMMIT"; //$NON-NLS-1$
 
+	/** How old the head check may be before commit checks again just before sending. */
+	private static final long RECHECK_AFTER_MS = 1000L;
+
 	private final String logMessage;
 	private final ESCommitCallback callback;
 	private final BranchVersionSpec branch;
@@ -168,7 +171,11 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 
 		getProgressMonitor().subTask(Messages.CommitController_ResolvingNewVersion);
 
-		checkForCommitPreconditions(branch, getProgressMonitor());
+		// Under a lease the sync has just updated to the head, and no one else can commit meanwhile
+		if (leaseToken == null || branch != null) {
+			checkForCommitPreconditions(branch, getProgressMonitor());
+		}
+		final long checkedAt = System.currentTimeMillis();
 
 		getProgressMonitor().worked(10);
 		getProgressMonitor().subTask(Messages.CommitController_GatheringChanges);
@@ -210,27 +217,66 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 
 		getProgressMonitor().subTask(Messages.CommitController_SendingChangesToServer);
 
-		// check again if an update is required
-		final boolean updatePerformed = checkForCommitPreconditions(branch, getProgressMonitor());
-		// present changes again if update was performed
-		if (updatePerformed) {
-			getProgressMonitor().subTask("Presenting Changes"); //$NON-NLS-1$
-			if (!callback.inspectChanges(getProjectSpace().toAPI(),
-				localChangePackage.toAPI(),
-				idToEObjectMapping.toAPI())
-				|| getProgressMonitor().isCanceled()) {
-				EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX,
-					"Stopping commit because updated project was vetoed.", getProjectSpace(), branch, getUsersession()); //$NON-NLS-1$
+		// Check again only if the first answer may be stale, for example after a user inspected the changes. The
+		// server refuses a commit whose base is not the head anyway, and that is handled below; checking first
+		// only avoids sending the changes for nothing.
+		if (branch != null || leaseToken == null && System.currentTimeMillis() - checkedAt > RECHECK_AFTER_MS) {
+			if (checkForCommitPreconditions(branch, getProgressMonitor())
+				&& !presentChangesAgain(branch, localChangePackage, idToEObjectMapping)) {
 				return getProjectSpace().getBaseVersion();
 			}
 		}
 
-		return commitAfterUpdate(branch, localChangePackage);
+		PrimaryVersionSpec newBaseVersion;
+		for (;;) {
+			try {
+				newBaseVersion = performCommit(branch, localChangePackage);
+				break;
+			} catch (final ESUpdateRequiredException e) {
+				// another client committed since the check: the same choice the check would have offered
+				if (!updateAfterRefusal(branch, e)) {
+					throw e;
+				}
+				if (!presentChangesAgain(branch, localChangePackage, idToEObjectMapping)) {
+					return getProjectSpace().getBaseVersion();
+				}
+			}
+		}
+		return commitAfterUpdate(branch, newBaseVersion);
+	}
+
+	private boolean updateAfterRefusal(BranchVersionSpec branch, ESUpdateRequiredException refusal)
+		throws ESException {
+		if (leaseToken != null || branch != null) {
+			// the sync updates within its lease and retries
+			return false;
+		}
+		final PrimaryVersionSpec before = getProjectSpace().getBaseVersion();
+		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Update required", getProjectSpace(), branch, //$NON-NLS-1$
+			getUsersession());
+		if (!callback.baseVersionOutOfDate(getProjectSpace().toAPI(), getProgressMonitor())) {
+			return false;
+		}
+		// a callback that agreed but did not update would be refused again
+		return !before.equals(getProjectSpace().getBaseVersion());
+	}
+
+	private boolean presentChangesAgain(BranchVersionSpec branch, AbstractChangePackage localChangePackage,
+		ModelElementIdToEObjectMappingImpl idToEObjectMapping) {
+		getProgressMonitor().subTask("Presenting Changes"); //$NON-NLS-1$
+		if (!callback.inspectChanges(getProjectSpace().toAPI(),
+			localChangePackage.toAPI(),
+			idToEObjectMapping.toAPI())
+			|| getProgressMonitor().isCanceled()) {
+			EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX,
+				"Stopping commit because updated project was vetoed.", getProjectSpace(), branch, getUsersession()); //$NON-NLS-1$
+			return false;
+		}
+		return true;
 	}
 
 	private PrimaryVersionSpec commitAfterUpdate(final BranchVersionSpec branch,
-		final AbstractChangePackage localChangePackage) throws ESException {
-		final PrimaryVersionSpec newBaseVersion = performCommit(branch, localChangePackage);
+		final PrimaryVersionSpec newBaseVersion) throws ESException {
 
 		// TODO reimplement with ObserverBus and think about subtasks for commit
 		getProgressMonitor().worked(35);

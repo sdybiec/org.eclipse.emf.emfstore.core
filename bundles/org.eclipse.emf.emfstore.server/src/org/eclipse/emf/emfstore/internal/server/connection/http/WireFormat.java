@@ -385,7 +385,7 @@ public final class WireFormat {
 	/**
 	 * Reads an error written by {@link #writeError(DataOutputStream, Throwable)} and turns it into an exception.
 	 * Only subclasses of {@link ESException} from EMFStore's own packages are created, and only through a
-	 * constructor that takes the message. Any other class name gives a plain {@link ESException}.
+	 * constructor that takes the message, or the sent class's own default constructor. Any other class name gives a plain {@link ESException}.
 	 *
 	 * @param in the stream
 	 * @return the exception
@@ -402,12 +402,22 @@ public final class WireFormat {
 			try {
 				Class<?> type = Class.forName(className, false, WireFormat.class.getClassLoader());
 				while (type != null && ESException.class.isAssignableFrom(type)) {
+					final boolean exact = type.getName().equals(className);
 					try {
 						final java.lang.reflect.Constructor<?> constructor = type.getConstructor(String.class);
 						// a subclass without a message constructor becomes its nearest superclass that has one
-						final String text = type.getName().equals(className) ? message : className + ": " + message; //$NON-NLS-1$
+						final String text = exact ? message : className + ": " + message; //$NON-NLS-1$
 						return (ESException) constructor.newInstance(text);
 					} catch (final NoSuchMethodException ex) {
+						// the sent class itself may only have a default constructor with a fixed message, such as
+						// ESUpdateRequiredException, which callers catch by type
+						if (exact) {
+							try {
+								return (ESException) type.getConstructor().newInstance();
+							} catch (final NoSuchMethodException none) {
+								// fall back to a superclass
+							}
+						}
 						type = type.getSuperclass();
 					}
 				}

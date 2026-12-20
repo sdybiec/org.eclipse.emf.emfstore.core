@@ -63,6 +63,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Crea
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -618,6 +619,12 @@ public class WireFormatTest {
 		final ESException error = errorRoundTrip(new AccessControlException("denied")); //$NON-NLS-1$
 		assertEquals(AccessControlException.class, error.getClass());
 		assertEquals("denied", error.getMessage()); //$NON-NLS-1$
+	}
+
+	@Test
+	public void exceptionWithOnlyADefaultConstructorKeepsItsType() throws IOException {
+		final ESException error = errorRoundTrip(new ESUpdateRequiredException());
+		assertEquals(ESUpdateRequiredException.class, error.getClass());
 	}
 
 	@Test
