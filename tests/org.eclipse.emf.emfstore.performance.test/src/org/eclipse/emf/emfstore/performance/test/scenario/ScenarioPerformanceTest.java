@@ -42,6 +42,7 @@ import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithServer;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Delete;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.performance.test.scenario.LatencyProxy.Traffic;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
@@ -51,7 +52,9 @@ import org.junit.Test;
 
 /**
  * Runs typical client operations against a real server through a {@link LatencyProxy} and records time,
- * round trips, bytes on the wire and client allocation for each.
+ * round trips, bytes on the wire and allocation for each. Allocation is measured twice: on the calling thread, which
+ * is the client's own work unless it hands work to other threads, and in the whole JVM, which also counts helper
+ * threads and the in-process server.
  * <p>
  * The scenarios use only EMFStore's public API, so this class compiles and runs unchanged against
  * EMFStore 1.9.0 (the {@code baseline-1.9.0} branch) and against this fork. Sync exists only in the
@@ -75,6 +78,8 @@ import org.junit.Test;
  * <li>{@code emfstore.perf.limits}: a properties file of upper limits, as {@code <scenario>.roundTrips},
  * {@code <scenario>.bytes} (both directions) and {@code <scenario>.connections}; the test fails if a
  * scenario goes over one</li>
+ * <li>{@code emfstore.perf.requireTransactional}: if {@code true}, the test fails unless the workspace uses a
+ * transactional editing domain, so a TED run cannot silently measure the plain one</li>
  * </ul>
  */
 public class ScenarioPerformanceTest extends ESTestWithServer {
@@ -130,6 +135,10 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		final int changes = intSetting("changes", 10); //$NON-NLS-1$
 		final int largeChanges = intSetting("largeChanges", 1000); //$NON-NLS-1$
 		final int repetitions = intSetting("repetitions", 3); //$NON-NLS-1$
+		if (Boolean.parseBoolean(setting("requireTransactional", "false"))) { //$NON-NLS-1$ //$NON-NLS-2$
+			assertTrue("Expected a transactional editing domain, found " + editingDomain(), //$NON-NLS-1$
+				isTransactional());
+		}
 
 		final ESServer server = ESServer.FACTORY.createServer(ServerUtil.localhost(), proxy.getPort(),
 			"emfstore test certificate (do not use in production!)"); //$NON-NLS-1$
@@ -311,10 +320,12 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		final long thread = Thread.currentThread().getId();
 		final Traffic before = proxy.snapshot();
 		final long allocatedBefore = threads.getThreadAllocatedBytes(thread);
+		final long totalBefore = threads.getTotalThreadAllocatedBytes();
 		final long start = System.nanoTime();
 		work.call();
 		final long nanos = System.nanoTime() - start;
 		final long allocated = threads.getThreadAllocatedBytes(thread) - allocatedBefore;
+		final long total = threads.getTotalThreadAllocatedBytes() - totalBefore;
 		final Traffic traffic = proxy.snapshot().minus(before);
 		if (!record) {
 			return;
@@ -324,7 +335,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			list = new ArrayList<Measurement>();
 			results.put(scenario, list);
 		}
-		list.add(new Measurement(nanos, traffic, allocated));
+		list.add(new Measurement(nanos, traffic, allocated, total));
 	}
 
 	private Measurement last(String scenario) {
@@ -353,6 +364,31 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		return summaries;
 	}
 
+	private static String editingDomain() {
+		return ESWorkspaceProviderImpl.getInstance().getEditingDomain().getClass().getName();
+	}
+
+	/** Whether the workspace's editing domain is EMF's transactional one, found by name to need no import. */
+	private static boolean isTransactional() {
+		return implementsByName(ESWorkspaceProviderImpl.getInstance().getEditingDomain().getClass(),
+			"org.eclipse.emf.transaction.TransactionalEditingDomain"); //$NON-NLS-1$
+	}
+
+	private static boolean implementsByName(Class<?> type, String name) {
+		if (type == null) {
+			return false;
+		}
+		if (name.equals(type.getName())) {
+			return true;
+		}
+		for (final Class<?> i : type.getInterfaces()) {
+			if (implementsByName(i, name)) {
+				return true;
+			}
+		}
+		return implementsByName(type.getSuperclass(), name);
+	}
+
 	private void report(int elements, int changes, int largeChanges, int repetitions,
 		Map<String, Summary> summaries) throws IOException {
 		final String label = setting("label", "unnamed"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -364,14 +400,15 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		json.append("  \"changes\": ").append(changes).append(",\n"); //$NON-NLS-1$ //$NON-NLS-2$
 		json.append("  \"largeChanges\": ").append(largeChanges).append(",\n"); //$NON-NLS-1$ //$NON-NLS-2$
 		json.append("  \"repetitions\": ").append(repetitions).append(",\n"); //$NON-NLS-1$ //$NON-NLS-2$
+		json.append("  \"transactional\": ").append(isTransactional()).append(",\n"); //$NON-NLS-1$ //$NON-NLS-2$
 		json.append("  \"scenarios\": {"); //$NON-NLS-1$
 		String separator = "\n"; //$NON-NLS-1$
 		for (final Map.Entry<String, Summary> entry : summaries.entrySet()) {
 			final Summary s = entry.getValue();
 			System.out.println(String.format(Locale.ROOT,
-				"PERF %s %s %-14s time=%7.1fms roundTrips=%4d up=%9d down=%9d connections=%2d alloc=%11d%s", //$NON-NLS-1$
+				"PERF %s %s %-14s time=%7.1fms roundTrips=%4d up=%9d down=%9d connections=%2d alloc=%11d allocJvm=%11d%s", //$NON-NLS-1$
 				label, profile, entry.getKey(), s.medianMillis, s.roundTrips, s.bytesUp, s.bytesDown,
-				s.connections, s.allocatedBytes,
+				s.connections, s.allocatedBytes, s.allocatedBytesJvm,
 				s.retainedBytes < 0 ? "" : " retained=" + s.retainedBytes)); //$NON-NLS-1$ //$NON-NLS-2$
 			json.append(separator).append("    \"").append(entry.getKey()).append("\": {") //$NON-NLS-1$ //$NON-NLS-2$
 				.append(String.format(Locale.ROOT, "\"medianMillis\": %.2f", s.medianMillis)) //$NON-NLS-1$
@@ -380,7 +417,8 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 				.append(", \"bytesUp\": ").append(s.bytesUp) //$NON-NLS-1$
 				.append(", \"bytesDown\": ").append(s.bytesDown) //$NON-NLS-1$
 				.append(", \"connections\": ").append(s.connections) //$NON-NLS-1$
-				.append(", \"allocatedBytes\": ").append(s.allocatedBytes); //$NON-NLS-1$
+				.append(", \"allocatedBytes\": ").append(s.allocatedBytes) //$NON-NLS-1$
+				.append(", \"allocatedBytesJvm\": ").append(s.allocatedBytesJvm); //$NON-NLS-1$
 			if (s.retainedBytes >= 0) {
 				json.append(", \"retainedBytes\": ").append(s.retainedBytes); //$NON-NLS-1$
 			}
@@ -405,7 +443,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 
 	private static void checkLimits(Map<String, Summary> summaries) throws IOException {
 		final String path = setting("limits", null); //$NON-NLS-1$
-		if (path == null) {
+		if (path == null || path.trim().length() == 0) {
 			return;
 		}
 		final Properties limits = new Properties();
@@ -447,12 +485,14 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		private final long nanos;
 		private final Traffic traffic;
 		private final long allocatedBytes;
+		private final long allocatedBytesJvm;
 		private long retainedBytes = -1;
 
-		Measurement(long nanos, Traffic traffic, long allocatedBytes) {
+		Measurement(long nanos, Traffic traffic, long allocatedBytes, long allocatedBytesJvm) {
 			this.nanos = nanos;
 			this.traffic = traffic;
 			this.allocatedBytes = allocatedBytes;
+			this.allocatedBytesJvm = allocatedBytesJvm;
 		}
 	}
 
@@ -467,15 +507,18 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		private long bytesDown;
 		private long connections;
 		private long allocatedBytes;
+		private long allocatedBytesJvm;
 		private long retainedBytes = -1;
 
 		Summary(List<Measurement> measurements) {
 			final List<Long> times = new ArrayList<Long>();
 			final List<Long> allocations = new ArrayList<Long>();
+			final List<Long> jvmAllocations = new ArrayList<Long>();
 			final List<Long> retained = new ArrayList<Long>();
 			for (final Measurement m : measurements) {
 				times.add(m.nanos);
 				allocations.add(m.allocatedBytes);
+				jvmAllocations.add(m.allocatedBytesJvm);
 				if (m.retainedBytes >= 0) {
 					retained.add(m.retainedBytes);
 				}
@@ -487,6 +530,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			medianMillis = median(times) / 1e6;
 			minMillis = Collections.min(times) / 1e6;
 			allocatedBytes = (long) median(allocations);
+			allocatedBytesJvm = (long) median(jvmAllocations);
 			if (!retained.isEmpty()) {
 				retainedBytes = (long) median(retained);
 			}
