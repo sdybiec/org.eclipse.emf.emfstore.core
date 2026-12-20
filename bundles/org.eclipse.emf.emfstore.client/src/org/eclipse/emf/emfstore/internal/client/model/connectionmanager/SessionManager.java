@@ -24,9 +24,6 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerCallImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
-import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
-import org.eclipse.emf.emfstore.internal.common.ESRunnableWrapperProvider;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -126,21 +123,9 @@ public class SessionManager {
 			return ((ESUsersessionImpl) session).toInternalAPI();
 		}
 
-		// having isLoggedIn return true does not necessarily mean we have a
-		// session representation on the server side, which always must be the case
-		ESRunnableWrapperProvider.getInstance().embedInContext(new Runnable() {
-
-			public void run() {
-				try {
-					usersession.logIn();
-				} catch (final AccessControlException ex) {
-					WorkspaceUtil.logException(ex.getMessage(), ex);
-				} catch (final ESException ex) {
-					WorkspaceUtil.logException(ex.getMessage(), ex);
-				}
-			}
-		}).run();
-
+		// a session the client holds may have expired or been forgotten by a restarted server; the call then fails
+		// with SessionTimedOutException or UnknownSessionException and executeCall logs in again and retries, so
+		// there is no need to log in before every call
 		return usersession;
 	}
 

@@ -26,6 +26,7 @@ import org.junit.runners.Suite;
 	HttpTransportTest.class,
 	ProjectLeaseManagerTest.class,
 	IntegrationTest.class,
+	ServerCallCountTest.class,
 	AdminBrokerTests.class,
 	AllAccessControlTests.class,
 	BranchTests.class,
