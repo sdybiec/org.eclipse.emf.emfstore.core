@@ -15,9 +15,13 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
@@ -211,6 +215,77 @@ public class HttpTransportTest {
 		assertEquals(400, post(method, new byte[] { 127, 0, 0, 0 }));
 		assertEquals(404, post(WireFormat.PATH_PREFIX + "Nothing/echo", new byte[] { 0, 0, 0, 0 })); //$NON-NLS-1$
 		assertEquals(404, post(WireFormat.PATH_PREFIX + ENDPOINT + "/missing", new byte[] { 0, 0, 0, 0 })); //$NON-NLS-1$
+	}
+
+	@Test
+	public void objectsCanTravelAsXmi() throws ESException {
+		final String previous = System.getProperty(HttpClientManager.OBJECT_ENCODING_PROPERTY);
+		System.setProperty(HttpClientManager.OBJECT_ENCODING_PROPERTY, "xmi"); //$NON-NLS-1$
+		try {
+			final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
+			message.setMessage("as text"); //$NON-NLS-1$
+			final LogMessage echoed = client.callWithResult("echo", LogMessage.class, message); //$NON-NLS-1$
+			assertEquals("as text", echoed.getMessage()); //$NON-NLS-1$
+		} finally {
+			if (previous == null) {
+				System.clearProperty(HttpClientManager.OBJECT_ENCODING_PROPERTY);
+			} else {
+				System.setProperty(HttpClientManager.OBJECT_ENCODING_PROPERTY, previous);
+			}
+		}
+	}
+
+	@Test
+	public void serverAnswersInTheRequestedEncoding() throws Exception {
+		final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
+		message.setMessage("readable"); //$NON-NLS-1$
+		final ByteArrayOutputStream body = new ByteArrayOutputStream();
+		final DataOutputStream out = new DataOutputStream(body);
+		out.writeInt(1);
+		WireFormat.writeValue(out, message);
+		out.close();
+
+		final HttpsURLConnection connection = open(WireFormat.PATH_PREFIX + ENDPOINT + "/echo"); //$NON-NLS-1$
+		connection.setRequestMethod("POST"); //$NON-NLS-1$
+		connection.setRequestProperty(WireFormat.OBJECT_ENCODING_HEADER, "xmi"); //$NON-NLS-1$
+		connection.setDoOutput(true);
+		final OutputStream request = connection.getOutputStream();
+		request.write(body.toByteArray());
+		request.close();
+		try {
+			assertEquals(200, connection.getResponseCode());
+			final byte[] response = readAll(connection.getInputStream());
+			assertEquals(WireFormat.RESULT, response[0]);
+			assertEquals("XMI tag", 10, response[1]); //$NON-NLS-1$
+			final String text = new String(response, StandardCharsets.UTF_8);
+			assertTrue(text, text.contains("<?xml") && text.contains("readable")); //$NON-NLS-1$ //$NON-NLS-2$
+		} finally {
+			connection.disconnect();
+		}
+
+		final HttpsURLConnection unknown = open(WireFormat.PATH_PREFIX + ENDPOINT + "/echo"); //$NON-NLS-1$
+		unknown.setRequestMethod("POST"); //$NON-NLS-1$
+		unknown.setRequestProperty(WireFormat.OBJECT_ENCODING_HEADER, "json"); //$NON-NLS-1$
+		unknown.setDoOutput(true);
+		final OutputStream unknownRequest = unknown.getOutputStream();
+		unknownRequest.write(body.toByteArray());
+		unknownRequest.close();
+		try {
+			assertEquals(400, unknown.getResponseCode());
+		} finally {
+			unknown.disconnect();
+		}
+	}
+
+	private static byte[] readAll(InputStream in) throws IOException {
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final byte[] buffer = new byte[4096];
+		int n;
+		while ((n = in.read(buffer)) >= 0) {
+			bytes.write(buffer, 0, n);
+		}
+		in.close();
+		return bytes.toByteArray();
 	}
 
 	@Test

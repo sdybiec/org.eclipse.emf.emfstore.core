@@ -47,6 +47,12 @@ public class HttpClientManager extends XmlRpcClientManager {
 	private static final int CHUNK_SIZE = 64 * 1024;
 	private static final int MAX_ERROR_DETAIL = 2048;
 
+	/**
+	 * System property choosing how model objects are encoded: {@code binary} (the default) or {@code xmi}, which is
+	 * larger to hold in memory but readable when troubleshooting. The server answers in the same encoding.
+	 */
+	public static final String OBJECT_ENCODING_PROPERTY = "emfstore.connection.http.encoding"; //$NON-NLS-1$
+
 	private final String serverInterface;
 	private URL baseUrl;
 	private SSLSocketFactory socketFactory;
@@ -106,7 +112,17 @@ public class HttpClientManager extends XmlRpcClientManager {
 		}
 	}
 
+	private static WireFormat.ObjectEncoding objectEncoding() throws ESException {
+		final String name = System.getProperty(OBJECT_ENCODING_PROPERTY);
+		final WireFormat.ObjectEncoding encoding = WireFormat.ObjectEncoding.parse(name);
+		if (encoding == null) {
+			throw new ConnectionException("Unknown value of " + OBJECT_ENCODING_PROPERTY + ": " + name); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+		return encoding;
+	}
+
 	private void sendRequest(HttpURLConnection connection, Object[] params) throws ESException {
+		final WireFormat.ObjectEncoding encoding = objectEncoding();
 		try {
 			connection.setRequestMethod("POST"); //$NON-NLS-1$
 			connection.setDoOutput(true);
@@ -115,6 +131,7 @@ public class HttpClientManager extends XmlRpcClientManager {
 			connection.setRequestProperty("Content-Type", WireFormat.CONTENT_TYPE); //$NON-NLS-1$
 			connection.setRequestProperty("Content-Encoding", GZIP); //$NON-NLS-1$
 			connection.setRequestProperty("Accept-Encoding", GZIP); //$NON-NLS-1$
+			connection.setRequestProperty(WireFormat.OBJECT_ENCODING_HEADER, encoding.name().toLowerCase(java.util.Locale.ROOT));
 			connection.setChunkedStreamingMode(CHUNK_SIZE);
 		} catch (final IOException ex) {
 			throw new ConnectionException(ConnectionManager.REMOTE + ex.getMessage(), ex);
@@ -130,7 +147,7 @@ public class HttpClientManager extends XmlRpcClientManager {
 			out.writeInt(params.length);
 			for (final Object param : params) {
 				try {
-					WireFormat.writeValue(out, param);
+					WireFormat.writeValue(out, param, encoding);
 				} catch (final IOException ex) {
 					if (ex instanceof java.net.SocketException || ex instanceof java.net.SocketTimeoutException) {
 						throw ex;

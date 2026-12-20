@@ -10,34 +10,45 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.connection.http;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.BinaryResourceImpl;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.XMLResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningPackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.ChangePackageImpl;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
@@ -57,6 +68,38 @@ public final class WireFormat {
 	/** Path prefix of every method. The interface name and the method name follow it. */
 	public static final String PATH_PREFIX = "/emfstore/v1/"; //$NON-NLS-1$
 
+	/**
+	 * Request header naming the {@link ObjectEncoding} of model objects. The server answers in the encoding of the
+	 * request.
+	 */
+	public static final String OBJECT_ENCODING_HEADER = "X-EMFStore-Object-Encoding"; //$NON-NLS-1$
+
+	/** How model objects are encoded on the wire. Readers accept either, whatever the request asked for. */
+	public enum ObjectEncoding {
+		/** EMF's binary format, streamed without a copy. The default. */
+		BINARY,
+		/** XMI text, readable when troubleshooting. Each object is copied before it is written. */
+		XMI;
+
+		/**
+		 * Parses an encoding name, ignoring case.
+		 *
+		 * @param name the name, or {@code null} for the default
+		 * @return the encoding, or {@code null} if the name is unknown
+		 */
+		public static ObjectEncoding parse(String name) {
+			if (name == null || name.trim().length() == 0) {
+				return BINARY;
+			}
+			for (final ObjectEncoding encoding : values()) {
+				if (encoding.name().equalsIgnoreCase(name.trim())) {
+					return encoding;
+				}
+			}
+			return null;
+		}
+	}
+
 	/** First byte of a response that carries a result. */
 	public static final byte RESULT = 0;
 
@@ -73,10 +116,14 @@ public final class WireFormat {
 	private static final byte EOBJECT = 7;
 	private static final byte FILE_CHUNK = 8;
 	private static final byte FILE_TRANSFER_INFORMATION = 9;
+	private static final byte EOBJECT_XMI = 10;
 
 	private static final int MAX_LIST_SIZE = 10000000;
 	private static final int DIRECT_READ_LIMIT = 1 << 20;
 	private static final int BUFFER_SIZE = 1 << 16;
+	private static final int CHUNK_SIZE = 1 << 16;
+	private static final Map<String, Object> XMI_SAVE_OPTIONS = xmiSaveOptions();
+	private static final Map<String, Object> XMI_LOAD_OPTIONS = xmiLoadOptions();
 
 	private WireFormat() {
 	}
@@ -89,6 +136,18 @@ public final class WireFormat {
 	 * @throws IOException if writing fails or the value has a type the transport does not carry
 	 */
 	public static void writeValue(DataOutputStream out, Object value) throws IOException {
+		writeValue(out, value, ObjectEncoding.BINARY);
+	}
+
+	/**
+	 * Writes a value, encoding model objects as given.
+	 *
+	 * @param out the stream
+	 * @param value the value
+	 * @param encoding how to encode model objects
+	 * @throws IOException if writing fails or the value has a type the transport does not carry
+	 */
+	public static void writeValue(DataOutputStream out, Object value, ObjectEncoding encoding) throws IOException {
 		if (value == null) {
 			out.writeByte(NULL);
 		} else if (value instanceof String) {
@@ -111,15 +170,18 @@ public final class WireFormat {
 			out.writeByte(LIST);
 			out.writeInt(list.size());
 			for (final Object item : list) {
-				writeValue(out, item);
+				writeValue(out, item, encoding);
 			}
 		} else if (value instanceof Object[]) {
 			final Object[] array = (Object[]) value;
 			out.writeByte(LIST);
 			out.writeInt(array.length);
 			for (final Object item : array) {
-				writeValue(out, item);
+				writeValue(out, item, encoding);
 			}
+		} else if (value instanceof EObject && encoding == ObjectEncoding.XMI) {
+			out.writeByte(EOBJECT_XMI);
+			writeEObjectXmi(out, (EObject) value);
 		} else if (value instanceof EObject) {
 			out.writeByte(EOBJECT);
 			writeEObject(out, (EObject) value);
@@ -172,6 +234,8 @@ public final class WireFormat {
 			return list;
 		case EOBJECT:
 			return readEObject(in);
+		case EOBJECT_XMI:
+			return readEObjectXmi(in);
 		case FILE_CHUNK:
 			final FileTransferInformation information = readFileTransferInformation(in);
 			final boolean last = in.readBoolean();
@@ -324,83 +388,163 @@ public final class WireFormat {
 		return information;
 	}
 
+	/*
+	 * An object travels as a framed stream: chunks of at most CHUNK_SIZE bytes, each preceded by its length, and a
+	 * zero length at the end. The object is written straight into the frames in EMF's binary format, without a copy
+	 * and without holding the whole encoding in memory, and the reader parses it from the frames as they arrive.
+	 * The element ids of a collection follow, as a separate list, in the order the writer met the objects.
+	 */
 	private static void writeEObject(DataOutputStream out, EObject value) throws IOException {
-		EObject eObject = value;
-		if (eObject instanceof FileBasedChangePackage) {
-			final ChangePackage changePackage = ((FileBasedChangePackage) eObject).toInMemoryChangePackage();
-			eObject = changePackage;
+		final ChunkedOutputStream frames = new ChunkedOutputStream(out);
+		final StreamingWriter writer = new StreamingWriter(frames, value instanceof IdEObjectCollection);
+		if (value instanceof FileBasedChangePackage) {
+			writer.writeFileBased((FileBasedChangePackage) value);
+		} else {
+			writer.writeRoot((InternalEObject) value);
 		}
-		final Resource resource = new IdentityBinaryResource();
-		new ResourceSetImpl().getResources().add(resource);
-		final EObject copy = ModelUtil.clone(eObject);
-		resource.getContents().add(copy);
+		writer.flush();
+		frames.finish();
 
-		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-		resource.save(bytes, null);
-		writeBytes(out, bytes.toByteArray());
-
-		if (eObject instanceof IdEObjectCollection) {
-			// a copy gets new ids, so take them from the original, walking both trees in step
-			final IdEObjectCollection collection = (IdEObjectCollection) eObject;
-			final List<String> ids = new ArrayList<String>();
-			final TreeIterator<EObject> originals = EcoreUtil.getAllContents(eObject, false);
-			final TreeIterator<EObject> copies = EcoreUtil.getAllContents(copy, false);
-			while (originals.hasNext()) {
-				if (!copies.hasNext()) {
-					throw new IOException("The copy of the collection has fewer objects than the original"); //$NON-NLS-1$
-				}
-				copies.next();
-				final ModelElementId id = collection.getModelElementId(originals.next());
-				ids.add(id == null ? null : id.getId());
-			}
-			out.writeInt(ids.size());
-			for (final String id : ids) {
-				writeString(out, id);
+		if (value instanceof IdEObjectCollection) {
+			final IdEObjectCollection collection = (IdEObjectCollection) value;
+			final List<EObject> order = writer.getOrder();
+			out.writeInt(order.size());
+			for (final EObject eObject : order) {
+				final ModelElementId id = collection.getModelElementId(eObject);
+				writeString(out, id == null ? null : id.getId());
 			}
 		} else {
 			out.writeInt(-1);
 		}
-		resource.getContents().clear();
 	}
 
 	private static EObject readEObject(DataInputStream in) throws IOException {
-		final byte[] bytes = readBytes(in);
-		if (bytes == null) {
-			throw new IOException("Missing object data"); //$NON-NLS-1$
-		}
-		final Resource resource = new BinaryResourceImpl(ModelUtil.VIRTUAL_URI);
+		final ChunkedInputStream frames = new ChunkedInputStream(in);
+		final StreamingResource resource = new StreamingResource();
 		new ResourceSetImpl().getResources().add(resource);
-		resource.load(new ByteArrayInputStream(bytes), null);
+		try {
+			resource.load(frames, null);
+		} finally {
+			frames.drain();
+		}
 		if (resource.getContents().size() != 1) {
 			throw new IOException("Expected exactly one object"); //$NON-NLS-1$
 		}
 		final EObject result = resource.getContents().get(0);
+		if (result instanceof FileBasedChangePackage) {
+			throw new IOException("File based change packages must be sent in fragments"); //$NON-NLS-1$
+		}
 
 		final int idCount = in.readInt();
 		if (idCount >= 0) {
 			if (!(result instanceof IdEObjectCollection)) {
 				throw new IOException("Ids sent for an object that is not a collection"); //$NON-NLS-1$
 			}
+			final List<InternalEObject> objects = resource.getLoadedObjects();
+			if (idCount != objects.size()) {
+				throw new IOException("Expected " + objects.size() + " ids but got " + idCount); //$NON-NLS-1$ //$NON-NLS-2$
+			}
 			final Map<EObject, String> sentIds = new IdentityHashMap<EObject, String>();
-			final Iterator<EObject> contents = EcoreUtil.getAllContents(result, false);
 			for (int i = 0; i < idCount; i++) {
 				final String id = readString(in);
-				if (!contents.hasNext()) {
-					throw new IOException("More ids than objects"); //$NON-NLS-1$
+				if (id != null) {
+					sentIds.put(objects.get(i), id);
 				}
+			}
+			initIds((IdEObjectCollection) result, sentIds);
+		}
+		resource.releaseLoadedObjects();
+		EcoreUtil.resolveAll(result);
+		resource.getContents().remove(result);
+		return result;
+	}
+
+	/*
+	 * XMI travels in the same frames. A collection's element ids are written inline, as xmi:id attributes, so they
+	 * can be read in the text. XMI needs the object in a resource of its own, so it is copied first, and a file based
+	 * change package is read into memory.
+	 */
+	private static void writeEObjectXmi(DataOutputStream out, EObject value) throws IOException {
+		final EObject source = value instanceof FileBasedChangePackage
+			? ((FileBasedChangePackage) value).toInMemoryChangePackage()
+			: value;
+		final XMIResource resource = new XMIResourceImpl(ModelUtil.VIRTUAL_URI);
+		new ResourceSetImpl().getResources().add(resource);
+		final EObject copy = ModelUtil.clone(source);
+		resource.getContents().add(copy);
+		try {
+			if (source instanceof IdEObjectCollection) {
+				final IdEObjectCollection collection = (IdEObjectCollection) source;
+				final TreeIterator<EObject> originals = EcoreUtil.getAllContents(source, false);
+				final TreeIterator<EObject> copies = EcoreUtil.getAllContents(copy, false);
+				while (originals.hasNext()) {
+					if (!copies.hasNext()) {
+						throw new IOException("The copy of the collection has fewer objects than the original"); //$NON-NLS-1$
+					}
+					final EObject copied = copies.next();
+					final ModelElementId id = collection.getModelElementId(originals.next());
+					if (id != null) {
+						resource.setID(copied, id.getId());
+					}
+				}
+			}
+			final ChunkedOutputStream frames = new ChunkedOutputStream(out);
+			resource.save(frames, XMI_SAVE_OPTIONS);
+			frames.finish();
+		} finally {
+			resource.getContents().clear();
+		}
+	}
+
+	private static EObject readEObjectXmi(DataInputStream in) throws IOException {
+		final ChunkedInputStream frames = new ChunkedInputStream(in);
+		final XMIResource resource = new XMIResourceImpl(ModelUtil.VIRTUAL_URI);
+		new ResourceSetImpl().getResources().add(resource);
+		try {
+			resource.load(frames, XMI_LOAD_OPTIONS);
+		} finally {
+			frames.drain();
+		}
+		if (resource.getContents().size() != 1) {
+			throw new IOException("Expected exactly one object"); //$NON-NLS-1$
+		}
+		final EObject result = resource.getContents().get(0);
+		if (result instanceof FileBasedChangePackage) {
+			throw new IOException("File based change packages must be sent in fragments"); //$NON-NLS-1$
+		}
+		if (result instanceof IdEObjectCollection) {
+			final Map<EObject, String> sentIds = new IdentityHashMap<EObject, String>();
+			final TreeIterator<EObject> contents = EcoreUtil.getAllContents(result, false);
+			while (contents.hasNext()) {
 				final EObject element = contents.next();
+				final String id = resource.getID(element);
 				if (id != null) {
 					sentIds.put(element, id);
 				}
 			}
 			initIds((IdEObjectCollection) result, sentIds);
 		}
-		if (result instanceof FileBasedChangePackage) {
-			throw new IOException("File based change packages must be sent in fragments"); //$NON-NLS-1$
-		}
 		EcoreUtil.resolveAll(result);
 		resource.getContents().remove(result);
 		return result;
+	}
+
+	private static Map<String, Object> xmiSaveOptions() {
+		final Map<String, Object> options = new HashMap<String, Object>();
+		options.put(XMLResource.OPTION_ENCODING, "UTF-8"); //$NON-NLS-1$
+		return Collections.unmodifiableMap(options);
+	}
+
+	private static Map<String, Object> xmiLoadOptions() {
+		// the text comes from the network: no document type, no external entities
+		final Map<String, Boolean> features = new HashMap<String, Boolean>();
+		features.put("http://apache.org/xml/features/disallow-doctype-decl", Boolean.TRUE); //$NON-NLS-1$
+		features.put("http://xml.org/sax/features/external-general-entities", Boolean.FALSE); //$NON-NLS-1$
+		features.put("http://xml.org/sax/features/external-parameter-entities", Boolean.FALSE); //$NON-NLS-1$
+		features.put("http://apache.org/xml/features/nonvalidating/load-external-dtd", Boolean.FALSE); //$NON-NLS-1$
+		final Map<String, Object> options = new HashMap<String, Object>();
+		options.put(XMLResource.OPTION_PARSER_FEATURES, features);
+		return Collections.unmodifiableMap(options);
 	}
 
 	private static void initIds(IdEObjectCollection collection, Map<EObject, String> sentIds) {
@@ -419,25 +563,350 @@ public final class WireFormat {
 	}
 
 	/**
-	 * A binary resource whose writer tells objects apart by identity. EMF's writer keeps the objects it has
-	 * written in a hash map, and some EMFStore classes, such as model element ids, are equal when their content
-	 * is. Two equal ids in one change package would otherwise be written as one object, and one of them lost.
+	 * Writes an object tree in EMF's binary format straight to a stream, without copying it first.
+	 * <p>
+	 * EMF's writer keeps the objects it has written in a hash map, and some EMFStore classes, such as model element
+	 * ids, are equal when their content is; two equal ids in one change package would be written as one object and
+	 * one of them lost. This writer tells objects apart by identity. It writes objects inside the tree being sent in
+	 * full, as a copy in its own resource would be, and objects outside it as references by URI. For a file based
+	 * change package it reads the operations from disk one at a time and forgets each after writing it, so memory
+	 * stays bounded by the largest single operation.
 	 */
-	private static final class IdentityBinaryResource extends BinaryResourceImpl {
+	public static final class StreamingWriter extends BinaryResourceImpl.EObjectOutputStream {
 
-		IdentityBinaryResource() {
+		private final IndexMap index;
+		private InternalEObject root;
+		private InternalEObject current;
+		private FileBasedChangePackage fileBased;
+		private StreamedChangePackage header;
+
+		/**
+		 * Creates a writer. Model objects are normally written through
+		 * {@link WireFormat#writeValue(DataOutputStream, Object)}; this is public for tests of its memory use.
+		 *
+		 * @param out the stream to write to
+		 * @param recordOrder whether to remember the order of all objects written, to send a collection's ids
+		 * @throws IOException if writing the header fails
+		 */
+		public StreamingWriter(OutputStream out, boolean recordOrder) throws IOException {
+			super(out, null);
+			index = new IndexMap(recordOrder);
+			eObjectIDMap = index;
+		}
+
+		/**
+		 * Writes an object tree.
+		 *
+		 * @param value the root of the tree
+		 * @throws IOException if writing fails
+		 */
+		public void writeRoot(InternalEObject value) throws IOException {
+			root = value;
+			writeCompressedInt(1);
+			saveEObject(value, Check.NOTHING);
+		}
+
+		/**
+		 * Writes a file based change package as an in-memory one, reading its operations from disk one at a time.
+		 *
+		 * @param changePackage the change package
+		 * @throws IOException if reading or writing fails
+		 */
+		public void writeFileBased(FileBasedChangePackage changePackage) throws IOException {
+			fileBased = changePackage;
+			header = new StreamedChangePackage();
+			if (changePackage.getLogMessage() != null) {
+				header.setLogMessage(ModelUtil.clone(changePackage.getLogMessage()));
+			}
+			writeRoot(header);
+		}
+
+		/**
+		 * @return the objects written, in the order they were numbered, or {@code null} if the order was not recorded
+		 */
+		public List<EObject> getOrder() {
+			return index.getOrder();
+		}
+
+		/**
+		 * @return the largest number of objects this writer remembered at once
+		 */
+		public int getPeakRemembered() {
+			return index.getPeak();
+		}
+
+		@Override
+		public void saveEObject(InternalEObject internalEObject, Check check) throws IOException {
+			if (check != Check.NOTHING && internalEObject != null && isInTree(internalEObject)) {
+				super.saveEObject(internalEObject, Check.NOTHING);
+			} else {
+				super.saveEObject(internalEObject, check);
+			}
+		}
+
+		private boolean isInTree(EObject eObject) {
+			return EcoreUtil.isAncestor(root, eObject) || current != null && EcoreUtil.isAncestor(current, eObject);
+		}
+
+		@Override
+		protected void saveFeatureValue(InternalEObject internalEObject, Object value, int featureID,
+			EStructuralFeatureData eStructuralFeatureData) throws IOException {
+			if (internalEObject != header || featureID != VersioningPackage.CHANGE_PACKAGE__OPERATIONS) {
+				super.saveFeatureValue(internalEObject, value, featureID, eStructuralFeatureData);
+				return;
+			}
+			// the operations are read from disk one at a time and forgotten once written
+			writeCompressedInt(fileBased.size());
+			int written = 0;
+			final ESCloseableIterable<AbstractOperation> operations = fileBased.operations();
+			try {
+				for (final AbstractOperation operation : operations.iterable()) {
+					current = (InternalEObject) operation;
+					index.mark();
+					super.saveEObject(current, Check.NOTHING);
+					index.forgetSinceMark();
+					current = null;
+					written++;
+				}
+			} finally {
+				operations.close();
+			}
+			if (written != fileBased.size()) {
+				throw new IOException("The change package file holds " + written //$NON-NLS-1$
+					+ " operations but reported " + fileBased.size()); //$NON-NLS-1$
+			}
+		}
+	}
+
+	/**
+	 * An empty in-memory change package standing in for a file based one: its operations are written from the file.
+	 */
+	private static final class StreamedChangePackage extends ChangePackageImpl {
+
+		StreamedChangePackage() {
+		}
+
+		@Override
+		public boolean eIsSet(int featureID) {
+			return featureID == VersioningPackage.CHANGE_PACKAGE__OPERATIONS || super.eIsSet(featureID);
+		}
+	}
+
+	/**
+	 * The writer's map from objects to their numbers. Objects are told apart by identity, numbers are never reused,
+	 * and the objects written since a mark can be forgotten.
+	 */
+	private static final class IndexMap extends AbstractMap<EObject, Integer> {
+
+		private final Map<EObject, Integer> map = new IdentityHashMap<EObject, Integer>();
+		private final List<EObject> order;
+		private List<EObject> sinceMark;
+		private int next;
+		private int peak;
+
+		IndexMap(boolean recordOrder) {
+			order = recordOrder ? new ArrayList<EObject>() : null;
+		}
+
+		@Override
+		public Integer get(Object key) {
+			return map.get(key);
+		}
+
+		@Override
+		public Integer put(EObject key, Integer value) {
+			// EMF numbers objects by the size of the map, which counts every object ever written here
+			next = value + 1;
+			if (order != null) {
+				order.add(key);
+			}
+			if (sinceMark != null) {
+				sinceMark.add(key);
+			}
+			final Integer previous = map.put(key, value);
+			peak = Math.max(peak, map.size());
+			return previous;
+		}
+
+		@Override
+		public int size() {
+			return next;
+		}
+
+		@Override
+		public Set<Entry<EObject, Integer>> entrySet() {
+			return map.entrySet();
+		}
+
+		void mark() {
+			sinceMark = new ArrayList<EObject>();
+		}
+
+		void forgetSinceMark() {
+			for (final EObject eObject : sinceMark) {
+				map.remove(eObject);
+			}
+			sinceMark = null;
+		}
+
+		List<EObject> getOrder() {
+			return order;
+		}
+
+		int getPeak() {
+			return peak;
+		}
+	}
+
+	/**
+	 * A binary resource that keeps the objects it loaded in the order they were read, to match the ids sent after
+	 * them.
+	 */
+	private static final class StreamingResource extends BinaryResourceImpl {
+
+		private List<InternalEObject> loaded;
+
+		StreamingResource() {
 			super(ModelUtil.VIRTUAL_URI);
 		}
 
 		@Override
-		protected void doSave(java.io.OutputStream outputStream, Map<?, ?> options) throws IOException {
-			final EObjectOutputStream eObjectOutputStream = new EObjectOutputStream(outputStream, options) {
-				{
-					eObjectIDMap = new IdentityHashMap<EObject, Integer>();
+		protected void doLoad(InputStream inputStream, Map<?, ?> options) throws IOException {
+			final EObjectInputStream eObjectInputStream = new EObjectInputStream(inputStream, options) {
+				@Override
+				public void loadResource(Resource resource) throws IOException {
+					super.loadResource(resource);
+					loaded = eObjectList;
 				}
 			};
-			eObjectOutputStream.saveResource(this);
-			eObjectOutputStream.flush();
+			eObjectInputStream.loadResource(this);
+		}
+
+		List<InternalEObject> getLoadedObjects() {
+			return loaded;
+		}
+
+		void releaseLoadedObjects() {
+			loaded = null;
+		}
+	}
+
+	/** Writes framed chunks of at most {@link #CHUNK_SIZE} bytes, each preceded by its length. */
+	static final class ChunkedOutputStream extends OutputStream {
+
+		private final DataOutputStream out;
+		private final byte[] buffer = new byte[CHUNK_SIZE];
+		private int count;
+
+		ChunkedOutputStream(DataOutputStream out) {
+			this.out = out;
+		}
+
+		@Override
+		public void write(int b) throws IOException {
+			if (count == buffer.length) {
+				writeChunk();
+			}
+			buffer[count++] = (byte) b;
+		}
+
+		@Override
+		public void write(byte[] bytes, int offset, int length) throws IOException {
+			int position = offset;
+			int remaining = length;
+			while (remaining > 0) {
+				if (count == buffer.length) {
+					writeChunk();
+				}
+				final int n = Math.min(remaining, buffer.length - count);
+				System.arraycopy(bytes, position, buffer, count, n);
+				count += n;
+				position += n;
+				remaining -= n;
+			}
+		}
+
+		private void writeChunk() throws IOException {
+			if (count > 0) {
+				out.writeInt(count);
+				out.write(buffer, 0, count);
+				count = 0;
+			}
+		}
+
+		/** Writes what is left and the end marker. The underlying stream stays open. */
+		void finish() throws IOException {
+			writeChunk();
+			out.writeInt(0);
+		}
+
+		@Override
+		public void close() {
+			// the frames end with finish(); closing must not close the request or response
+		}
+	}
+
+	/** Reads the frames written by {@link ChunkedOutputStream} and ends at the end marker. */
+	static final class ChunkedInputStream extends InputStream {
+
+		private final DataInputStream in;
+		private int remaining;
+		private boolean ended;
+
+		ChunkedInputStream(DataInputStream in) {
+			this.in = in;
+		}
+
+		private boolean nextChunk() throws IOException {
+			while (remaining == 0 && !ended) {
+				final int length = in.readInt();
+				if (length == 0) {
+					ended = true;
+				} else if (length < 0 || length > CHUNK_SIZE) {
+					throw new IOException("Invalid chunk length " + length); //$NON-NLS-1$
+				} else {
+					remaining = length;
+				}
+			}
+			return !ended;
+		}
+
+		@Override
+		public int read() throws IOException {
+			if (!nextChunk()) {
+				return -1;
+			}
+			remaining--;
+			return in.readUnsignedByte();
+		}
+
+		@Override
+		public int read(byte[] bytes, int offset, int length) throws IOException {
+			if (length == 0) {
+				return 0;
+			}
+			if (!nextChunk()) {
+				return -1;
+			}
+			final int n = in.read(bytes, offset, Math.min(length, remaining));
+			if (n < 0) {
+				throw new EOFException("The stream ended inside a chunk"); //$NON-NLS-1$
+			}
+			remaining -= n;
+			return n;
+		}
+
+		/** Skips whatever the reader left unread, up to and including the end marker. */
+		void drain() throws IOException {
+			final byte[] skip = new byte[BUFFER_SIZE];
+			while (read(skip, 0, skip.length) >= 0) {
+				// skip
+			}
+		}
+
+		@Override
+		public void close() {
+			// the frames end at the end marker; closing must not close the request or response
 		}
 	}
 }

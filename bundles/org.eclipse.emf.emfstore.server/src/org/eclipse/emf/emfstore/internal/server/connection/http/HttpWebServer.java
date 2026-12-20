@@ -217,6 +217,14 @@ public final class HttpWebServer {
 			}
 			final String methodName = rest.substring(slash + 1);
 
+			final WireFormat.ObjectEncoding objectEncoding = WireFormat.ObjectEncoding
+				.parse(request.getHeaders().get(WireFormat.OBJECT_ENCODING_HEADER));
+			if (objectEncoding == null) {
+				Response.writeError(request, response, callback, HttpStatus.BAD_REQUEST_400,
+					"Unknown object encoding " + request.getHeaders().get(WireFormat.OBJECT_ENCODING_HEADER)); //$NON-NLS-1$
+				return true;
+			}
+
 			final List<Object> arguments;
 			try {
 				arguments = readArguments(request);
@@ -257,7 +265,7 @@ public final class HttpWebServer {
 			try (DataOutputStream out = new DataOutputStream(body)) {
 				if (error == null) {
 					out.writeByte(WireFormat.RESULT);
-					WireFormat.writeValue(out, result);
+					WireFormat.writeValue(out, result, objectEncoding);
 				} else {
 					out.writeByte(WireFormat.ERROR);
 					WireFormat.writeError(out, error);

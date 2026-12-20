@@ -25,10 +25,12 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.Callable;
 
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
@@ -38,30 +40,62 @@ import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
+import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat.ObjectEncoding;
+import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat.StreamingWriter;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
 import org.eclipse.emf.emfstore.internal.server.model.FileIdentifier;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.junit.runners.Parameterized.Parameters;
 
 /**
- * Tests the value encoding of the HTTP transport.
+ * Tests the value encoding of the HTTP transport, with model objects in each encoding.
  */
+@RunWith(Parameterized.class)
 public class WireFormatTest {
 
-	private static Object roundTrip(Object value) throws IOException {
+	private final ObjectEncoding encoding;
+
+	/**
+	 * @param encoding how model objects are encoded
+	 */
+	public WireFormatTest(ObjectEncoding encoding) {
+		this.encoding = encoding;
+	}
+
+	/**
+	 * @return the encodings
+	 */
+	@Parameters(name = "{0}")
+	public static Collection<Object[]> encodings() {
+		final List<Object[]> encodings = new ArrayList<Object[]>();
+		for (final ObjectEncoding encoding : ObjectEncoding.values()) {
+			encodings.add(new Object[] { encoding });
+		}
+		return encodings;
+	}
+
+	private Object roundTrip(Object value) throws IOException {
 		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		final DataOutputStream out = new DataOutputStream(bytes);
-		WireFormat.writeValue(out, value);
+		WireFormat.writeValue(out, value, encoding);
 		out.close();
 		final DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
 		final Object result = WireFormat.readValue(in);
@@ -125,8 +159,15 @@ public class WireFormatTest {
 				}
 			});
 			final Project project = ((ESLocalProjectImpl) localProject).toInternalAPI().getProject();
+			final Resource resource = project.eResource();
+			final String checksum = Long.toString(ModelUtil.computeChecksum(project));
 
 			final Project copy = (Project) roundTrip(project);
+
+			// sending must leave the original alone
+			assertSame(resource, project.eResource());
+			assertSame(a, project.getModelElement(project.getModelElementId(a)));
+			assertEquals(checksum, Long.toString(ModelUtil.computeChecksum(project)));
 
 			for (final EObject element : Arrays.<EObject> asList(a, b, child)) {
 				final ModelElementId id = project.getModelElementId(element);
@@ -162,6 +203,44 @@ public class WireFormatTest {
 		assertNotNull(copiedOperation.getModelElementId());
 		assertEquals(id.getId(), copiedOperation.getModelElementId().getId());
 		assertEquals(id.getId(), copiedOperation.getEObjectToIdMap().get(copiedOperation.getModelElement()).getId());
+	}
+
+	@Test
+	public void fileBasedChangePackageIsSentFromDisk() throws Exception {
+		final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
+		changePackage.initialize(FileUtil.createLocationForTemporaryChangePackage());
+		try {
+			final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
+			message.setMessage("many changes"); //$NON-NLS-1$
+			changePackage.setLogMessage(message);
+			final int count = 500;
+			for (int i = 0; i < count; i++) {
+				final AttributeOperation operation = OperationsFactory.eINSTANCE.createAttributeOperation();
+				operation.setModelElementId(
+					org.eclipse.emf.emfstore.internal.common.model.ModelFactory.eINSTANCE.createModelElementId());
+				operation.setFeatureName("name"); //$NON-NLS-1$
+				operation.setNewValue("value " + i); //$NON-NLS-1$
+				changePackage.add(operation);
+			}
+
+			final AbstractChangePackage copy = (AbstractChangePackage) roundTrip(changePackage);
+
+			assertTrue(copy instanceof ChangePackage);
+			assertEquals("many changes", copy.getLogMessage().getMessage()); //$NON-NLS-1$
+			final List<AbstractOperation> operations = ((ChangePackage) copy).getOperations();
+			assertEquals(count, operations.size());
+			for (int i = 0; i < count; i++) {
+				assertEquals("value " + i, ((AttributeOperation) operations.get(i)).getNewValue()); //$NON-NLS-1$
+			}
+
+			// the writer forgets each operation once written, so what it holds does not grow with the size
+			final StreamingWriter writer = new StreamingWriter(new ByteArrayOutputStream(), false);
+			writer.writeFileBased(changePackage);
+			writer.flush();
+			assertTrue("remembered at most " + writer.getPeakRemembered(), writer.getPeakRemembered() < 10); //$NON-NLS-1$
+		} finally {
+			((org.eclipse.emf.emfstore.internal.server.model.versioning.impl.FileBasedChangePackageImpl) changePackage).delete();
+		}
 	}
 
 	@Test
