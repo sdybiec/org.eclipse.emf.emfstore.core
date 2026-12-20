@@ -181,6 +181,7 @@ public class HttpClientManager {
 			session = ((SessionId) params[0]).getId();
 			arguments = Arrays.copyOfRange(params, 1, params.length);
 		}
+		final boolean[] answered = new boolean[1];
 		try {
 			try {
 				sendRequest(connection, session, arguments);
@@ -192,9 +193,15 @@ public class HttpClientManager {
 				}
 				throw ex;
 			}
-			return readResponse(connection);
+			return readResponse(connection, answered);
 		} finally {
-			connection.disconnect();
+			// After a complete answer, closing its stream has returned the connection to the JDK's
+			// keep-alive pool, so the next call skips a new TCP and TLS handshake. disconnect() would
+			// close that pooled connection. Anything else may leave the connection in an unknown
+			// state, so it is closed.
+			if (!answered[0]) {
+				connection.disconnect();
+			}
 		}
 	}
 
@@ -352,7 +359,13 @@ public class HttpClientManager {
 		}
 	}
 
-	private static Object readResponse(HttpURLConnection connection) throws ESException {
+	/**
+	 * Reads the answer to a call.
+	 *
+	 * @param answered set to {@code true} once the whole answer was read to the end of the body, whether a result or
+	 *            an error the server reported, so the connection can be kept for the next call
+	 */
+	private static Object readResponse(HttpURLConnection connection, boolean[] answered) throws ESException {
 		try {
 			final int status = connection.getResponseCode();
 			if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
@@ -365,7 +378,8 @@ public class HttpClientManager {
 				throw new ConnectionException(ConnectionManager.REMOTE + "HTTP " + status + ' ' //$NON-NLS-1$
 					+ connection.getResponseMessage() + errorDetail(connection));
 			}
-			InputStream body = new BufferedInputStream(connection.getInputStream(), CHUNK_SIZE);
+			final InputStream raw = new BufferedInputStream(connection.getInputStream(), CHUNK_SIZE);
+			InputStream body = raw;
 			if (GZIP.equals(connection.getContentEncoding())) {
 				body = new GZIPInputStream(body);
 			}
@@ -373,9 +387,13 @@ public class HttpClientManager {
 			try {
 				final byte kind = in.readByte();
 				if (kind == WireFormat.RESULT) {
-					return WireFormat.readValue(in, receivingFiles());
+					final Object result = WireFormat.readValue(in, receivingFiles());
+					answered[0] = WireFormat.drainBody(raw) == 0;
+					return result;
 				}
-				throw WireFormat.readError(in);
+				final ESException error = WireFormat.readError(in);
+				answered[0] = WireFormat.drainBody(raw) == 0;
+				throw error;
 			} finally {
 				in.close();
 			}

@@ -217,6 +217,28 @@ public final class WireFormat {
 	private WireFormat() {
 	}
 
+	/** The most data {@link #drainBody} reads after a message before giving up on the connection. */
+	private static final int MAX_DRAIN = 64 * 1024;
+
+	/**
+	 * Reads what is left of an HTTP body after its message, which is normally only the end of the chunked
+	 * encoding. Both the JDK client and Jetty reuse a connection for the next call only once the body was read to
+	 * its end, and a gzip stream stops at its own trailer without reading on.
+	 *
+	 * @param raw the body below any gzip stream
+	 * @return the number of bytes that were left; more than {@value #MAX_DRAIN} means the body did not end
+	 * @throws IOException if reading fails
+	 */
+	public static long drainBody(InputStream raw) throws IOException {
+		final byte[] buffer = new byte[4096];
+		long total = 0;
+		int read;
+		while (total <= MAX_DRAIN && (read = raw.read(buffer)) != -1) {
+			total += read;
+		}
+		return total;
+	}
+
 	/**
 	 * Writes a value.
 	 *

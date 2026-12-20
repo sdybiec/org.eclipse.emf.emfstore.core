@@ -338,7 +338,8 @@ public final class HttpWebServer {
 		}
 
 		private List<Object> readArguments(Request request) throws IOException {
-			InputStream body = new BufferedInputStream(Content.Source.asInputStream(request));
+			final InputStream raw = new BufferedInputStream(Content.Source.asInputStream(request));
+			InputStream body = raw;
 			final String encoding = request.getHeaders().get(HttpHeader.CONTENT_ENCODING);
 			if (encoding != null && encoding.contains(GZIP)) {
 				body = new GZIPInputStream(body);
@@ -356,6 +357,11 @@ public final class HttpWebServer {
 			try {
 				for (int i = 0; i < count; i++) {
 					arguments.add(WireFormat.readValue(in, files));
+				}
+				// Read to the end of the body, gzip trailer included. Jetty closes a connection whose request
+				// was not read to its end, so without this every call would need a new TCP and TLS handshake.
+				if (in.read() != -1 || WireFormat.drainBody(raw) != 0) {
+					throw new IOException("Unexpected data after the arguments"); //$NON-NLS-1$
 				}
 			} catch (final IOException ex) {
 				deleteUnclaimed(receivedFiles(arguments));
