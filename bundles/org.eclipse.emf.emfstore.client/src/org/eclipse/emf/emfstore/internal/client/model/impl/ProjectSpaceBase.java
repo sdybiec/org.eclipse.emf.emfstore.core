@@ -159,6 +159,12 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	private final ReentrantLock syncLock = new ReentrantLock(true);
 	private ResourcePersister resourcePersister;
 
+	/**
+	 * System property that turns the inverse cross-reference cache off when set to {@code false}, like the
+	 * {@code org.eclipse.emf.emfstore.client.inverseCrossReferenceCache} extension point.
+	 */
+	public static final String INVERSE_CROSS_REFERENCE_CACHE_PROPERTY = "emfstore.client.inverseCrossReferenceCache"; //$NON-NLS-1$
+
 	private ECrossReferenceAdapter crossReferenceAdapter;
 	private ESRunnableContext runnableContext;
 
@@ -1049,8 +1055,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 	private void initCrossReferenceAdapter() {
 
-		// default
-		boolean useCrossReferenceAdapter = true;
+		// default; the system property, if set, overrides it as the extension point does
+		boolean useCrossReferenceAdapter = Boolean.parseBoolean(
+			System.getProperty(INVERSE_CROSS_REFERENCE_CACHE_PROPERTY, Boolean.TRUE.toString()));
 
 		for (final ESExtensionElement element : new ESExtensionPoint(
 			"org.eclipse.emf.emfstore.client.inverseCrossReferenceCache") //$NON-NLS-1$
