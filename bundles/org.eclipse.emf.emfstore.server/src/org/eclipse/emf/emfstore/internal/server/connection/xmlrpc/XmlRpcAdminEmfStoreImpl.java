@@ -32,7 +32,29 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  */
 public class XmlRpcAdminEmfStoreImpl implements AdminEmfStore {
 
+	private final AdminEmfStore explicitAdminEmfStore;
+
+	/**
+	 * Creates the endpoint the XML-RPC web server uses. It reaches the server through
+	 * {@link XmlRpcAdminConnectionHandler}.
+	 */
+	public XmlRpcAdminEmfStoreImpl() {
+		this(null);
+	}
+
+	/**
+	 * Creates an endpoint for another transport, bound to the given admin interface.
+	 *
+	 * @param adminEmfStore the admin interface of the server
+	 */
+	public XmlRpcAdminEmfStoreImpl(AdminEmfStore adminEmfStore) {
+		explicitAdminEmfStore = adminEmfStore;
+	}
+
 	private AdminEmfStore getAdminEmfStore() {
+		if (explicitAdminEmfStore != null) {
+			return explicitAdminEmfStore;
+		}
 		return XmlRpcAdminConnectionHandler.getAdminEmfStore();
 	}
 

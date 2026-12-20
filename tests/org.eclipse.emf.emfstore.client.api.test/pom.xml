@@ -284,6 +284,20 @@
 
                 <!-- More suites can be added here -->
                 <executions>
+					<!-- The same suite over the HTTP transport. It inherits the plugin configuration and must pass. -->
+					<execution>
+						<id>HttpTransportTests</id>
+						<phase>integration-test</phase>
+						<goals>
+							<goal>test</goal>
+						</goals>
+						<configuration>
+							<reportsDirectory>${project.build.directory}/surefire-reports/http</reportsDirectory>
+							<argLine>${tycho.testArgLine} -Demfstore.connection.transport=http -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m</argLine>
+							<testFailureIgnore>false</testFailureIgnore>
+							<skip>${emfstore.tests.default.skip}</skip>
+						</configuration>
+					</execution>
                     <execution>
                         <id>TransactionalEditingDomainTests</id>
                         <phase>integration-test</phase>

@@ -22,6 +22,8 @@ import org.eclipse.emf.emfstore.client.exceptions.ESServerStartFailedException;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpClientManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcClientManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
@@ -80,6 +82,14 @@ public class InvalidArgumentsTest {
 				}
 				return super.getConnectionProxy(sessionId);
 
+			}
+
+			@Override
+			protected XmlRpcClientManager createClientManager(String serverInterface) {
+				if (HttpConnectionManager.isSelected()) {
+					return new HttpClientManager(serverInterface);
+				}
+				return super.createClientManager(serverInterface);
 			}
 		};
 		ESWorkspaceProviderImpl.getInstance().setConnectionManager(connectionManager);

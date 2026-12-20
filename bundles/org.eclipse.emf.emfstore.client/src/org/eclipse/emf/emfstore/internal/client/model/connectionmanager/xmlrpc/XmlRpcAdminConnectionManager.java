@@ -64,7 +64,7 @@ public class XmlRpcAdminConnectionManager extends AbstractConnectionManager<XmlR
 	 * {@inheritDoc}
 	 */
 	public void initConnection(ServerInfo serverInfo, SessionId id) throws ConnectionException {
-		final XmlRpcClientManager clientManager = new XmlRpcClientManager(XmlRpcAdminConnectionHandler.ADMINEMFSTORE);
+		final XmlRpcClientManager clientManager = createClientManager(XmlRpcAdminConnectionHandler.ADMINEMFSTORE);
 		clientManager.initConnection(serverInfo);
 		addConnectionProxy(id, clientManager);
 	}
@@ -248,4 +248,14 @@ public class XmlRpcAdminConnectionManager extends AbstractConnectionManager<XmlR
 		getConnectionProxy(sessionId).call(ADD_INITIAL_PARTICIPANT, sessionId, projectId, participantId, roleClass);
 	}
 
+
+	/**
+	 * Creates the object that sends this manager's calls. Another transport overrides this.
+	 *
+	 * @param serverInterface the name of the server interface
+	 * @return the client manager
+	 */
+	protected XmlRpcClientManager createClientManager(String serverInterface) {
+		return new XmlRpcClientManager(serverInterface);
+	}
 }

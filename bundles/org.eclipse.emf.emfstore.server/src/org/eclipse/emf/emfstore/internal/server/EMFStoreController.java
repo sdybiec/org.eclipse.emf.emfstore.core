@@ -45,6 +45,8 @@ import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.connection.ConnectionHandler;
+import org.eclipse.emf.emfstore.internal.server.connection.http.HttpAdminConnectionHandler;
+import org.eclipse.emf.emfstore.internal.server.connection.http.HttpConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.xmlrpc.XmlRpcAdminConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.xmlrpc.XmlRpcConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.core.AdminEmfStoreImpl;
@@ -341,15 +343,28 @@ public class EMFStoreController implements IApplication, Runnable {
 	private Set<ConnectionHandler<? extends EMFStoreInterface>> initConnectionHandlers() throws FatalESException {
 		final Set<ConnectionHandler<? extends EMFStoreInterface>> connectionHandlers = new LinkedHashSet<ConnectionHandler<? extends EMFStoreInterface>>();
 
-		// crate XML RPC connection handlers
+		final String transport = ServerConfiguration.getTransport();
+		final boolean xmlRpc = !"http".equals(transport); //$NON-NLS-1$
+		final boolean http = "http".equals(transport) || "both".equals(transport); //$NON-NLS-1$ //$NON-NLS-2$
 		try {
-			final XmlRpcConnectionHandler xmlRpcConnectionHander = new XmlRpcConnectionHandler();
-			xmlRpcConnectionHander.init(emfStore, accessControl);
-			connectionHandlers.add(xmlRpcConnectionHander);
+			if (xmlRpc) {
+				final XmlRpcConnectionHandler xmlRpcConnectionHander = new XmlRpcConnectionHandler();
+				xmlRpcConnectionHander.init(emfStore, accessControl);
+				connectionHandlers.add(xmlRpcConnectionHander);
 
-			final XmlRpcAdminConnectionHandler xmlRpcAdminConnectionHander = new XmlRpcAdminConnectionHandler();
-			xmlRpcAdminConnectionHander.init(adminEmfStore, accessControl);
-			connectionHandlers.add(xmlRpcAdminConnectionHander);
+				final XmlRpcAdminConnectionHandler xmlRpcAdminConnectionHander = new XmlRpcAdminConnectionHandler();
+				xmlRpcAdminConnectionHander.init(adminEmfStore, accessControl);
+				connectionHandlers.add(xmlRpcAdminConnectionHander);
+			}
+			if (http) {
+				final HttpConnectionHandler httpConnectionHandler = new HttpConnectionHandler();
+				httpConnectionHandler.init(emfStore, accessControl);
+				connectionHandlers.add(httpConnectionHandler);
+
+				final HttpAdminConnectionHandler httpAdminConnectionHandler = new HttpAdminConnectionHandler();
+				httpAdminConnectionHandler.init(adminEmfStore, accessControl);
+				connectionHandlers.add(httpAdminConnectionHandler);
+			}
 		} catch (final ESServerInitException ex) {
 			throw new FatalESException(Messages.EMFStoreController_ConnectionHandlersInitException, ex);
 		}

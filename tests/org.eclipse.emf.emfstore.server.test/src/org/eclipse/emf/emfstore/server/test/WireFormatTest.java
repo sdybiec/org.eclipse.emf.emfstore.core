@@ -1,0 +1,234 @@
+/*******************************************************************************
+ * Copyright (c) 2026 Contributors to this EMFStore fork.
+ *
+ * All rights reserved. This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License v1.0
+ * which accompanies this distribution, and is available at
+ * http://www.eclipse.org/legal/epl-v10.html
+ *
+ * Contributors: see the git history
+ ******************************************************************************/
+package org.eclipse.emf.emfstore.server.test;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.Callable;
+
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
+import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
+import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
+import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
+import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
+import org.eclipse.emf.emfstore.internal.server.model.FileIdentifier;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
+import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.test.model.TestElement;
+import org.junit.Test;
+
+/**
+ * Tests the value encoding of the HTTP transport.
+ */
+public class WireFormatTest {
+
+	private static Object roundTrip(Object value) throws IOException {
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final DataOutputStream out = new DataOutputStream(bytes);
+		WireFormat.writeValue(out, value);
+		out.close();
+		final DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
+		final Object result = WireFormat.readValue(in);
+		assertEquals("all bytes read", -1, in.read()); //$NON-NLS-1$
+		return result;
+	}
+
+	@Test
+	public void scalarsAndLists() throws IOException {
+		assertNull(roundTrip(null));
+		assertEquals("", roundTrip("")); //$NON-NLS-1$ //$NON-NLS-2$
+		final StringBuilder longText = new StringBuilder();
+		for (int i = 0; i < 70000; i++) {
+			longText.append('\u00fc');
+		}
+		assertEquals(longText.toString(), roundTrip(longText.toString()));
+		assertEquals(42, roundTrip(42));
+		assertEquals(-7L, roundTrip(-7L));
+		assertEquals(Boolean.TRUE, roundTrip(true));
+		assertArrayEquals(new byte[] { 1, 2, 3 }, (byte[]) roundTrip(new byte[] { 1, 2, 3 }));
+		final List<Object> list = new ArrayList<Object>(Arrays.asList("a", null, 3, Arrays.asList(4L, false))); //$NON-NLS-1$
+		assertEquals(list, roundTrip(list));
+		assertEquals(Arrays.asList("x", "y"), roundTrip(new Object[] { "x", "y" })); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+	}
+
+	@Test
+	public void unknownTypeIsRefused() {
+		try {
+			roundTrip(new java.util.Date());
+			fail();
+		} catch (final IOException expected) {
+			// expected
+		}
+	}
+
+	@Test
+	public void eObject() throws IOException {
+		final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
+		message.setMessage("hello"); //$NON-NLS-1$
+		message.setAuthor("alice"); //$NON-NLS-1$
+		final LogMessage copy = (LogMessage) roundTrip(message);
+		assertTrue(EcoreUtil.equals(message, copy));
+		assertNull("not left in a resource", copy.eResource()); //$NON-NLS-1$
+	}
+
+	@Test
+	public void projectKeepsIdsAndChecksum() throws Exception {
+		final ESLocalProject localProject = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("wire"); //$NON-NLS-1$
+		try {
+			final TestElement a = Create.testElement("a"); //$NON-NLS-1$
+			final TestElement b = Create.testElement("b"); //$NON-NLS-1$
+			final TestElement child = Create.testElement("child"); //$NON-NLS-1$
+			RunESCommand.run(new Callable<Void>() {
+				public Void call() throws Exception {
+					localProject.getModelElements().add(a);
+					localProject.getModelElements().add(b);
+					a.getContainedElements().add(child);
+					a.getReferences().add(b);
+					b.getStrings().add("s"); //$NON-NLS-1$
+					return null;
+				}
+			});
+			final Project project = ((ESLocalProjectImpl) localProject).toInternalAPI().getProject();
+
+			final Project copy = (Project) roundTrip(project);
+
+			for (final EObject element : Arrays.<EObject> asList(a, b, child)) {
+				final ModelElementId id = project.getModelElementId(element);
+				assertNotNull(id);
+				final EObject copied = copy.getModelElement(id);
+				assertNotNull("element with id " + id.getId(), copied); //$NON-NLS-1$
+				assertEquals(((TestElement) element).getName(), ((TestElement) copied).getName());
+			}
+			assertEquals(ModelUtil.computeChecksum(project), ModelUtil.computeChecksum(copy));
+			assertSame(copy.getModelElement(project.getModelElementId(b)),
+				((TestElement) copy.getModelElement(project.getModelElementId(a))).getReferences().get(0));
+		} finally {
+			localProject.delete(new NullProgressMonitor());
+		}
+	}
+
+	@Test
+	public void equalIdsInOneChangePackageStayDistinct() throws IOException {
+		// model element ids are equal when their id strings are, and a create operation holds two of them
+		final TestElement element = Create.testElement("foo"); //$NON-NLS-1$
+		final ModelElementId id = org.eclipse.emf.emfstore.internal.common.model.ModelFactory.eINSTANCE
+			.createModelElementId();
+		final CreateDeleteOperation operation = OperationsFactory.eINSTANCE.createCreateDeleteOperation();
+		operation.setModelElementId(id);
+		operation.setModelElement(element);
+		operation.getEObjectToIdMap().put(element, ModelUtil.clone(id));
+		final ChangePackage changePackage = VersioningFactory.eINSTANCE.createChangePackage();
+		changePackage.getOperations().add(operation);
+
+		final ChangePackage copy = (ChangePackage) roundTrip(changePackage);
+
+		final CreateDeleteOperation copiedOperation = (CreateDeleteOperation) copy.getOperations().get(0);
+		assertNotNull(copiedOperation.getModelElementId());
+		assertEquals(id.getId(), copiedOperation.getModelElementId().getId());
+		assertEquals(id.getId(), copiedOperation.getEObjectToIdMap().get(copiedOperation.getModelElement()).getId());
+	}
+
+	@Test
+	public void fileChunk() throws IOException {
+		final FileIdentifier identifier = org.eclipse.emf.emfstore.internal.server.model.ModelFactory.eINSTANCE
+			.createFileIdentifier();
+		identifier.setIdentifier("file-1"); //$NON-NLS-1$
+		final FileTransferInformation information = new FileTransferInformation(identifier, 1234);
+		information.setChunkNumber(3);
+		final FileChunk chunk = (FileChunk) roundTrip(new FileChunk(information, true, new byte[] { 9, 8 }));
+		assertEquals("file-1", chunk.getFileInformation().getFileIdentifier().getIdentifier()); //$NON-NLS-1$
+		assertEquals(1234, chunk.getFileInformation().getFileSize());
+		assertEquals(3, chunk.getFileInformation().getChunkNumber());
+		assertTrue(chunk.isLast());
+		assertArrayEquals(new byte[] { 9, 8 }, chunk.getData());
+	}
+
+	private static ESException errorRoundTrip(Throwable error) throws IOException {
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final DataOutputStream out = new DataOutputStream(bytes);
+		WireFormat.writeError(out, error);
+		out.close();
+		return WireFormat.readError(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+	}
+
+	@Test
+	public void serverExceptionKeepsItsType() throws IOException {
+		final ESException error = errorRoundTrip(new AccessControlException("denied")); //$NON-NLS-1$
+		assertEquals(AccessControlException.class, error.getClass());
+		assertEquals("denied", error.getMessage()); //$NON-NLS-1$
+	}
+
+	@Test
+	public void otherFailuresBecomePlainExceptions() throws IOException {
+		final ESException error = errorRoundTrip(new IllegalStateException("boom")); //$NON-NLS-1$
+		assertEquals(ESException.class, error.getClass());
+	}
+
+	@Test
+	public void forgedClassNamesAreNotInstantiated() throws IOException {
+		for (final String name : Arrays.asList("java.lang.ProcessBuilder", //$NON-NLS-1$
+			"org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil", //$NON-NLS-1$
+			"org.eclipse.emf.emfstore.does.not.Exist")) { //$NON-NLS-1$
+			final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			final DataOutputStream out = new DataOutputStream(bytes);
+			WireFormat.writeString(out, name);
+			WireFormat.writeString(out, "m"); //$NON-NLS-1$
+			out.close();
+			final ESException error = WireFormat.readError(
+				new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+			assertEquals(ESException.class, error.getClass());
+		}
+	}
+
+	@Test
+	public void forgedLengthDoesNotAllocate() {
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		bytes.write(1); // string tag
+		bytes.write(0x7f);
+		bytes.write(0xff);
+		bytes.write(0xff);
+		bytes.write(0xff);
+		try {
+			WireFormat.readValue(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+			fail();
+		} catch (final IOException expected) {
+			// expected: the stream ends long before the claimed length
+		}
+	}
+}

@@ -57,11 +57,39 @@ import org.eclipse.emf.emfstore.server.model.ESSessionId;
  */
 public class XmlRpcEmfStoreImpl implements EMFStore {
 
+	private final EMFStore explicitEmfStore;
+	private final AccessControl explicitAccessControl;
+
+	/**
+	 * Creates the endpoint the XML-RPC web server uses. It reaches the server through
+	 * {@link XmlRpcConnectionHandler}.
+	 */
+	public XmlRpcEmfStoreImpl() {
+		this(null, null);
+	}
+
+	/**
+	 * Creates an endpoint for another transport, bound to the given server.
+	 *
+	 * @param emfStore the server
+	 * @param accessControl the server's access control
+	 */
+	public XmlRpcEmfStoreImpl(EMFStore emfStore, AccessControl accessControl) {
+		explicitEmfStore = emfStore;
+		explicitAccessControl = accessControl;
+	}
+
 	private EMFStore getEmfStore() {
+		if (explicitEmfStore != null) {
+			return explicitEmfStore;
+		}
 		return XmlRpcConnectionHandler.getEmfStore();
 	}
 
 	private AccessControl getAccessControl() {
+		if (explicitAccessControl != null) {
+			return explicitAccessControl;
+		}
 		return XmlRpcConnectionHandler.getAccessControl();
 	}
 

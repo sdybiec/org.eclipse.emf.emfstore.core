@@ -62,7 +62,7 @@ public class XmlRpcConnectionManager extends AbstractConnectionManager<XmlRpcCli
 	 */
 	public AuthenticationInformation logIn(String username, String password, ServerInfo serverInfo,
 		ClientVersionInfo clientVersionInfo) throws ESException {
-		final XmlRpcClientManager clientManager = new XmlRpcClientManager(XmlRpcConnectionHandler.EMFSTORE);
+		final XmlRpcClientManager clientManager = createClientManager(XmlRpcConnectionHandler.EMFSTORE);
 		clientManager.initConnection(serverInfo);
 		final AuthenticationInformation authenticationInformation = clientManager.callWithResult("logIn", //$NON-NLS-1$
 			AuthenticationInformation.class, username, password, clientVersionInfo);
@@ -322,7 +322,7 @@ public class XmlRpcConnectionManager extends AbstractConnectionManager<XmlRpcCli
 		final SessionId sessionId = createFakeSessionId(serverInfo);
 
 		if (!getConnectionProxyMap().containsKey(sessionId)) {
-			final XmlRpcClientManager clientManager = new XmlRpcClientManager(XmlRpcConnectionHandler.EMFSTORE);
+			final XmlRpcClientManager clientManager = createClientManager(XmlRpcConnectionHandler.EMFSTORE);
 			clientManager.initConnection(serverInfo);
 			addConnectionProxy(sessionId, clientManager);
 		}
@@ -398,4 +398,14 @@ public class XmlRpcConnectionManager extends AbstractConnectionManager<XmlRpcCli
 				fileIdentifier);
 	}
 
+
+	/**
+	 * Creates the object that sends this manager's calls. Another transport overrides this.
+	 *
+	 * @param serverInterface the name of the server interface
+	 * @return the client manager
+	 */
+	protected XmlRpcClientManager createClientManager(String serverInterface) {
+		return new XmlRpcClientManager(serverInterface);
+	}
 }

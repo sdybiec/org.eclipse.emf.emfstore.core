@@ -153,12 +153,15 @@ public class XmlRpcClientManager {
 	public <T> List<T> callWithListResult(String methodName, Class<T> returnType, Object... parameters)
 		throws ESException {
 		final List<T> result = new ArrayList<T>();
-		final Object[] callResult = executeCall(methodName, Object[].class, parameters);
-		if (callResult == null) {
-			return result;
-		}
-		for (final Object obj : callResult) {
-			result.add((T) obj);
+		final Object callResult = executeCall(methodName, Object.class, parameters);
+		if (callResult instanceof Object[]) {
+			for (final Object obj : (Object[]) callResult) {
+				result.add((T) obj);
+			}
+		} else if (callResult instanceof List<?>) {
+			for (final Object obj : (List<?>) callResult) {
+				result.add((T) obj);
+			}
 		}
 		return result;
 	}
@@ -176,19 +179,28 @@ public class XmlRpcClientManager {
 
 	@SuppressWarnings("unchecked")
 	private <T> T executeCall(String methodName, Class<T> returnType, Object[] params) throws ESException {
+		final Object[] adjustedParams = adjustParameters(params);
+		final Object result = invoke(methodName, adjustedParams);
+		return (T) adjustResult(
+			ESCollections.find(params, SessionId.class),
+			ESCollections.find(params, ProjectId.class),
+			result);
+	}
+
+	/**
+	 * Sends one call to the server. This is the only method that depends on the transport.
+	 *
+	 * @param methodName the method name
+	 * @param params the arguments, after change packages have been replaced by proxies
+	 * @return the result as the transport delivers it
+	 * @throws ESException if the server method throws or the call fails
+	 */
+	protected Object invoke(String methodName, Object[] params) throws ESException {
 		if (client == null) {
 			throw new ConnectionException(ConnectionManager.REMOTE);
 		}
-
-		final Object[] adjustedParams = adjustParameters(params);
-
 		try {
-			final T result = (T) client.execute(serverInterface + "." + methodName, adjustedParams); //$NON-NLS-1$
-			return adjustResult(
-				ESCollections.find(params, SessionId.class),
-				ESCollections.find(params, ProjectId.class),
-				result);
-
+			return client.execute(serverInterface + "." + methodName, params); //$NON-NLS-1$
 		} catch (final XmlRpcException e) {
 			if (e.getCause() instanceof ESException) {
 				throw (ESException) e.getCause();
@@ -244,7 +256,7 @@ public class XmlRpcClientManager {
 		} else if (result instanceof List) {
 			final List l = (List) result;
 			for (int i = 0; i < l.size(); i++) {
-				l.set(i, adjustResult(maybeSessionId, maybeProjectId, result));
+				l.set(i, adjustResult(maybeSessionId, maybeProjectId, l.get(i)));
 			}
 		} else if (result instanceof ChangePackageProxy) {
 			return (T) downloadAndResolveChangePackage((ChangePackageProxy) result, maybeSessionId, maybeProjectId);
@@ -318,15 +330,11 @@ public class XmlRpcClientManager {
 			Configuration.getClientBehavior().getChangePackageFragmentSize().get());
 
 		String proxyId = null;
-		try {
-			while (envelopes.hasNext()) {
-				proxyId = uploadChangePackageFragment(
-					sessionId,
-					projectId,
-					envelopes.next());
-			}
-		} catch (final XmlRpcException ex) {
-			throw new ESException(Messages.XmlRpcClientManager_UploadChangePackageFragmentCallFailed, ex);
+		while (envelopes.hasNext()) {
+			proxyId = uploadChangePackageFragment(
+				sessionId,
+				projectId,
+				envelopes.next());
 		}
 
 		final ChangePackageProxy proxy = VersioningFactory.eINSTANCE.createChangePackageProxy();
@@ -336,8 +344,8 @@ public class XmlRpcClientManager {
 	}
 
 	private String uploadChangePackageFragment(final SessionId sessionId,
-		final ProjectId projectId, final ChangePackageEnvelope envelope) throws XmlRpcException {
-		return (String) client.execute(serverInterface + "." + "uploadChangePackageFragment", //$NON-NLS-1$ //$NON-NLS-2$
+		final ProjectId projectId, final ChangePackageEnvelope envelope) throws ESException {
+		return (String) invoke("uploadChangePackageFragment", //$NON-NLS-1$
 			new Object[] {
 				sessionId,
 				projectId,

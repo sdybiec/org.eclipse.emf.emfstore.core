@@ -26,6 +26,11 @@
    <plugins>
       <plugin id="org.apache.commons.commons-codec"/>
       <plugin id="org.apache.commons.commons-logging"/>
+      <plugin id="org.eclipse.jetty.server"/>
+      <plugin id="org.eclipse.jetty.http"/>
+      <plugin id="org.eclipse.jetty.io"/>
+      <plugin id="org.eclipse.jetty.util"/>
+      <plugin id="slf4j.api"/>
       <plugin id="org.apache.felix.scr"/>
       <plugin id="org.eclipse.core.runtime"/>
       <plugin id="org.eclipse.core.resources"/>

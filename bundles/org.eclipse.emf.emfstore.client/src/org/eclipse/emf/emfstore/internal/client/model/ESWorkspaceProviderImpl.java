@@ -54,6 +54,8 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AdminCon
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.SessionManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpAdminConnectionManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcAdminConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.WorkspaceImpl;
@@ -942,6 +944,9 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 */
 	private ConnectionManager initConnectionManager() {
 		KeyStoreManager.getInstance().setupKeys();
+		if (HttpConnectionManager.isSelected()) {
+			return new HttpConnectionManager();
+		}
 		return new XmlRpcConnectionManager();
 	}
 
@@ -953,6 +958,9 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 * @generated NOT
 	 */
 	private AdminConnectionManager initAdminConnectionManager() {
+		if (HttpConnectionManager.isSelected()) {
+			return new HttpAdminConnectionManager();
+		}
 		return new XmlRpcAdminConnectionManager();
 	}
 
