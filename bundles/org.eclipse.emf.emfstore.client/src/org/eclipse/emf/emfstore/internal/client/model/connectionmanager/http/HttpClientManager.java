@@ -53,7 +53,8 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChange
 public class HttpClientManager {
 
 	private static final String GZIP = "gzip"; //$NON-NLS-1$
-	private static final int CHUNK_SIZE = 64 * 1024;
+	/* Buffers are created for every call, so they stay small; most calls send and receive a few kilobytes. */
+	private static final int CHUNK_SIZE = 16 * 1024;
 	private static final int MAX_ERROR_DETAIL = 2048;
 
 	/**

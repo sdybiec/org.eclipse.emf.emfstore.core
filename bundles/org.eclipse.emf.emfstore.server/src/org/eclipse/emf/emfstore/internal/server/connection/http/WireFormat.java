@@ -122,14 +122,13 @@ public final class WireFormat {
 	 * @throws IOException if writing the gzip header fails
 	 */
 	public static GZIPOutputStream gzip(OutputStream out, final int level, boolean syncFlush) throws IOException {
-		return new GZIPOutputStream(out, CHUNK, syncFlush) {
+		return new GZIPOutputStream(out, BUFFER_SIZE, syncFlush) {
 			{
 				def.setLevel(level);
 			}
 		};
 	}
 
-	private static final int CHUNK = 64 * 1024;
 
 	/** How model objects are encoded on the wire. Readers accept either, whatever the request asked for. */
 	public enum ObjectEncoding {
@@ -209,8 +208,14 @@ public final class WireFormat {
 
 	private static final int MAX_LIST_SIZE = 10000000;
 	private static final int DIRECT_READ_LIMIT = 1 << 20;
-	private static final int BUFFER_SIZE = 1 << 16;
+	/*
+	 * Buffers are created per call and per object, so they stay small: most objects are a few kilobytes,
+	 * and 8 KB already reads the bytes in blocks rather than one at a time. Only a chunk being written
+	 * grows, up to the largest frame, and only when an object is that large.
+	 */
+	private static final int BUFFER_SIZE = 1 << 13;
 	private static final int CHUNK_SIZE = 1 << 16;
+	private static final int FIRST_CHUNK_BUFFER = 1 << 12;
 	private static final Map<String, Object> XMI_SAVE_OPTIONS = xmiSaveOptions();
 	private static final Map<String, Object> XMI_LOAD_OPTIONS = xmiLoadOptions();
 
@@ -230,8 +235,12 @@ public final class WireFormat {
 	 * @throws IOException if reading fails
 	 */
 	public static long drainBody(InputStream raw) throws IOException {
+		// normally the body has ended already, so nothing is allocated
+		if (raw.read() == -1) {
+			return 0;
+		}
 		final byte[] buffer = new byte[4096];
-		long total = 0;
+		long total = 1;
 		int read;
 		while (total <= MAX_DRAIN && (read = raw.read(buffer)) != -1) {
 			total += read;
@@ -769,16 +778,27 @@ public final class WireFormat {
 	private static void initIds(IdEObjectCollection collection, Map<EObject, String> sentIds) {
 		final Map<EObject, String> eObjectToIdMap = new LinkedHashMap<EObject, String>();
 		final Map<String, EObject> idToEObjectMap = new HashMap<String, EObject>();
-		for (final EObject modelElement : collection.getAllModelElements()) {
-			String id = sentIds.get(modelElement);
-			if (id == null) {
-				// elements without an id get a new one, as EMFStore always did
-				id = ModelFactory.eINSTANCE.createModelElementId().getId();
+		// Walk the contents directly: getAllModelElements() would first build the collection's own caches,
+		// with a new id for every element, only for them to be replaced below.
+		for (final EObject root : collection.getModelElements()) {
+			putId(root, sentIds, eObjectToIdMap, idToEObjectMap);
+			final TreeIterator<EObject> contents = root.eAllContents();
+			while (contents.hasNext()) {
+				putId(contents.next(), sentIds, eObjectToIdMap, idToEObjectMap);
 			}
-			eObjectToIdMap.put(modelElement, id);
-			idToEObjectMap.put(id, modelElement);
 		}
 		collection.initMapping(eObjectToIdMap, idToEObjectMap);
+	}
+
+	private static void putId(EObject modelElement, Map<EObject, String> sentIds,
+		Map<EObject, String> eObjectToIdMap, Map<String, EObject> idToEObjectMap) {
+		String id = sentIds.get(modelElement);
+		if (id == null) {
+			// elements without an id get a new one, as EMFStore always did
+			id = ModelFactory.eINSTANCE.createModelElementId().getId();
+		}
+		eObjectToIdMap.put(modelElement, id);
+		idToEObjectMap.put(id, modelElement);
 	}
 
 	/**
@@ -1058,7 +1078,7 @@ public final class WireFormat {
 	static final class ChunkedOutputStream extends OutputStream {
 
 		private final DataOutputStream out;
-		private final byte[] buffer = new byte[CHUNK_SIZE];
+		private byte[] buffer = new byte[FIRST_CHUNK_BUFFER];
 		private int count;
 
 		ChunkedOutputStream(DataOutputStream out) {
@@ -1068,9 +1088,18 @@ public final class WireFormat {
 		@Override
 		public void write(int b) throws IOException {
 			if (count == buffer.length) {
-				writeChunk();
+				makeRoom();
 			}
 			buffer[count++] = (byte) b;
+		}
+
+		/** Grows the buffer up to a full chunk, then writes the chunk out. */
+		private void makeRoom() throws IOException {
+			if (buffer.length < CHUNK_SIZE) {
+				buffer = java.util.Arrays.copyOf(buffer, Math.min(CHUNK_SIZE, buffer.length * 4));
+			} else {
+				writeChunk();
+			}
 		}
 
 		@Override
@@ -1079,7 +1108,7 @@ public final class WireFormat {
 			int remaining = length;
 			while (remaining > 0) {
 				if (count == buffer.length) {
-					writeChunk();
+					makeRoom();
 				}
 				final int n = Math.min(remaining, buffer.length - count);
 				System.arraycopy(bytes, position, buffer, count, n);
@@ -1161,9 +1190,12 @@ public final class WireFormat {
 
 		/** Skips whatever the reader left unread, up to and including the end marker. */
 		void drain() throws IOException {
-			final byte[] skip = new byte[BUFFER_SIZE];
-			while (read(skip, 0, skip.length) >= 0) {
-				// skip
+			while (nextChunk()) {
+				final int skipped = in.skipBytes(remaining);
+				if (skipped <= 0) {
+					throw new EOFException("The stream ended inside a chunk"); //$NON-NLS-1$
+				}
+				remaining -= skipped;
 			}
 		}
 
