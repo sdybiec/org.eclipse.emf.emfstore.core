@@ -14,26 +14,35 @@ import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
-
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.URIConverter;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -44,12 +53,15 @@ import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithSharedProject;
+import org.eclipse.emf.emfstore.client.test.common.dsl.Delete;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Roles;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
+import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.impl.AdminBrokerImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
@@ -59,6 +71,9 @@ import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
+import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
@@ -87,6 +102,13 @@ import org.junit.Test;
  * <li>{@code emfstore.torture.steps}: steps in each run, default 80</li>
  * <li>{@code emfstore.torture.clients}: clients, default 3</li>
  * <li>{@code emfstore.torture.shrinkSeconds}: time to spend shortening each failure, default 120</li>
+ * <li>{@code emfstore.torture.faults}: percent of server calls with a fault, default 25</li>
+ * <li>{@code emfstore.torture.crashes}: percent of steps during which the client crashes, between two of its file
+ * writes, and starts again from its files, default 5; 0 replays sequences recorded before crashes existed</li>
+ * <li>{@code emfstore.torture.restarts}: percent of steps that restart the client between steps, default 2; 0 as
+ * above</li>
+ * <li>{@code emfstore.torture.autosave}: 1 to save the client's files after every command, as EMFStore's
+ * {@code autoSave} option does; default 0, EMFStore's default</li>
  * </ul>
  */
 public class TortureTest extends ESTestWithSharedProject {
@@ -110,6 +132,8 @@ public class TortureTest extends ESTestWithSharedProject {
 	private final List<String> userNames = new ArrayList<String>();
 	private final List<ESUsersession> sessions = new ArrayList<ESUsersession>();
 	private int runs;
+	// whether a client restarted during this test, leaving the base class's objects from before the restart
+	private boolean restarted;
 	// faults that did not fire, fired with the call succeeding, and fired with the call failing
 	private final int[] faultStats = new int[3];
 
@@ -124,6 +148,37 @@ public class TortureTest extends ESTestWithSharedProject {
 	@AfterClass
 	public static void afterClass() {
 		stopEMFStore();
+	}
+
+	/**
+	 * After a restart, the base class's server and sessions belong to the workspace from before it, so its clean-up
+	 * cannot find them; only the projects need deleting, and the next test logs in again.
+	 */
+	@Override
+	@After
+	public void after() {
+		if (!restarted) {
+			super.after();
+			return;
+		}
+		restarted = false;
+		try {
+			Delete.allLocalProjects();
+		} catch (final IOException ex) {
+			fail(ex.getMessage());
+		} catch (final ESException ex) {
+			fail(ex.getMessage());
+		}
+	}
+
+	@Before
+	public void autoSave() {
+		Configuration.getClientBehavior().setAutoSave(setting("autosave", 0) == 1); //$NON-NLS-1$
+	}
+
+	@After
+	public void noAutoSave() {
+		Configuration.getClientBehavior().setAutoSave(false);
 	}
 
 	@Before
@@ -391,6 +446,55 @@ public class TortureTest extends ESTestWithSharedProject {
 			new Action(0, Kind.CONVERGE, null, null, null));
 	}
 
+	/** A client that restarts between steps loads what it saved and goes on syncing. */
+	@Test
+	public void aRestartedClientGoesOnSyncing() throws Exception {
+		assertScriptPasses(2,
+			new Action(0, Kind.CREATE, "e0", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.COMMIT, null, null, null),
+			new Action(1, Kind.CREATE, "e1", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(1, Kind.SYNC, null, null, null),
+			new Action(0, Kind.RESTART, null, null, null),
+			new Action(0, Kind.SET_DESCRIPTION, "e1", null, "v1"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.SYNC, null, null, null));
+	}
+
+	/**
+	 * Found by the crash runs: a commit saves the project space, then the operations file, then the project, each
+	 * on its own. A crash between the operations file and the project leaves an operation that creates an element
+	 * the saved project does not have, and the client's next update fails its checksum.
+	 */
+	@Ignore("the client's files are not saved together; see the design doc's crash-safe persistence")
+	@Test
+	public void aCrashDuringACommitLeavesTheFilesConsistent() throws Exception {
+		assertScriptPasses(2,
+			new Action(1, Kind.CREATE, "e0", null, "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(1, Kind.COMMIT, null, null, null).withCrash(744));
+	}
+
+	/** As above, during a sync that brings in another client's change. */
+	@Ignore("the client's files are not saved together; see the design doc's crash-safe persistence")
+	@Test
+	public void aCrashDuringASyncLeavesTheFilesConsistent() throws Exception {
+		assertScriptPasses(3,
+			new Action(1, Kind.CREATE, "e0", null, "containedElements", true), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.CONVERGE, null, null, null),
+			new Action(2, Kind.CREATE, "e1", "e0", "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			new Action(2, Kind.SYNC, null, null, null).withCrash(492));
+	}
+
+	/**
+	 * With auto-save on, every command saves the project and the operations file one after the other, so a crash
+	 * between the two leaves them disagreeing about a single edit.
+	 */
+	@Ignore("the client's files are not saved together; see the design doc's crash-safe persistence")
+	@Test
+	public void aCrashWhileAutoSavingAnEditLeavesTheFilesConsistent() throws Exception {
+		Configuration.getClientBehavior().setAutoSave(true);
+		assertScriptPasses(1,
+			new Action(0, Kind.CREATE, "e0", null, "containedElements", true).withCrash(803)); //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
 	private void assertScriptPasses(int clients, Action... script) throws Exception {
 		try {
 			createUsers(clients);
@@ -499,6 +603,19 @@ public class TortureTest extends ESTestWithSharedProject {
 	/* ===== generating steps ===== */
 
 	private Action generate(Random random, World world) {
+		final int restarts = setting("restarts", 2); //$NON-NLS-1$
+		if (restarts > 0 && random.nextInt(100) < restarts) {
+			return new Action(random.nextInt(world.clients.size()), Kind.RESTART, null, null, null);
+		}
+		final Action action = generateStep(random, world);
+		final int crashes = setting("crashes", 5); //$NON-NLS-1$
+		if (crashes > 0 && random.nextInt(100) < crashes && action.kind != Kind.UNDO && action.kind != Kind.REDO) {
+			return action.withCrash(random.nextInt(1000));
+		}
+		return action;
+	}
+
+	private Action generateStep(Random random, World world) {
 		final Action action = generateKind(random, world);
 		if (action.kind.ordinal() <= Kind.MOVE.ordinal() && random.nextBoolean()) {
 			return new Action(action.client, action.kind, action.element, action.other, action.value, true);
@@ -579,6 +696,13 @@ public class TortureTest extends ESTestWithSharedProject {
 
 	/** @return a problem, or {@code null} */
 	private String perform(World world, final Action action) {
+		if (action.kind == Kind.RESTART || action.crash >= 0) {
+			try {
+				return action.kind == Kind.RESTART ? restart(world, null, null) : performWithCrash(world, action);
+			} catch (final Exception ex) {
+				return action + " threw " + stackTrace(ex); //$NON-NLS-1$
+			}
+		}
 		if (isFault(action.value)) {
 			return performWithFault(world, action);
 		}
@@ -896,6 +1020,263 @@ public class TortureTest extends ESTestWithSharedProject {
 
 	/* ===== checks ===== */
 
+	/* ===== crashes and restarts ===== */
+
+	/**
+	 * Performs a step during which the client crashes: every state of the client's files during the step is kept,
+	 * then the client stops without saving, the files are put back as they were after the crash point's write, and
+	 * the client starts again from them. Since every client shares one workspace, all of them restart; the others
+	 * were idle, so their files are as they left them.
+	 */
+	private String performWithCrash(World world, Action action) throws Exception {
+		final TestClient client = world.clients.get(action.client);
+		final File directory = directoryOf(client.getProjectSpace());
+		final DiskWatch watch = DiskWatch.install(client.getProjectSpace().getResourceSet(), directory);
+		String problem;
+		try {
+			problem = perform(world, action.withCrash(-1));
+		} finally {
+			watch.uninstall();
+		}
+		watch.snapshot();
+		final int point = action.crash % watch.states.size();
+		if (Boolean.getBoolean(PREFIX + "trace")) { //$NON-NLS-1$
+			System.out.println("CRASH " + action + ": files as after write " + point + " of " //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				+ (watch.states.size() - 1) + "; files changed by each write: " + watch.changes()); //$NON-NLS-1$
+		}
+		final String restarted = restart(world, directory, watch.states.get(point));
+		return problem != null ? problem : restarted;
+	}
+
+	/**
+	 * Stops the client process without saving and starts it again from its files, optionally first putting one
+	 * project space's files back to an earlier state. Then checks that each client's project is its base version
+	 * with its local operations applied, which is what EMFStore assumes when it next updates or commits.
+	 */
+	private String restart(World world, File directory, Map<String, byte[]> files) throws Exception {
+		final List<String> identifiers = new ArrayList<String>();
+		for (final TestClient client : world.clients) {
+			identifiers.add(client.getProjectSpace().getIdentifier());
+		}
+		restarted = true;
+		final ESWorkspaceProviderImpl provider = ESWorkspaceProviderImpl.getInstance();
+		// the default workspace does not save when disposed, as a crashed process would not
+		provider.dispose();
+		if (files != null) {
+			restore(directory, files);
+		}
+		provider.load();
+		for (int i = 0; i < world.clients.size(); i++) {
+			ProjectSpace loaded = null;
+			for (final ProjectSpace projectSpace : provider.getWorkspace().toInternalAPI().getProjectSpaces()) {
+				if (projectSpace.getIdentifier().equals(identifiers.get(i))) {
+					loaded = projectSpace;
+				}
+			}
+			final String name = world.clients.get(i).getName();
+			if (loaded == null) {
+				return name + "'s project space did not load after a restart"; //$NON-NLS-1$
+			}
+			final Usersession usersession = loaded.getUsersession();
+			if (usersession == null) {
+				return name + "'s project space has no user session after a restart"; //$NON-NLS-1$
+			}
+			if (usersession.getSessionId() == null) {
+				RunESCommand.run(new Callable<Void>() {
+					public Void call() {
+						usersession.setPassword(PASSWORD);
+						return null;
+					}
+				});
+				usersession.logIn();
+			}
+			final ESUsersession session = usersession.toAPI();
+			world.clients.set(i, new TestClient(name, session, loaded.toAPI()));
+			if (i < sessions.size()) {
+				sessions.set(i, session);
+			}
+		}
+		for (final TestClient client : world.clients) {
+			final String problem = baseWithLocalChanges(client);
+			if (problem != null) {
+				return problem;
+			}
+		}
+		return null;
+	}
+
+	/** Checks that the client's project is its base version from the server with its local operations applied. */
+	private static String baseWithLocalChanges(TestClient client) throws Exception {
+		final ProjectSpace projectSpace = client.getProjectSpace();
+		final Project expected = ESWorkspaceProviderImpl.getInstance().getConnectionManager().getProject(
+			projectSpace.getUsersession().getSessionId(), projectSpace.getProjectId(),
+			ModelUtil.clone(projectSpace.getBaseVersion()));
+		final ESCloseableIterable<AbstractOperation> operations = projectSpace.getLocalChangePackage().operations();
+		int applied = 0;
+		try {
+			for (final AbstractOperation operation : operations.iterable()) {
+				operation.apply(expected);
+				applied++;
+			}
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException ex) {
+			// END SUPRESS CATCH EXCEPTION
+			return client + ": after a restart, local operation " + applied + " does not apply to base version " //$NON-NLS-1$ //$NON-NLS-2$
+				+ projectSpace.getBaseVersion().getIdentifier() + ": " + firstLine(stackTrace(ex)); //$NON-NLS-1$
+		} finally {
+			operations.close();
+		}
+		final String wanted = ProjectInvariants.canonical(expected);
+		final String actual = ProjectInvariants.canonical(projectSpace.getProject());
+		if (!wanted.equals(actual)) {
+			return client + ": after a restart, the project is not base version " //$NON-NLS-1$
+				+ projectSpace.getBaseVersion().getIdentifier() + " with its " + applied //$NON-NLS-1$
+				+ " local operations\n" + diff(wanted, actual); //$NON-NLS-1$
+		}
+		return null;
+	}
+
+	private static File directoryOf(ProjectSpace projectSpace) {
+		final ResourceSet resourceSet = projectSpace.getResourceSet();
+		final URI uri = resourceSet.getURIConverter().normalize(projectSpace.eResource().getURI());
+		return new File(uri.toFileString()).getParentFile();
+	}
+
+	private static void restore(File directory, Map<String, byte[]> files) throws IOException {
+		final Map<String, byte[]> now = DiskWatch.read(directory);
+		for (final String name : now.keySet()) {
+			if (!files.containsKey(name)) {
+				Files.delete(new File(directory, name).toPath());
+			}
+		}
+		for (final Map.Entry<String, byte[]> file : files.entrySet()) {
+			final File target = new File(directory, file.getKey());
+			target.getParentFile().mkdirs();
+			Files.write(target.toPath(), file.getValue());
+		}
+	}
+
+	/**
+	 * Keeps every state of one directory while a step runs: before and after each file EMF writes through the
+	 * resource set. Files written directly, such as the operations file, show in the next state kept.
+	 */
+	private static final class DiskWatch implements InvocationHandler {
+		final List<Map<String, byte[]>> states = new ArrayList<Map<String, byte[]>>();
+		private final ResourceSet resourceSet;
+		private final URIConverter delegate;
+		private final File directory;
+
+		private DiskWatch(ResourceSet resourceSet, File directory) {
+			this.resourceSet = resourceSet;
+			delegate = resourceSet.getURIConverter();
+			this.directory = directory;
+		}
+
+		static DiskWatch install(ResourceSet resourceSet, File directory) throws IOException {
+			final DiskWatch watch = new DiskWatch(resourceSet, directory);
+			watch.snapshot();
+			resourceSet.setURIConverter((URIConverter) Proxy.newProxyInstance(URIConverter.class.getClassLoader(),
+				new Class<?>[] { URIConverter.class }, watch));
+			return watch;
+		}
+
+		void uninstall() {
+			resourceSet.setURIConverter(delegate);
+		}
+
+		void snapshot() throws IOException {
+			final Map<String, byte[]> state = read(directory);
+			if (!states.isEmpty() && same(states.get(states.size() - 1), state)) {
+				return;
+			}
+			states.add(state);
+		}
+
+		static Map<String, byte[]> read(File directory) throws IOException {
+			final Map<String, byte[]> files = new TreeMap<String, byte[]>();
+			read(directory, "", files); //$NON-NLS-1$
+			return files;
+		}
+
+		private static void read(File directory, String prefix, Map<String, byte[]> files) throws IOException {
+			final File[] children = directory.listFiles();
+			if (children == null) {
+				return;
+			}
+			for (final File child : children) {
+				if (child.isDirectory()) {
+					read(child, prefix + child.getName() + '/', files);
+				} else {
+					files.put(prefix + child.getName(), Files.readAllBytes(child.toPath()));
+				}
+			}
+		}
+
+		/** @return for each write, the files it changed */
+		String changes() {
+			final List<String> writes = new ArrayList<String>();
+			for (int i = 1; i < states.size(); i++) {
+				final List<String> changed = new ArrayList<String>();
+				final Map<String, byte[]> before = states.get(i - 1);
+				final Map<String, byte[]> after = states.get(i);
+				for (final String name : after.keySet()) {
+					if (!Arrays.equals(before.get(name), after.get(name))) {
+						changed.add(name);
+					}
+				}
+				for (final String name : before.keySet()) {
+					if (!after.containsKey(name)) {
+						changed.add("-" + name); //$NON-NLS-1$
+					}
+				}
+				writes.add(changed.toString());
+			}
+			return writes.toString();
+		}
+
+		private static boolean same(Map<String, byte[]> one, Map<String, byte[]> other) {
+			if (!one.keySet().equals(other.keySet())) {
+				return false;
+			}
+			for (final Map.Entry<String, byte[]> file : one.entrySet()) {
+				if (!Arrays.equals(file.getValue(), other.get(file.getKey()))) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+			if (method.getDeclaringClass() == Object.class) {
+				return method.invoke(this, args);
+			}
+			if ("createOutputStream".equals(method.getName())) { //$NON-NLS-1$
+				snapshot();
+			}
+			final Object result;
+			try {
+				result = method.invoke(delegate, args);
+			} catch (final InvocationTargetException ex) {
+				throw ex.getCause();
+			}
+			if (result instanceof OutputStream && "createOutputStream".equals(method.getName())) { //$NON-NLS-1$
+				return new FilterOutputStream((OutputStream) result) {
+					@Override
+					public void write(byte[] bytes, int offset, int length) throws IOException {
+						out.write(bytes, offset, length);
+					}
+
+					@Override
+					public void close() throws IOException {
+						super.close();
+						snapshot();
+					}
+				};
+			}
+			return result;
+		}
+	}
+
 	private static String checkAll(World world) {
 		for (final TestClient client : world.clients) {
 			final List<String> violations = ProjectInvariants.check(client.getProjectSpace(), true);
@@ -1099,6 +1480,9 @@ public class TortureTest extends ESTestWithSharedProject {
 			name.append("server-file-based"); //$NON-NLS-1$
 		} else {
 			name.append("default"); //$NON-NLS-1$
+		}
+		if (Configuration.getClientBehavior().isAutoSaveEnabled()) {
+			name.append("-autosave"); //$NON-NLS-1$
 		}
 		return name.toString();
 	}

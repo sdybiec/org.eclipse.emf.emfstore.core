@@ -22,6 +22,8 @@ final class Action {
 	enum Kind {
 		CREATE, DELETE, REMOVE_FROM_CONTAINER, SET_DESCRIPTION, ADD_STRING, REMOVE_STRING, SET_REFERENCE,
 		ADD_REFERENCE, REMOVE_REFERENCE, SET_N_TO_1, ADD_N_TO_M, MOVE, UNDO, REDO, COMMIT, UPDATE, SYNC, REVERT,
+		/** The client process stops without saving and starts again from its files. */
+		RESTART,
 		/** All clients sync and are compared. */
 		CONVERGE
 	}
@@ -36,18 +38,36 @@ final class Action {
 	 * editor would, rather than as an EMFStore command, which is not undoable without TED.
 	 */
 	final boolean undoable;
+	/**
+	 * The client process stops during this step, after this many of the step's file writes (taken modulo the
+	 * number of writes), and starts again from its files; {@code -1} for no crash.
+	 */
+	final int crash;
 
 	Action(int client, Kind kind, String element, String other, String value) {
 		this(client, kind, element, other, value, false);
 	}
 
 	Action(int client, Kind kind, String element, String other, String value, boolean undoable) {
+		this(client, kind, element, other, value, undoable, -1);
+	}
+
+	Action(int client, Kind kind, String element, String other, String value, boolean undoable, int crash) {
+		this.crash = crash;
 		this.undoable = undoable;
 		this.client = client;
 		this.kind = kind;
 		this.element = element;
 		this.other = other;
 		this.value = value;
+	}
+
+	/**
+	 * @param at the crash point, or {@code -1}
+	 * @return this step, crashing at the given point
+	 */
+	Action withCrash(int at) {
+		return new Action(client, kind, element, other, value, undoable, at);
 	}
 
 	@Override
@@ -65,6 +85,9 @@ final class Action {
 		}
 		if (undoable) {
 			text.append(" (undoable)"); //$NON-NLS-1$
+		}
+		if (crash >= 0) {
+			text.append(" {crash after write ").append(crash).append('}'); //$NON-NLS-1$
 		}
 		return text.toString();
 	}
