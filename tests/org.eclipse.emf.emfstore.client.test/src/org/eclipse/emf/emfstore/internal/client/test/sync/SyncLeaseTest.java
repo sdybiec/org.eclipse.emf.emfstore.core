@@ -18,11 +18,13 @@ import static org.junit.Assert.fail;
 
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
@@ -34,6 +36,8 @@ import org.eclipse.emf.emfstore.client.test.common.util.Concurrently;
 import org.eclipse.emf.emfstore.client.test.common.util.Concurrently.Outcome;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
+import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
@@ -44,6 +48,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.ESChangePackage;
 import org.eclipse.emf.emfstore.test.model.TestElement;
+import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -54,7 +59,7 @@ import org.junit.Test;
 public class SyncLeaseTest extends ESTestWithTwoClients {
 
 	private static final int TIMEOUT_SECONDS = 60;
-	private static final int SIMULTANEOUS_ROUNDS = 10;
+	private static final int SIMULTANEOUS_ROUNDS = 30;
 	private static final long SHORT_WAIT_MS = 200L;
 	private static final long BLOCKED_CHECK_MS = 1000L;
 
@@ -175,6 +180,73 @@ public class SyncLeaseTest extends ESTestWithTwoClients {
 		bob().sync(ConflictPolicy.FAIL);
 		assertConverged();
 		assertEquals(2 * SIMULTANEOUS_ROUNDS, alice().getProject().getModelElements().size());
+	}
+
+	/**
+	 * Both clients' project spaces share the workspace's command stack, and every project space's recorder
+	 * reacts to every command. A command must not start while another thread's command runs: before, a
+	 * command completing in bob's project space cleared the ids alice's update had reserved for incoming
+	 * elements, so alice's copy of an element got a new id and the update failed its checksum.
+	 */
+	@Test
+	public void commandsOnDifferentThreadsRunOneAtATime() throws Exception {
+		final CountDownLatch aliceStarted = new CountDownLatch(1);
+		final CountDownLatch releaseAlice = new CountDownLatch(1);
+		final AtomicBoolean aliceDone = new AtomicBoolean();
+		final AtomicBoolean bobRanBeforeAlice = new AtomicBoolean();
+		final ExecutorService executor = Executors.newFixedThreadPool(2);
+		try {
+			final Future<?> alices = executor.submit(new Callable<Void>() {
+				public Void call() {
+					RunESCommand.run(new ESVoidCallable() {
+						@Override
+						public void run() {
+							aliceStarted.countDown();
+							try {
+								releaseAlice.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+							} catch (final InterruptedException e) {
+								Thread.currentThread().interrupt();
+							}
+							alice().getProject().getModelElements().add(newElement("fromAlice")); //$NON-NLS-1$
+							aliceDone.set(true);
+						}
+					});
+					return null;
+				}
+			});
+			assertTrue(aliceStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+			final Future<?> bobs = executor.submit(new Callable<Void>() {
+				public Void call() {
+					RunESCommand.run(new ESVoidCallable() {
+						@Override
+						public void run() {
+							bobRanBeforeAlice.set(!aliceDone.get());
+							bob().getProject().getModelElements().add(newElement("fromBob")); //$NON-NLS-1$
+						}
+					});
+					return null;
+				}
+			});
+			Thread.sleep(SHORT_WAIT_MS);
+			assertFalse("bob's command ran while alice's was running", bobs.isDone()); //$NON-NLS-1$
+			releaseAlice.countDown();
+			alices.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+			bobs.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+			assertFalse(bobRanBeforeAlice.get());
+		} finally {
+			releaseAlice.countDown();
+			executor.shutdownNow();
+		}
+		alice().sync(ConflictPolicy.FAIL);
+		bob().sync(ConflictPolicy.FAIL);
+		alice().sync(ConflictPolicy.FAIL);
+		assertConverged();
+	}
+
+	private static TestElement newElement(String name) {
+		final TestElement element = TestmodelFactory.eINSTANCE.createTestElement();
+		element.setName(name);
+		return element;
 	}
 
 	/**

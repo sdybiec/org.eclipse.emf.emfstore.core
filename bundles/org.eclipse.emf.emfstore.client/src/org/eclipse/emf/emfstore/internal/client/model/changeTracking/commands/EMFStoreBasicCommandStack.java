@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.eclipse.emf.common.command.AbortExecutionException;
 import org.eclipse.emf.common.command.BasicCommandStack;
@@ -45,6 +46,13 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 	 * exactly those are taken back out, and never a command another thread added meanwhile.
 	 */
 	private final ThreadLocal<List<Command>> addedOutsideHistory = new ThreadLocal<List<Command>>();
+	/*
+	 * One command at a time, as a transactional editing domain allows one write transaction at a time. All
+	 * project spaces of a workspace share this stack, and every project space's operation recorder reacts
+	 * to every command's start and end: two commands at once on different threads would mix up the
+	 * recorders, and an update in one project space could lose the ids reserved for incoming elements.
+	 */
+	private final ReentrantLock lock = new ReentrantLock();
 
 	/**
 	 * Default constructor.
@@ -64,6 +72,15 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 
 	@Override
 	public void undo() {
+		lock.lock();
+		try {
+			undoLocked();
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	private void undoLocked() {
 		if (canUndo()) {
 			final Command command = commandList.get(top);
 			UndoHistory.commandStarted(command);
@@ -83,6 +100,15 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 
 	@Override
 	public void redo() {
+		lock.lock();
+		try {
+			redoLocked();
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	private void redoLocked() {
 		if (canRedo()) {
 			final Command command = commandList.get(top + 1);
 			UndoHistory.commandStarted(command);
@@ -110,6 +136,15 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 	}
 
 	private void executeInHistory(Command command) {
+		lock.lock();
+		try {
+			executeInHistoryLocked(command);
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	private void executeInHistoryLocked(Command command) {
 		final boolean outermost = currentCommand.get() == null;
 		if (outermost) {
 			RecordingRollback.discardStale();
