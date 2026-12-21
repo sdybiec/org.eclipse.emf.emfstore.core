@@ -347,10 +347,10 @@ public class TortureTest extends ESTestWithSharedProject {
 	}
 
 	/**
-	 * Known failure found by the random runs. Seed 13: a listener that changes the model during an update leaves an element in the id maps that
-	 * is no longer in the project. No undo is involved.
+	 * Found by the random runs, seed 13. A listener that changes the model during an update makes the update stop and roll back. The rollback
+	 * reverses the update with EMF's change recorder, and while it ran, an element held by the change record was taken into the project, so it
+	 * stayed in the id maps after leaving the project. The same cause as undo of a delete; the change notifier now ignores such elements.
 	 */
-	@Ignore("known failure, not fixed yet: a listener changing the model during an update corrupts the id maps") //$NON-NLS-1$
 	@Test
 	public void aListenerChangingTheModelDuringAnUpdateKeepsTheIdMapsRight() throws Exception {
 		assertScriptPasses(3,
@@ -370,6 +370,25 @@ public class TortureTest extends ESTestWithSharedProject {
 			new Action(0, Kind.SET_REFERENCE, "e8", "e15", null, true),
 			new Action(0, Kind.CREATE, "e19", "e5", "containedElement"),
 			new Action(0, Kind.UPDATE, null, null, "listener changes the model"));
+	}
+
+	/**
+	 * Found by the random runs with faults, seed 34. A listener throws during an update by a client with an unsent move, the update rolls
+	 * back, and the next update fails its checksum.
+	 */
+	@Test
+	public void aThrowingListenerDuringAnUpdateLeavesTheClientAbleToSync() throws Exception {
+		assertScriptPasses(3,
+			new Action(1, Kind.CREATE, "e9", null, "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.CONVERGE, null, null, null),
+			new Action(2, Kind.CREATE, "e11", "e9", "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			new Action(2, Kind.CREATE, "e23", null, "containedElements2", true), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.CONVERGE, null, null, null),
+			new Action(1, Kind.MOVE, "e23", "e11", "containedElements2", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			new Action(0, Kind.CREATE, "e31", null, "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.COMMIT, null, null, null),
+			new Action(1, Kind.UPDATE, null, null, FAULT_THROWING_LISTENER),
+			new Action(0, Kind.CONVERGE, null, null, null));
 	}
 
 	private void assertScriptPasses(int clients, Action... script) throws Exception {

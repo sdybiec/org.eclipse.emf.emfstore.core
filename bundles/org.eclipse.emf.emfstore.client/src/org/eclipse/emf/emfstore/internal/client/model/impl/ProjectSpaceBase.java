@@ -14,11 +14,13 @@ package org.eclipse.emf.emfstore.internal.client.model.impl;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -37,7 +39,9 @@ import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.Adapter;
+import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.notify.Notifier;
+import org.eclipse.emf.common.notify.impl.NotificationImpl;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
@@ -512,10 +516,62 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 * Records the changes an update makes so that a failed update can be undone exactly. It puts itself
 	 * first among each object's adapters, so it sees every change even if a later listener throws and
 	 * stops the delivery of that notification.
+	 * <p>
+	 * One change can send a chain of notifications: moving an element sends one from the element, that
+	 * its container changed, then one from the old container, that its list lost the element. A listener
+	 * that throws on the first stops the rest of the chain, so the recorder records the whole chain when
+	 * its first notification arrives, and skips the others when they arrive.
 	 */
 	private static final class FirstChangeRecorder extends ChangeRecorder {
+		private static final Field NEXT = nextField();
+		// notifications recorded ahead of their delivery, by identity
+		private final Set<Notification> recordedAhead = Collections
+			.newSetFromMap(new IdentityHashMap<Notification, Boolean>());
+
 		FirstChangeRecorder(Project project) {
 			super(project);
+		}
+
+		private static Field nextField() {
+			try {
+				final Field field = NotificationImpl.class.getDeclaredField("next"); //$NON-NLS-1$
+				field.setAccessible(true);
+				return field;
+				// BEGIN SUPRESS CATCH EXCEPTION
+			} catch (final Exception e) {
+				// END SUPRESS CATCH EXCEPTION
+				// without it, a throwing listener can still stop the rest of a chain from being recorded
+				return null;
+			}
+		}
+
+		@Override
+		public void notifyChanged(Notification notification) {
+			if (recordedAhead.remove(notification)) {
+				return;
+			}
+			super.notifyChanged(notification);
+			if (NEXT == null || !(notification instanceof NotificationImpl)) {
+				return;
+			}
+			try {
+				for (Object next = NEXT.get(notification); next instanceof NotificationImpl; next = NEXT.get(next)) {
+					final Notification pending = (Notification) next;
+					if (pending.getNotifier() instanceof Notifier
+						&& ((Notifier) pending.getNotifier()).eAdapters().contains(this)
+						&& recordedAhead.add(pending)) {
+						super.notifyChanged(pending);
+					}
+				}
+			} catch (final IllegalAccessException e) {
+				// cannot happen: the field was made accessible
+			}
+		}
+
+		@Override
+		public ChangeDescription endRecording() {
+			recordedAhead.clear();
+			return super.endRecording();
 		}
 
 		@Override
