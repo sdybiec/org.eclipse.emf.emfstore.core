@@ -306,6 +306,14 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 	 * @param newBaseVersion the version the server created
 	 * @throws ESException if the checksum does not match and the checksum error handler gives up
 	 */
+	private static void logReapplyFailure(RuntimeException failure) {
+		if (failure != null) {
+			WorkspaceUtil.logException(
+				"A listener failed while edits made during a commit were put back; they are kept as local changes", //$NON-NLS-1$
+				failure);
+		}
+	}
+
 	private void finalizeCommit(final PrimaryVersionSpec newBaseVersion) throws ESException {
 		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
 			public Void call() throws Exception {
@@ -320,13 +328,15 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 				} catch (final Exception e) {
 					// END SUPRESS CATCH EXCEPTION
 					// The commit stays unfinished, as before: restore the later edits on top.
-					projectSpace.applyOperations(laterOperations, true);
+					logReapplyFailure(projectSpace.reapplyLocalOperations(laterOperations));
 					throw e;
 				}
 				projectSpace.setBaseVersion(newBaseVersion);
 				projectSpace.getLocalChangePackage().clear();
 				projectSpace.setMergedVersion(null);
-				projectSpace.applyOperations(laterOperations, true);
+				// The server has the commit, so a listener failing while the later edits are put back must not
+				// undo this step or lose the edits: they stay local operations and the failure is logged.
+				logReapplyFailure(projectSpace.reapplyLocalOperations(laterOperations));
 				projectSpace.updateDirtyState();
 
 				// Observers ran inside the caller's command before, and may write to the model.

@@ -65,6 +65,11 @@ public final class ProjectInvariants {
 			return violations;
 		}
 		checkProject(project, idle, violations);
+		if (idle && projectSpace.getLocalChangePackage() != null
+			&& projectSpace.isDirty() == projectSpace.getLocalChangePackage().isEmpty()) {
+			add(violations, "has-local-changes flag is " + projectSpace.isDirty() + " but there are " //$NON-NLS-1$ //$NON-NLS-2$
+				+ projectSpace.getLocalChangePackage().size() + " local operations"); //$NON-NLS-1$
+		}
 		if (idle && projectSpace instanceof ProjectSpaceBase && ((ProjectSpaceBase) projectSpace).isApplyingChanges()) {
 			add(violations, "project space still marked as applying changes"); //$NON-NLS-1$
 		}

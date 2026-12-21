@@ -38,6 +38,7 @@ import java.util.concurrent.Callable;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.notify.impl.AdapterImpl;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -63,6 +64,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.impl.AdminBrokerImpl;
+import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.ProjectInvariants;
@@ -125,6 +127,11 @@ public class TortureTest extends ESTestWithSharedProject {
 		"acquireProjectLease", "renewProjectLease", "releaseProjectLease", "createVersionWithLease" }; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 	private static final String FAULT_CHANGING_LISTENER = "listener changes the model"; //$NON-NLS-1$
 	private static final String FAULT_THROWING_LISTENER = "listener throws"; //$NON-NLS-1$
+	// on a commit or sync: the client edits the model while the commit is on the server, and a listener fails
+	// when that edit is put back on top of the committed state
+	private static final String FAULT_LATE_EDIT = "edit during the commit fails to re-apply"; //$NON-NLS-1$
+	// on a restart: the saved project space says the opposite of whether there are local changes
+	private static final String FAULT_STALE_FLAG = "saved local-changes flag is wrong"; //$NON-NLS-1$
 	private static final int REPLAYS = 3;
 	private static final String[] CONTAINMENTS = { "containedElements", "containedElements2", //$NON-NLS-1$ //$NON-NLS-2$
 		"containedElement" }; //$NON-NLS-1$
@@ -470,6 +477,38 @@ public class TortureTest extends ESTestWithSharedProject {
 			new Action(2, Kind.UPDATE, null, null, FAULT_CHANGING_LISTENER));
 	}
 
+	/**
+	 * The has-local-changes flag is saved in the project space, and commit trusts it to decide whether there is
+	 * anything to commit. A client whose saved flag is wrong must still commit its changes after a restart.
+	 */
+	@Test
+	public void aWrongSavedLocalChangesFlagDoesNotHideChanges() throws Exception {
+		assertScriptPasses(2,
+			new Action(0, Kind.CREATE, "e0", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.RESTART, null, null, FAULT_STALE_FLAG),
+			new Action(0, Kind.COMMIT, null, null, null),
+			new Action(1, Kind.UPDATE, null, null, null));
+	}
+
+	/**
+	 * A commit puts the edits made while it was on the server back on top of the committed state. If a listener
+	 * fails while they are put back, the edits must not be lost.
+	 */
+	@Test
+	public void aFailureWhilePuttingBackLaterEditsKeepsThem() throws Exception {
+		assertScriptPasses(2,
+			new Action(0, Kind.CREATE, "e0", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.COMMIT, null, null, FAULT_LATE_EDIT));
+	}
+
+	/** As above, for a sync's commit. */
+	@Test
+	public void aFailureWhilePuttingBackLaterEditsOfASyncKeepsThem() throws Exception {
+		assertScriptPasses(2,
+			new Action(0, Kind.CREATE, "e0", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.SYNC, null, null, FAULT_LATE_EDIT));
+	}
+
 	/** A client that restarts between steps loads what it saved and goes on syncing. */
 	@Test
 	public void aRestartedClientGoesOnSyncing() throws Exception {
@@ -494,6 +533,25 @@ public class TortureTest extends ESTestWithSharedProject {
 		assertScriptPasses(2,
 			new Action(1, Kind.CREATE, "e0", null, "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$
 			new Action(1, Kind.COMMIT, null, null, null).withCrash(0));
+	}
+
+	/**
+	 * Found by the random runs: an update saved one local edit, a second edit was not saved, and the client crashed
+	 * after its commit of both reached the server. Restarted, its local operations held only the first edit, and
+	 * with a new edit after it every update threw "Incoming operations only partly match", for good. Crashes at
+	 * every point of the commit.
+	 */
+	@Test
+	public void aCrashAfterACommitOfUnsavedEditsDoesNotBlockUpdates() throws Exception {
+		assertScriptPasses(2,
+			new Action(1, Kind.CREATE, "e0", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(1, Kind.COMMIT, null, null, null),
+			new Action(0, Kind.CREATE, "e1", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.UPDATE, null, null, null),
+			new Action(0, Kind.CREATE, "e2", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.COMMIT, null, null, null).withCrash(0),
+			new Action(0, Kind.CREATE, "e3", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.UPDATE, null, null, null));
 	}
 
 	/** As above, at every point of a sync that brings in another client's change. */
@@ -636,7 +694,8 @@ public class TortureTest extends ESTestWithSharedProject {
 	private Action generate(Random random, World world) {
 		final int restarts = setting("restarts", 2); //$NON-NLS-1$
 		if (restarts > 0 && random.nextInt(100) < restarts) {
-			return new Action(random.nextInt(world.clients.size()), Kind.RESTART, null, null, null);
+			return new Action(random.nextInt(world.clients.size()), Kind.RESTART, null, null,
+				random.nextInt(4) == 0 ? FAULT_STALE_FLAG : null);
 		}
 		final Action action = generateStep(random, world);
 		final int crashes = setting("crashes", 5); //$NON-NLS-1$
@@ -654,9 +713,11 @@ public class TortureTest extends ESTestWithSharedProject {
 		final boolean serverCall = action.kind == Kind.COMMIT || action.kind == Kind.UPDATE
 			|| action.kind == Kind.SYNC;
 		if (serverCall && random.nextInt(100) < setting("faults", 25)) { //$NON-NLS-1$
-			final int fault = random.nextInt(action.kind == Kind.COMMIT ? 2 : 4);
+			final int fault = random.nextInt(action.kind == Kind.COMMIT ? 3 : action.kind == Kind.SYNC ? 5 : 4);
 			final String value;
-			if (fault == 0) {
+			if (action.kind == Kind.COMMIT && fault == 2 || fault == 4) {
+				value = FAULT_LATE_EDIT;
+			} else if (fault == 0) {
 				value = FAULT_REFUSE + CALLS[random.nextInt(CALLS.length)];
 			} else if (fault == 1) {
 				value = FAULT_LOSE + CALLS[random.nextInt(CALLS.length)];
@@ -729,6 +790,9 @@ public class TortureTest extends ESTestWithSharedProject {
 	private String perform(World world, final Action action) {
 		if (action.kind == Kind.RESTART || action.crash >= 0) {
 			try {
+				if (action.kind == Kind.RESTART && FAULT_STALE_FLAG.equals(action.value)) {
+					saveWrongLocalChangesFlag(world.clients.get(action.client));
+				}
 				return action.kind == Kind.RESTART ? restart(world, null, null) : performWithCrash(world, action);
 			} catch (final Exception ex) {
 				return action + " threw " + stackTrace(ex); //$NON-NLS-1$
@@ -742,7 +806,8 @@ public class TortureTest extends ESTestWithSharedProject {
 
 	private static boolean isFault(String value) {
 		return value != null && (value.startsWith(FAULT_REFUSE) || value.startsWith(FAULT_LOSE)
-			|| value.equals(FAULT_CHANGING_LISTENER) || value.equals(FAULT_THROWING_LISTENER));
+			|| value.equals(FAULT_CHANGING_LISTENER) || value.equals(FAULT_THROWING_LISTENER)
+			|| value.equals(FAULT_LATE_EDIT));
 	}
 
 	/**
@@ -750,6 +815,9 @@ public class TortureTest extends ESTestWithSharedProject {
 	 * consistent and they all converge afterwards.
 	 */
 	private String performWithFault(World world, Action action) {
+		if (FAULT_LATE_EDIT.equals(action.value)) {
+			return performWithLateEdit(world, action);
+		}
 		final Action plain = new Action(action.client, action.kind, null, null, null);
 		final Project project = world.clients.get(action.client).getInternalProject();
 		final FaultyListener listener = action.value.startsWith("listener") ? new FaultyListener( //$NON-NLS-1$
@@ -777,6 +845,59 @@ public class TortureTest extends ESTestWithSharedProject {
 				project.eAdapters().remove(listener);
 			}
 		}
+	}
+
+	/**
+	 * Commits or syncs while the client creates an element during the server call, as another thread of the
+	 * application could, and a listener fails when the commit puts that edit back on top of the committed state.
+	 * The commit may fail, but the edit must stay in the project and be one of the client's local changes.
+	 */
+	private String performWithLateEdit(World world, Action action) {
+		final TestClient client = world.clients.get(action.client);
+		final Project project = client.getInternalProject();
+		final String name = "late" + world.names++; //$NON-NLS-1$
+		final ThrowOnAdd thrower = new ThrowOnAdd(name);
+		final org.eclipse.emf.emfstore.internal.common.model.ModelElementId[] lateId =
+			new org.eclipse.emf.emfstore.internal.common.model.ModelElementId[1];
+		faults.afterNext(action.kind == Kind.SYNC ? "createVersionWithLease" : "createVersion", new Runnable() { //$NON-NLS-1$ //$NON-NLS-2$
+			public void run() {
+				lateId[0] = client.idOf(client.addElement(name));
+				project.eAdapters().add(thrower);
+			}
+		});
+		try {
+			final String problem = performPlainly(world, new Action(action.client, action.kind, null, null, null));
+			final boolean broken = faults.disarm();
+			faultStats[broken ? problem == null ? 1 : 2 : 0]++;
+			if (lateId[0] == null) {
+				return null;
+			}
+			final String outcome = (thrower.done ? ", the listener failed" : ", the listener did not fire") //$NON-NLS-1$ //$NON-NLS-2$
+				+ (problem == null ? ", the call succeeded" : ", the call failed: " + firstLine(problem)); //$NON-NLS-1$ //$NON-NLS-2$
+			// putting an edit back adds a copy of the element, so it is found by its id
+			if (project.getModelElement(lateId[0]) == null) {
+				return action + ": the edit made during the commit is gone from the project" + outcome; //$NON-NLS-1$
+			}
+			final String replay = baseWithLocalChanges(client);
+			return replay == null ? null : action + ": " + replay + outcome; //$NON-NLS-1$
+		} catch (final Exception ex) {
+			return action + " threw " + stackTrace(ex); //$NON-NLS-1$
+		} finally {
+			faults.disarm();
+			project.eAdapters().remove(thrower);
+		}
+	}
+
+	/** Saves the project space with its has-local-changes flag set to the wrong value, as a stale save would. */
+	private static void saveWrongLocalChangesFlag(TestClient client) {
+		final ProjectSpaceBase projectSpace = (ProjectSpaceBase) client.getProjectSpace();
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				projectSpace.setDirty(projectSpace.getLocalChangePackage().isEmpty());
+				return null;
+			}
+		});
+		projectSpace.saveProjectSpaceOnly();
 	}
 
 	private String performPlainly(World world, final Action action) {
@@ -1418,6 +1539,27 @@ public class TortureTest extends ESTestWithSharedProject {
 	 * An application listener that misbehaves on the first change it sees during an update or sync: it
 	 * changes the model, as an application's notifyChanged may, or throws.
 	 */
+	/** Fails once, when an element with its name is added to the project. */
+	private static final class ThrowOnAdd extends AdapterImpl {
+		private final String name;
+		private boolean done;
+
+		ThrowOnAdd(String name) {
+			this.name = name;
+		}
+
+		@Override
+		public void notifyChanged(Notification notification) {
+			if (done || notification.getEventType() != Notification.ADD
+				|| !(notification.getNewValue() instanceof TestElement)
+				|| !name.equals(((TestElement) notification.getNewValue()).getName())) {
+				return;
+			}
+			done = true;
+			throw new IllegalStateException("listener failed while an edit was put back"); //$NON-NLS-1$
+		}
+	}
+
 	private static final class FaultyListener extends EContentAdapter {
 		private final boolean throwing;
 		private boolean done;

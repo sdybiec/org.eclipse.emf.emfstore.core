@@ -689,6 +689,19 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 *            the list of operations to be applied upon the project space
 	 *
 	 */
+	/**
+	 * Puts the client's own operations back on top of the project and keeps them as local operations, even if a
+	 * listener fails while one is applied. See {@link ApplyOperationsRunnable#keepOnFailure()}.
+	 *
+	 * @param operations the operations
+	 * @return the first failure while applying, or {@code null}
+	 */
+	public RuntimeException reapplyLocalOperations(Iterable<AbstractOperation> operations) {
+		final ApplyOperationsRunnable runnable = new ApplyOperationsRunnable(this, operations, true).keepOnFailure();
+		executeRunnable(runnable);
+		return runnable.getKeptFailure();
+	}
+
 	public void applyOperationsWithRerecording(Iterable<AbstractOperation> operations) {
 		executeRunnable(new ApplyOperationsAndRecordRunnable(this, operations));
 	}

@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.concurrent.Callable;
 
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -306,19 +307,23 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 	 * @return baseVersionDelta
 	 */
 	public int removeFromChangePackages(List<AbstractChangePackage> incomingChanges) {
-		final Iterator<AbstractChangePackage> incomingChangesIterator = incomingChanges.iterator();
+		final ListIterator<AbstractChangePackage> incomingChangesIterator = incomingChanges.listIterator();
 		int baseVersionDelta = 0;
 
 		while (incomingChangesIterator.hasNext()) {
 			final AbstractChangePackage incomingChangePackage = incomingChangesIterator.next();
+			final AbstractChangePackage[] rest = new AbstractChangePackage[1];
 			final boolean hasBeenConsumed = removeDuplicateOperations(
 				incomingChangePackage,
-				getProjectSpace().getLocalChangePackage());
+				getProjectSpace().getLocalChangePackage(), rest);
 
 			if (hasBeenConsumed) {
 				baseVersionDelta += 1;
 				incomingChangesIterator.remove();
 			} else {
+				if (rest[0] != null) {
+					incomingChangesIterator.set(rest[0]);
+				}
 				break;
 			}
 		}
@@ -335,73 +340,91 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 	 */
 	public boolean removeDuplicateOperations(AbstractChangePackage incomingChanges,
 		AbstractChangePackage localChanges) {
+		return removeDuplicateOperations(incomingChanges, localChanges, new AbstractChangePackage[1]);
+	}
 
-		// TODO: cleanup this mess, ensure compatibility with in-memory change package
+	/**
+	 * Removes the client's own operations that a version on the server already holds, which happens when a commit
+	 * reached the server but the client never learned it: the answer was lost, or the client crashed before saving.
+	 * <p>
+	 * The local operations start with the version's operations, compared by identifier. If they hold all of them,
+	 * the version is consumed and the local operations keep only what follows. If they hold only the first part,
+	 * because edits that were committed but never saved were lost in a crash, those first operations are removed
+	 * from the local operations and the rest of the version is returned in {@code rest}, to be applied as incoming
+	 * changes. The project already has the removed operations, so it then equals the new version once the update
+	 * has applied the rest.
+	 *
+	 * @param incomingChanges incoming change package
+	 * @param localChanges local change package
+	 * @param rest receives the version's operations after the ones the client has, if only some matched
+	 * @return <code>true</code> when the incoming change package has been consumed
+	 */
+	public boolean removeDuplicateOperations(AbstractChangePackage incomingChanges,
+		AbstractChangePackage localChanges, AbstractChangePackage[] rest) {
+
 		if (localChanges.size() == 0) {
 			return false;
 		}
 
-		final AbstractChangePackage tempChangePackage = ChangePackageUtil.createChangePackage(
-			Configuration.getClientBehavior().useInMemoryChangePackage());
+		final boolean inMemory = Configuration.getClientBehavior().useInMemoryChangePackage();
+		final AbstractChangePackage remainingLocal = ChangePackageUtil.createChangePackage(inMemory);
 		final ESCloseableIterable<AbstractOperation> localOperations = localChanges.operations();
 		final ESCloseableIterable<AbstractOperation> incomingOps = incomingChanges.operations();
-		final int incomingOpsSize = incomingChanges.size();
-		int incomingIdx = 0;
-		boolean operationMatchingStarted = false;
-
+		int matched = 0;
+		boolean consumed = false;
 		try {
-			final Iterator<AbstractOperation> localOperationsIterator = localOperations.iterable().iterator();
-			final Iterator<AbstractOperation> incomingOpsIterator = incomingOps.iterable().iterator();
-
-			while (localOperationsIterator.hasNext()) {
-				final AbstractOperation localOp = localOperationsIterator.next();
-				if (incomingIdx == incomingOpsSize) {
-					new EMFStoreCommand() {
-						@Override
-						protected void doRun() {
-							tempChangePackage.add(ModelUtil.clone(localOp));
+			final Iterator<AbstractOperation> localIterator = localOperations.iterable().iterator();
+			final Iterator<AbstractOperation> incomingIterator = incomingOps.iterable().iterator();
+			AbstractOperation firstUnmatched = null;
+			while (localIterator.hasNext() && incomingIterator.hasNext()) {
+				final AbstractOperation localOp = localIterator.next();
+				if (!incomingIterator.next().getIdentifier().equals(localOp.getIdentifier())) {
+					firstUnmatched = localOp;
+					break;
+				}
+				matched++;
+			}
+			if (matched == 0) {
+				// first operation of incoming change package does not match
+				return false;
+			}
+			if (firstUnmatched != null) {
+				remainingLocal.add(ModelUtil.clone(firstUnmatched));
+			}
+			while (localIterator.hasNext()) {
+				remainingLocal.add(ModelUtil.clone(localIterator.next()));
+			}
+			consumed = matched == incomingChanges.size();
+			if (!consumed) {
+				ModelUtil.logWarning(MessageFormat.format(
+					"The local changes hold only the first {0} of the {1} operations of a version this client committed;" //$NON-NLS-1$
+						+ " edits committed but not saved were lost locally and are taken from the server", //$NON-NLS-1$
+					matched, incomingChanges.size()));
+				final AbstractChangePackage remainingIncoming = ChangePackageUtil.createChangePackage(inMemory);
+				remainingIncoming.setLogMessage(ModelUtil.clone(incomingChanges.getLogMessage()));
+				final ESCloseableIterable<AbstractOperation> again = incomingChanges.operations();
+				try {
+					int index = 0;
+					for (final AbstractOperation operation : again.iterable()) {
+						if (index++ >= matched) {
+							remainingIncoming.add(ModelUtil.clone(operation));
 						}
-					}.run(false);
-					while (localOperationsIterator.hasNext()) {
-						// add all remaining local ops
-						final AbstractOperation next = localOperationsIterator.next();
-						tempChangePackage.add(ModelUtil.clone(next));
 					}
-
-					// incoming change package is fully consumed, continue with next change package
-					return true;
+				} finally {
+					again.close();
 				}
-
-				final AbstractOperation incomingOp = incomingOpsIterator.next();
-				incomingIdx += 1;
-				if (incomingOp.getIdentifier().equals(localOp.getIdentifier())) {
-					operationMatchingStarted = true;
-				} else {
-					tempChangePackage.add(ModelUtil.clone(localOp));
-					while (localOperationsIterator.hasNext()) {
-						tempChangePackage.add(ModelUtil.clone(localOperationsIterator.next()));
-					}
-					if (operationMatchingStarted) {
-						ModelUtil.logError(Messages.UpdateController_IncomingOperationsOnlyPartlyMatch);
-						throw new IllegalStateException(Messages.UpdateController_IncomingOpsPartlyMatched);
-					}
-					// first operation of incoming change package does not match
-					return false;
-				}
+				rest[0] = remainingIncoming;
 			}
-
-			// all incoming and local changes have been consumed
-			if (incomingIdx == incomingOpsSize) {
-				return true;
-			}
-			ModelUtil.logError(Messages.UpdateController_IncomingOperationsNotFullyConsumed);
-			throw new IllegalStateException(Messages.UpdateController_IncomingOpsNotConsumed);
 		} finally {
 			localOperations.close();
 			incomingOps.close();
-			if (incomingIdx == incomingOpsSize) {
-				tempChangePackage.attachToProjectSpace(getProjectSpace());
-			}
 		}
+		new EMFStoreCommand() {
+			@Override
+			protected void doRun() {
+				remainingLocal.attachToProjectSpace(getProjectSpace());
+			}
+		}.run(false);
+		return consumed;
 	}
 }

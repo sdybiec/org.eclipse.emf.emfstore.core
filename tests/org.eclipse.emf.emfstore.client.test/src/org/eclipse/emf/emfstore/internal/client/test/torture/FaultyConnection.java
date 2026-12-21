@@ -44,6 +44,8 @@ final class FaultyConnection implements InvocationHandler {
 	private String target;
 	private boolean fired;
 	private int calls;
+	private String afterTarget;
+	private Runnable afterHook;
 
 	private FaultyConnection(ConnectionManager delegate) {
 		this.delegate = delegate;
@@ -80,9 +82,23 @@ final class FaultyConnection implements InvocationHandler {
 		fired = false;
 	}
 
+	/**
+	 * Runs code once, right after the next successful call of a method returns from the server and before the
+	 * caller sees the answer, as another thread of the application could.
+	 *
+	 * @param method the method's name
+	 * @param hook the code
+	 */
+	synchronized void afterNext(String method, Runnable hook) {
+		afterTarget = method;
+		afterHook = hook;
+	}
+
 	/** @return whether a call was broken since {@link #arm} */
 	synchronized boolean disarm() {
 		mode = null;
+		afterTarget = null;
+		afterHook = null;
 		return fired;
 	}
 
@@ -105,6 +121,17 @@ final class FaultyConnection implements InvocationHandler {
 		return result;
 	}
 
+	private synchronized Runnable takeHook(Method method) {
+		if (afterHook == null || !method.getName().equals(afterTarget)) {
+			return null;
+		}
+		final Runnable hook = afterHook;
+		afterHook = null;
+		afterTarget = null;
+		fired = true;
+		return hook;
+	}
+
 	public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
 		final Mode broken = callStarted(method);
 		if (broken == Mode.REFUSE) {
@@ -115,6 +142,10 @@ final class FaultyConnection implements InvocationHandler {
 			result = method.invoke(delegate, args);
 		} catch (final InvocationTargetException ex) {
 			throw ex.getCause();
+		}
+		final Runnable hook = takeHook(method);
+		if (hook != null) {
+			hook.run();
 		}
 		if (broken == Mode.LOSE_ANSWER) {
 			throw new ConnectionException("answer lost (injected fault) in " + method.getName()); //$NON-NLS-1$

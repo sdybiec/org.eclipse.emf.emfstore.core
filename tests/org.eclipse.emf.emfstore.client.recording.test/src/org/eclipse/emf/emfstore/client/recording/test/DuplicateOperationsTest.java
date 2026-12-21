@@ -176,8 +176,12 @@ public class DuplicateOperationsTest extends ESTest {
 		assertFalse(hasBeenRemoved);
 	}
 
-	@Test(expected = IllegalStateException.class)
-	public void testIllegalIncominggetLocalChangePackage() throws ESException {
+	/**
+	 * A commit reached the server, and the client crashed before saving its last edit: the local operations hold
+	 * only the first part of the version. Used to throw on every update, so the client could never update again.
+	 */
+	@Test
+	public void testLocalChangesHoldOnlyTheFirstPartOfTheVersion() throws ESException {
 		final UpdateController updateController = createDummyUpdateController();
 		final AbstractOperation a = createOperation(A);
 		final AbstractOperation b = createOperation(B);
@@ -185,11 +189,16 @@ public class DuplicateOperationsTest extends ESTest {
 		final ChangePackage cp = createChangePackage(a, b, c);
 		final ChangePackage localCP = createChangePackage(
 			ModelUtil.clone(a), ModelUtil.clone(b));
-		updateController.removeDuplicateOperations(cp, localCP);
+		final AbstractChangePackage[] rest = new AbstractChangePackage[1];
+		assertFalse(updateController.removeDuplicateOperations(cp, localCP, rest));
+		assertEquals(1, rest[0].size());
+		assertEquals(c.getIdentifier(), rest[0].get(0).getIdentifier());
+		assertEquals(0, getProjectSpace().getLocalChangePackage().size());
 	}
 
-	@Test(expected = IllegalStateException.class)
-	public void testIllegalLocalgetLocalChangePackage() throws ESException {
+	/** As above, with a new local edit after the restart. */
+	@Test
+	public void testLocalChangesHoldTheFirstPartOfTheVersionAndANewEdit() throws ESException {
 		final UpdateController updateController = createDummyUpdateController();
 		final AbstractOperation a = createOperation(A);
 		final AbstractOperation b = createOperation(B);
@@ -197,7 +206,12 @@ public class DuplicateOperationsTest extends ESTest {
 		final ChangePackage cp = createChangePackage(a, b);
 		final ChangePackage localCP = createChangePackage(
 			ModelUtil.clone(a), c);
-		updateController.removeDuplicateOperations(cp, localCP);
+		final AbstractChangePackage[] rest = new AbstractChangePackage[1];
+		assertFalse(updateController.removeDuplicateOperations(cp, localCP, rest));
+		assertEquals(1, rest[0].size());
+		assertEquals(b.getIdentifier(), rest[0].get(0).getIdentifier());
+		assertEquals(1, getProjectSpace().getLocalChangePackage().size());
+		assertEquals(c.getIdentifier(), getProjectSpace().getLocalChangePackage().get(0).getIdentifier());
 	}
 
 	@Test
