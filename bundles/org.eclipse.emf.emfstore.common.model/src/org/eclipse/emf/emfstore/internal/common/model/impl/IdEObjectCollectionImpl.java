@@ -302,6 +302,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 				}
 
 				eObjectToIdMap.put(eObject, modelElementId.getId());
+				ModelElementIdAdapter.setId(eObject, modelElementId.getId());
 				return modelElementId;
 
 			} catch (final IOException e) {
@@ -310,6 +311,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		}
 
 		final String id = eObjectToIdMap.get(eObject);
+		ModelElementIdAdapter.verify(eObject, id);
 		final ModelElementId modelElementId = getNewModelElementID(eObject);
 		modelElementId.setId(id);
 
@@ -333,6 +335,9 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		}
 
 		final EObject eObject = getIdToEObjectCache().get(modelElementId.getId());
+		if (eObject != null) {
+			ModelElementIdAdapter.verify(eObject, modelElementId.getId());
+		}
 
 		return eObject != null ? eObject : ModelUtil.getSingleton(modelElementId);
 	}
@@ -700,6 +705,9 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		cachesInitialized = true;
 		this.eObjectToIdMap = eObjectToIdMap;
 		this.idToEObjectMap = idToEObjectMap;
+		for (final Map.Entry<EObject, String> entry : eObjectToIdMap.entrySet()) {
+			ModelElementIdAdapter.setId(entry.getKey(), entry.getValue());
+		}
 	}
 
 	/**
@@ -715,6 +723,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		if (!eObjectToIdMap.containsKey(modelElement)) {
 			eObjectToIdMap.put(modelElement, modelElementId);
 			idToEObjectMap.put(modelElementId, modelElement);
+			ModelElementIdAdapter.setId(modelElement, modelElementId);
 		}
 	}
 
@@ -806,6 +815,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 				if (alreadyContainedElement != null) {
 					eObjectToIdMap.put(modelElement, modelElementId.getId());
 					idToEObjectMap.put(modelElementId.getId(), modelElement);
+					ModelElementIdAdapter.setId(modelElement, modelElementId.getId());
 				} else {
 					// do this even if the model element is already contained;
 					// this is the case when a copied instance of the model element gets
@@ -889,6 +899,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	private void putIntoAllocatedCaches(EObject modelElement, ModelElementId modelElementId) {
 		allocatedEObjectToIdMap.put(modelElement, modelElementId.getId());
 		allocatedIdToEObjectMap.put(modelElementId.getId(), modelElement);
+		ModelElementIdAdapter.setId(modelElement, modelElementId.getId());
 	}
 
 	private ModelElementId getNewModelElementID(EObject eObject) {

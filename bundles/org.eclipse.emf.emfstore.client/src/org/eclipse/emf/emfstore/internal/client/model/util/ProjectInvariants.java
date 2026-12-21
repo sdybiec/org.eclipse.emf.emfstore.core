@@ -31,6 +31,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
+import org.eclipse.emf.emfstore.internal.common.model.impl.ModelElementIdAdapter;
 
 /**
  * Checks the consistency of a project space's model and of the structures EMFStore derives from it: the two id
@@ -98,6 +99,15 @@ public final class ProjectInvariants {
 			if (!entry.getKey().equals(id)) {
 				add(violations, describe(entry.getValue()) + " is found by id " + entry.getKey() //$NON-NLS-1$
 					+ " but has id " + id); //$NON-NLS-1$
+			}
+		}
+
+		// 1b. each element holds the id the maps give it
+		for (final Map.Entry<EObject, String> entry : eObjectToId.entrySet()) {
+			final String held = ModelElementIdAdapter.getId(entry.getKey());
+			if (!entry.getValue().equals(held)) {
+				add(violations, describe(entry.getKey()) + " has id " + entry.getValue() //$NON-NLS-1$ //$NON-NLS-2$
+					+ " in the id maps but holds " + held); //$NON-NLS-1$
 			}
 		}
 
