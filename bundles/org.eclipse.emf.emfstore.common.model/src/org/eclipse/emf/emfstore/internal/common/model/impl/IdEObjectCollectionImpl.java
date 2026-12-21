@@ -829,6 +829,25 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		allocatedEObjectToIdMap.values().removeAll(modelElementIds);
 	}
 
+	/**
+	 * Returns the ids held for elements deleted during the current command, so that they can be restored with the
+	 * same ids. Outside a command this should be empty.
+	 *
+	 * @return an unmodifiable view of the held ids and their elements
+	 */
+	public Map<String, EObject> getAllocatedIdToEObjectMapping() {
+		return Collections.unmodifiableMap(allocatedIdToEObjectMap);
+	}
+
+	/**
+	 * Returns the elements deleted during the current command with the ids held for them.
+	 *
+	 * @return an unmodifiable view of the held elements and their ids
+	 */
+	public Map<EObject, String> getAllocatedEObjectToIdMapping() {
+		return Collections.unmodifiableMap(allocatedEObjectToIdMap);
+	}
+
 	private void putIntoAllocatedCaches(EObject modelElement, ModelElementId modelElementId) {
 		allocatedEObjectToIdMap.put(modelElement, modelElementId.getId());
 		allocatedIdToEObjectMap.put(modelElementId.getId(), modelElement);

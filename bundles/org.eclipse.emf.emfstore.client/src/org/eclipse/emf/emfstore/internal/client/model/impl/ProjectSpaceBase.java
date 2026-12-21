@@ -12,10 +12,6 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
-import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
-import org.eclipse.emf.emfstore.client.observer.ESUndoHistoryObserver;
-import org.eclipse.emf.common.command.CommandStack;
-import org.eclipse.emf.common.command.Command;
 import java.io.File;
 import java.io.IOException;
 import java.text.MessageFormat;
@@ -37,6 +33,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.command.Command;
+import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.Adapter;
 import org.eclipse.emf.common.notify.Notifier;
 import org.eclipse.emf.common.util.EList;
@@ -60,6 +58,7 @@ import org.eclipse.emf.emfstore.client.exceptions.ESUnrecordedChangesException;
 import org.eclipse.emf.emfstore.client.handler.ESRunnableContext;
 import org.eclipse.emf.emfstore.client.observer.ESLoginObserver;
 import org.eclipse.emf.emfstore.client.observer.ESMergeObserver;
+import org.eclipse.emf.emfstore.client.observer.ESUndoHistoryObserver;
 import org.eclipse.emf.emfstore.client.util.ESClientURIUtil;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
@@ -88,6 +87,8 @@ import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadS
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileInformation;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.client.observers.DeleteProjectSpaceObserver;
 import org.eclipse.emf.emfstore.internal.client.properties.PropertyManager;
@@ -234,7 +235,11 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			ops.add(operation);
 		}
 
-		getLocalChangePackage().addAll(ops);
+		UndoExemptWriter.Lookup.run(this, new Runnable() {
+			public void run() {
+				getLocalChangePackage().addAll(ops);
+			}
+		});
 
 		updateDirtyState();
 

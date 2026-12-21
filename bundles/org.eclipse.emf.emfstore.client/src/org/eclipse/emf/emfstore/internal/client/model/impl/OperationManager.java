@@ -11,7 +11,6 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
-import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import java.util.List;
 
 import org.eclipse.emf.common.command.Command;
@@ -23,6 +22,8 @@ import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.notification.recording.NotificationRecorder;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.client.observers.OperationObserver;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
@@ -132,9 +133,13 @@ public class OperationManager implements OperationRecorderListener, ESDisposable
 	 * @param semanticCompositeOperation
 	 *            the semantic operation that replaces the composite operation
 	 */
-	public void endCompositeOperation(SemanticCompositeOperation semanticCompositeOperation) {
-		projectSpace.getLocalChangePackage().removeAtEnd(1);
-		projectSpace.getLocalChangePackage().add(semanticCompositeOperation);
+	public void endCompositeOperation(final SemanticCompositeOperation semanticCompositeOperation) {
+		UndoExemptWriter.Lookup.run(projectSpace, new Runnable() {
+			public void run() {
+				projectSpace.getLocalChangePackage().removeAtEnd(1);
+				projectSpace.getLocalChangePackage().add(semanticCompositeOperation);
+			}
+		});
 		endCompositeOperation();
 	}
 

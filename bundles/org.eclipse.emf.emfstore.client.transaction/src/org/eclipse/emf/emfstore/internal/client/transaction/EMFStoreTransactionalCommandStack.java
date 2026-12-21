@@ -12,6 +12,7 @@
 package org.eclipse.emf.emfstore.internal.client.transaction;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -26,10 +27,13 @@ import org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands.EM
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands.RecordingRollback;
 import org.eclipse.emf.emfstore.internal.client.model.util.AbstractEMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.transaction.RecordingCommand;
 import org.eclipse.emf.transaction.RollbackException;
+import org.eclipse.emf.transaction.Transaction;
 import org.eclipse.emf.transaction.TransactionalEditingDomain;
+import org.eclipse.emf.transaction.impl.InternalTransaction;
 
 /**
  * Command Stack with additional support for command listing.
@@ -37,7 +41,7 @@ import org.eclipse.emf.transaction.TransactionalEditingDomain;
  * @author koegel
  */
 public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransactionalCommandStackImpl implements
-	ESCommandStack, ExclusiveReader, UndoHistory.EditableHistory {
+	ESCommandStack, ExclusiveReader, UndoHistory.EditableHistory, UndoExemptWriter {
 
 	private Command currentCommand;
 	// commands added to the history while EMFStore ran its own work; only touched inside a transaction
@@ -69,6 +73,47 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 			throw failure.get(0);
 		}
 		return result.get(0);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Inside a write transaction of this thread, the changes run in a nested transaction that keeps no
+	 * undo information, so undoing the enclosing command leaves them in place.
+	 *
+	 * @see org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter#runWithoutUndo(java.lang.Runnable)
+	 */
+	public void runWithoutUndo(Runnable changes) {
+		final InternalTransaction active = getDomain().getActiveTransaction();
+		if (active == null || active.isReadOnly() || active.getOwner() != Thread.currentThread()) {
+			changes.run();
+			return;
+		}
+		final Transaction nested;
+		try {
+			nested = getDomain().startTransaction(false,
+				Collections.singletonMap(Transaction.OPTION_NO_UNDO, Boolean.TRUE));
+		} catch (final InterruptedException ex) {
+			// cannot happen for a transaction nested in this thread's own; keep the interrupt
+			Thread.currentThread().interrupt();
+			changes.run();
+			return;
+		}
+		boolean done = false;
+		try {
+			changes.run();
+			done = true;
+		} finally {
+			if (done) {
+				try {
+					nested.commit();
+				} catch (final RollbackException ex) {
+					throw new IllegalStateException(ex.getMessage(), ex);
+				}
+			} else {
+				nested.rollback();
+			}
+		}
 	}
 
 	/**
