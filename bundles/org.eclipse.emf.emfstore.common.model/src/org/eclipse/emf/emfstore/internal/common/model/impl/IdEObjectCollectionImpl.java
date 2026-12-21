@@ -781,7 +781,9 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			removedEObjectToIdMap.put(modelElement, id.getId());
 
 			getEObjectsCache().remove(modelElement);
-			getIdToEObjectCache().remove(id.getId());
+			// another element may have the id by now, as when an update is rolled back: the original element is
+			// put back before the copy that an undo created in its place is removed, and both have the same id
+			getIdToEObjectCache().remove(id.getId(), modelElement);
 		}
 	}
 

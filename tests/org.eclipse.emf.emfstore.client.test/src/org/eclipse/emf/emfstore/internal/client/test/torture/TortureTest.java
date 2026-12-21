@@ -451,11 +451,11 @@ public class TortureTest extends ESTestWithSharedProject {
 	}
 
 	/**
-	 * Found by the crash runs, though it involves no crash: after an element is removed from its container, a
-	 * listener that changes the model during an update leaves the element out of the id maps. Fails without the
-	 * crash-safe saves too.
+	 * Found by the crash runs, though it involves no crash. An undo of a removal creates a copy of the element with
+	 * its id. A listener then fails the update, and the rollback puts the original element back before removing the
+	 * copy; removing the copy also removed the id's entry, which by then pointed to the original, so the original
+	 * dropped out of the id-to-element map.
 	 */
-	@Ignore("a listener changing the model during an update after a removal leaves the id maps short")
 	@Test
 	public void aListenerChangingTheModelAfterARemovalKeepsTheIdMaps() throws Exception {
 		assertScriptPasses(3,
