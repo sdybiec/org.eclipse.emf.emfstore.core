@@ -36,6 +36,7 @@ import org.eclipse.emf.ecore.impl.EObjectImpl;
 import org.eclipse.emf.ecore.util.EObjectContainmentEList;
 import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESFileBasedChangePackageImpl;
@@ -1001,7 +1002,7 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	public void save() throws IOException {
 		final File tempFile = new File(getTempFilePath());
 		final File filePath = new File(getFilePath());
-		FileUtil.copyFile(tempFile, filePath);
+		AtomicFileGroup.copy(tempFile, filePath);
 	}
 
 	/**

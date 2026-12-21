@@ -103,6 +103,7 @@ import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdentifiableElementImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
@@ -1221,12 +1222,19 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		resources.add(projectSpaceResource);
 
 		// save all resources that have been created
-		for (final Resource currentResource : resources) {
-			try {
-				ModelUtil.saveResource(currentResource, WorkspaceUtil.getResourceLogger());
-			} catch (final IOException e) {
-				WorkspaceUtil.logException(Messages.ProjectSpaceBase_Resource_Init_Failed, e);
+		final AtomicFileGroup group = beginSave();
+		try {
+			for (final Resource currentResource : resources) {
+				try {
+					ModelUtil.saveResource(currentResource, WorkspaceUtil.getResourceLogger());
+				} catch (final IOException e) {
+					AtomicFileGroup.fail();
+					WorkspaceUtil.logException(Messages.ProjectSpaceBase_Resource_Init_Failed, e);
+				}
 			}
+			commitSave(group);
+		} finally {
+			group.close();
 		}
 
 		init();
@@ -1630,16 +1638,65 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 * Saves the project space itself only, no containment children.
 	 */
 	public void saveProjectSpaceOnly() {
-		saveResource(eResource());
+		final AtomicFileGroup group = beginSave();
+		try {
+			saveResource(eResource());
+			commitSave(group);
+		} finally {
+			group.close();
+		}
 	}
 
 	/**
 	 * Saves the project space.
 	 */
 	public void save() {
-		saveProjectSpaceOnly();
-		saveChangePackage();
-		resourcePersister.saveDirtyResources(true);
+		final AtomicFileGroup group = beginSave();
+		try {
+			saveProjectSpaceOnly();
+			saveChangePackage();
+			resourcePersister.saveDirtyResources(true);
+			commitSave(group);
+		} finally {
+			group.close();
+		}
+	}
+
+	/**
+	 * Begins saving this project space's files as one group, so that after a crash the directory holds either all
+	 * of the group's new files or none of them. Saves of this project space started before the group is committed
+	 * join it.
+	 *
+	 * @return the group, to commit with {@link #commitSave(AtomicFileGroup)} and then close
+	 */
+	public AtomicFileGroup beginSave() {
+		final Resource resource = eResource();
+		if (isTransient || resource == null || resource.getURI() == null || resource.getResourceSet() == null) {
+			return AtomicFileGroup.begin(null);
+		}
+		final URI uri = resource.getResourceSet().getURIConverter().normalize(resource.getURI());
+		if (!uri.isFile()) {
+			return AtomicFileGroup.begin(null);
+		}
+		return AtomicFileGroup.begin(new File(uri.toFileString()).getAbsoluteFile().getParentFile());
+	}
+
+	/**
+	 * Commits a group begun with {@link #beginSave()}, logging a failure. After a failure the project space's files
+	 * on disk are those of the last save that succeeded.
+	 *
+	 * @param group the group
+	 * @return whether the group's files were written
+	 */
+	public boolean commitSave(AtomicFileGroup group) {
+		try {
+			group.commit();
+			return true;
+		} catch (final IOException e) {
+			WorkspaceUtil.logException(Messages.ProjectSpaceBase_Error_During_Save
+				+ Messages.ProjectSpaceBase_Delete_Project_And_Checkout_Again, e);
+			return false;
+		}
 	}
 
 	/**
@@ -1661,6 +1718,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		try {
 			getLocalChangePackage().save();
 		} catch (final IOException e) {
+			AtomicFileGroup.fail();
 			WorkspaceUtil.logException(Messages.ProjectSpaceBase_Error_During_Save
 				+ Messages.ProjectSpaceBase_Delete_Project_And_Checkout_Again, e);
 		}
@@ -1683,6 +1741,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			}
 			ModelUtil.saveResource(resource, WorkspaceUtil.getResourceLogger());
 		} catch (final IOException e) {
+			AtomicFileGroup.fail();
 			WorkspaceUtil.logException(Messages.ProjectSpaceBase_Error_During_Save
 				+ Messages.ProjectSpaceBase_Delete_Project_And_Checkout_Again, e);
 		}

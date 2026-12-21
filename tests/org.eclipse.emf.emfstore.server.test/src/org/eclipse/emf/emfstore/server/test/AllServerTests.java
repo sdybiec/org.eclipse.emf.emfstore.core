@@ -24,6 +24,7 @@ import org.junit.runners.Suite;
 @Suite.SuiteClasses({
 	WireFormatTest.class,
 	SerializationFilterTest.class,
+	AtomicFileGroupTest.class,
 	HttpTransportTest.class,
 	ProjectLeaseManagerTest.class,
 	IntegrationTest.class,

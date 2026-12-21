@@ -42,6 +42,7 @@ import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.EMFStoreResource;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.IdEObjectCollectionChangeObserver;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.NotificationInfo;
@@ -156,6 +157,24 @@ public class ResourcePersister implements ESCommandObserver, IdEObjectCollection
 			return;
 		}
 
+		final ProjectSpace owner = ESLocalProjectImpl.class.cast(localProject).toInternalAPI();
+		final AtomicFileGroup group = owner instanceof ProjectSpaceBase
+			? ((ProjectSpaceBase) owner).beginSave()
+			: AtomicFileGroup.begin(null);
+		try {
+			saveResources();
+			if (owner instanceof ProjectSpaceBase && !((ProjectSpaceBase) owner).commitSave(group)) {
+				return;
+			}
+		} finally {
+			group.close();
+		}
+
+		isDirty = false;
+		fireDirtyStateChangedNotification();
+	}
+
+	private void saveResources() {
 		for (final Resource resource : resources) {
 
 			if (resource.getURI() == null || resource.getURI().toString().equals(StringUtils.EMPTY)) {
@@ -182,9 +201,6 @@ public class ResourcePersister implements ESCommandObserver, IdEObjectCollection
 					MessageFormat.format(Messages.ResourcePersister_SaveFailed, resource.getURI()));
 			}
 		}
-
-		isDirty = false;
-		fireDirtyStateChangedNotification();
 	}
 
 	/**

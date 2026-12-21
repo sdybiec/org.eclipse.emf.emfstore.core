@@ -68,6 +68,7 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl
 import org.eclipse.emf.emfstore.internal.client.model.util.ProjectInvariants;
 import org.eclipse.emf.emfstore.internal.client.test.torture.Action.Kind;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
@@ -132,6 +133,9 @@ public class TortureTest extends ESTestWithSharedProject {
 	private final List<String> userNames = new ArrayList<String>();
 	private final List<ESUsersession> sessions = new ArrayList<ESUsersession>();
 	private int runs;
+	// more than the writes and renames of any step in the fixed crash tests
+	private static final int CRASH_POINTS = 40;
+
 	// whether a client restarted during this test, leaving the base class's objects from before the restart
 	private boolean restarted;
 	// faults that did not fire, fired with the call succeeding, and fired with the call failing
@@ -446,6 +450,26 @@ public class TortureTest extends ESTestWithSharedProject {
 			new Action(0, Kind.CONVERGE, null, null, null));
 	}
 
+	/**
+	 * Found by the crash runs, though it involves no crash: after an element is removed from its container, a
+	 * listener that changes the model during an update leaves the element out of the id maps. Fails without the
+	 * crash-safe saves too.
+	 */
+	@Ignore("a listener changing the model during an update after a removal leaves the id maps short")
+	@Test
+	public void aListenerChangingTheModelAfterARemovalKeepsTheIdMaps() throws Exception {
+		assertScriptPasses(3,
+			new Action(2, Kind.CREATE, "e0", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(2, Kind.CREATE, "e3", "e0", "containedElements", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			new Action(2, Kind.CREATE, "e13", "e3", "containedElements2", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			new Action(0, Kind.CONVERGE, null, null, null),
+			new Action(0, Kind.CREATE, "e23", null, "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(2, Kind.REMOVE_FROM_CONTAINER, "e13", null, null, true), //$NON-NLS-1$
+			new Action(1, Kind.UNDO, null, null, null),
+			new Action(0, Kind.COMMIT, null, null, FAULT_LOSE + "createVersion"), //$NON-NLS-1$
+			new Action(2, Kind.UPDATE, null, null, FAULT_CHANGING_LISTENER));
+	}
+
 	/** A client that restarts between steps loads what it saved and goes on syncing. */
 	@Test
 	public void aRestartedClientGoesOnSyncing() throws Exception {
@@ -460,47 +484,54 @@ public class TortureTest extends ESTestWithSharedProject {
 	}
 
 	/**
-	 * Found by the crash runs: a commit saves the project space, then the operations file, then the project, each
-	 * on its own. A crash between the operations file and the project leaves an operation that creates an element
-	 * the saved project does not have, and the client's next update fails its checksum.
+	 * Found by the crash runs: a commit used to save the project space, then the operations file, then the project,
+	 * each on its own. A crash between the operations file and the project left an operation that creates an element
+	 * the saved project did not have, and the client's next update failed its checksum. Crashes at every point of the
+	 * commit's saves.
 	 */
-	@Ignore("the client's files are not saved together; see the design doc's crash-safe persistence")
 	@Test
 	public void aCrashDuringACommitLeavesTheFilesConsistent() throws Exception {
 		assertScriptPasses(2,
 			new Action(1, Kind.CREATE, "e0", null, "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$
-			new Action(1, Kind.COMMIT, null, null, null).withCrash(744));
+			new Action(1, Kind.COMMIT, null, null, null).withCrash(0));
 	}
 
-	/** As above, during a sync that brings in another client's change. */
-	@Ignore("the client's files are not saved together; see the design doc's crash-safe persistence")
+	/** As above, at every point of a sync that brings in another client's change. */
 	@Test
 	public void aCrashDuringASyncLeavesTheFilesConsistent() throws Exception {
 		assertScriptPasses(3,
 			new Action(1, Kind.CREATE, "e0", null, "containedElements", true), //$NON-NLS-1$ //$NON-NLS-2$
 			new Action(0, Kind.CONVERGE, null, null, null),
 			new Action(2, Kind.CREATE, "e1", "e0", "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
-			new Action(2, Kind.SYNC, null, null, null).withCrash(492));
+			new Action(2, Kind.SYNC, null, null, null).withCrash(0));
 	}
 
 	/**
-	 * With auto-save on, every command saves the project and the operations file one after the other, so a crash
-	 * between the two leaves them disagreeing about a single edit.
+	 * With auto-save on, every command saves the project and the operations file. Saved one after the other, a crash
+	 * between the two left them disagreeing about a single edit. Crashes at every point of the save.
 	 */
-	@Ignore("the client's files are not saved together; see the design doc's crash-safe persistence")
 	@Test
 	public void aCrashWhileAutoSavingAnEditLeavesTheFilesConsistent() throws Exception {
 		Configuration.getClientBehavior().setAutoSave(true);
 		assertScriptPasses(1,
-			new Action(0, Kind.CREATE, "e0", null, "containedElements", true).withCrash(803)); //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.CREATE, "e0", null, "containedElements", true).withCrash(0)); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 
 	private void assertScriptPasses(int clients, Action... script) throws Exception {
+		final Action last = script[script.length - 1];
+		// a script ending in a crash is run once for each point the crash can stop the step's saves at
+		final int crashes = last.crash < 0 ? 1 : CRASH_POINTS;
 		try {
 			createUsers(clients);
-			final Failure failure = run(null, 0, java.util.Arrays.asList(script), new ArrayList<Action>());
-			if (failure != null) {
-				fail("step " + failure.step + ": " + failure.message); //$NON-NLS-1$ //$NON-NLS-2$
+			for (int crash = 0; crash < crashes; crash++) {
+				final List<Action> run = new ArrayList<Action>(java.util.Arrays.asList(script));
+				if (last.crash >= 0) {
+					run.set(run.size() - 1, last.withCrash(crash));
+				}
+				final Failure failure = run(null, 0, run, new ArrayList<Action>());
+				if (failure != null) {
+					fail("step " + failure.step + ": " + failure.message); //$NON-NLS-1$ //$NON-NLS-2$
+				}
 			}
 		} finally {
 			deleteUsers();
@@ -1177,10 +1208,21 @@ public class TortureTest extends ESTestWithSharedProject {
 			watch.snapshot();
 			resourceSet.setURIConverter((URIConverter) Proxy.newProxyInstance(URIConverter.class.getClassLoader(),
 				new Class<?>[] { URIConverter.class }, watch));
+			// copies, the save marker and renames change the files outside an output stream
+			AtomicFileGroup.setStepListener(new Runnable() {
+				public void run() {
+					try {
+						watch.snapshot();
+					} catch (final IOException ex) {
+						throw new RuntimeException(ex);
+					}
+				}
+			});
 			return watch;
 		}
 
 		void uninstall() {
+			AtomicFileGroup.setStepListener(null);
 			resourceSet.setURIConverter(delegate);
 		}
 
@@ -1328,6 +1370,10 @@ public class TortureTest extends ESTestWithSharedProject {
 			final String actual = ProjectInvariants.canonical(client.getInternalProject());
 			if (!expected.equals(actual)) {
 				return "clients diverged: " + first + " and " + client + " differ\n" + diff(expected, actual); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			}
+			// with auto-save off, a client's last changes may not be saved yet, as after a revert with nothing to sync
+			if (client.getProjectSpace().hasUnsavedChanges()) {
+				client.getProjectSpace().toAPI().save();
 			}
 			final String saved = saved(client.getProjectSpace());
 			if (!actual.equals(saved)) {

@@ -11,10 +11,16 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client.provider;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Map;
+
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.impl.ExtensibleURIConverterImpl;
 import org.eclipse.emf.emfstore.client.util.ESClientURIUtil;
 import org.eclipse.emf.emfstore.internal.common.EMFStoreURIHandler;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 
 /**
  * Abstract URIConverter for normalizing EMFStore URIs on client side. Delegates normalizing to specialized methods
@@ -32,6 +38,24 @@ public abstract class ESAbstractClientURIConverter extends ExtensibleURIConverte
 	public ESAbstractClientURIConverter() {
 		final int index = getURIHandlers().size() - 1;
 		getURIHandlers().add(index, new EMFStoreURIHandler());
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * A file written while a save group is open on its directory is staged, so that the group's files land together;
+	 * see {@link AtomicFileGroup}.
+	 */
+	@Override
+	public OutputStream createOutputStream(URI uri, Map<?, ?> options) throws IOException {
+		final URI normalized = normalize(uri);
+		if (normalized.isFile()) {
+			final File file = new File(normalized.toFileString());
+			if (AtomicFileGroup.target(file) != file) {
+				return AtomicFileGroup.openOutputStream(file);
+			}
+		}
+		return super.createOutputStream(uri, options);
 	}
 
 	@Override

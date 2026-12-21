@@ -12,6 +12,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -65,6 +66,7 @@ import org.eclipse.emf.emfstore.internal.client.startup.ClientHrefMigrator;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.ESRunnableWrapperProvider;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.observer.ObserverBus;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
@@ -694,6 +696,16 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 		final URI workspaceURI = ESClientURIUtil.createWorkspaceURI(getProfile());
 		final Workspace workspace;
 		final Resource resource;
+
+		// finish or discard saves of project spaces that a crash interrupted, before any of their files are read
+		final URI normalizedWorkspaceURI = resourceSet.getURIConverter().normalize(workspaceURI);
+		if (normalizedWorkspaceURI.isFile()) {
+			final File workspaceDirectory = new File(normalizedWorkspaceURI.toFileString()).getAbsoluteFile()
+				.getParentFile();
+			if (workspaceDirectory != null) {
+				AtomicFileGroup.recoverSubdirectories(workspaceDirectory);
+			}
+		}
 
 		if (!resourceSet.getURIConverter().exists(workspaceURI, null)) {
 			workspace = createNewWorkspace(resourceSet, workspaceURI);
