@@ -112,6 +112,11 @@ public class ConflictDetector {
 			conflictMap.scanOperationReservations(theirOperation, counter, idToEObjectMapping, false);
 			counter++;
 		}
+		// moves by both sides that together would put an element inside itself reserve nothing in common
+		for (final ContainmentCycles.Cycle cycle : ContainmentCycles.find(myOperations, theirOperations,
+			idToEObjectMapping)) {
+			conflictMap.joinOperations(cycle.getMyOperation(), cycle.getTheirOperations());
+		}
 		return conflictMap.getConflictBucketCandidates();
 	}
 

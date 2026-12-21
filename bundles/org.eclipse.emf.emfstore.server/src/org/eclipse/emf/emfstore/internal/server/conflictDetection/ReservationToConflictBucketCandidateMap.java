@@ -51,6 +51,7 @@ public class ReservationToConflictBucketCandidateMap {
 	private final ReservationSet reservationToConflictMap;
 	private final Set<ConflictBucketCandidate> conflictBucketCandidates;
 	private final Map<String, Integer> idToKeyHashCode;
+	private final Map<AbstractOperation, ConflictBucketCandidate> operationToCandidate = new LinkedHashMap<AbstractOperation, ConflictBucketCandidate>();
 
 	private static ReservationSetModifier initCustomReservationSetModifier() {
 
@@ -212,6 +213,7 @@ public class ReservationToConflictBucketCandidateMap {
 		reservationSet = addCustomReservations(operation, reservationSet, idToEObjectMapping);
 		final ConflictBucketCandidate conflictBucketCandidate = new ConflictBucketCandidate();
 		conflictBucketCandidates.add(conflictBucketCandidate);
+		operationToCandidate.put(operation, conflictBucketCandidate);
 		conflictBucketCandidate.addOperation(operation, isMyOperation, priority);
 		joinReservationSet(reservationSet, conflictBucketCandidate);
 	}
@@ -386,6 +388,27 @@ public class ReservationToConflictBucketCandidateMap {
 	 *
 	 * @return a set of conflict bucket candidates
 	 */
+	/**
+	 * Puts scanned operations into one conflict bucket candidate, for conflicts that no reservation shows.
+	 *
+	 * @param operation a scanned operation
+	 * @param others other scanned operations that conflict with it
+	 */
+	public void joinOperations(AbstractOperation operation, Set<AbstractOperation> others) {
+		final ConflictBucketCandidate candidate = operationToCandidate.get(operation);
+		final Set<ConflictBucketCandidate> otherCandidates = new LinkedHashSet<ConflictBucketCandidate>();
+		for (final AbstractOperation other : others) {
+			final ConflictBucketCandidate otherCandidate = operationToCandidate.get(other);
+			if (otherCandidate != null && otherCandidate.getRootConflictBucketCandidate() != candidate
+				.getRootConflictBucketCandidate()) {
+				otherCandidates.add(otherCandidate);
+			}
+		}
+		if (candidate != null && !otherCandidates.isEmpty()) {
+			mergeConflictBucketCandidates(otherCandidates, candidate);
+		}
+	}
+
 	public Set<ConflictBucketCandidate> getConflictBucketCandidates() {
 		final Map<ConflictBucketCandidate, Set<ConflictBucketCandidate>> rootToBucketMergeSetMap = new LinkedHashMap<ConflictBucketCandidate, Set<ConflictBucketCandidate>>();
 		for (final ConflictBucketCandidate candidate : conflictBucketCandidates) {

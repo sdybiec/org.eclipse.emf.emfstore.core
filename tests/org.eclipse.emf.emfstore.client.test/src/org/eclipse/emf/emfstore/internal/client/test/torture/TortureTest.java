@@ -303,11 +303,23 @@ public class TortureTest extends ESTestWithSharedProject {
 			new Action(1, Kind.DELETE, "e13", null, "0", true));
 	}
 
+	/** The smallest containment cycle: two clients each move one of two elements into the other. */
+	@Test
+	public void crossedMovesDoNotCreateAContainmentCycle() throws Exception {
+		assertScriptPasses(2,
+			new Action(0, Kind.CREATE, "e0", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.CREATE, "e1", null, "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$
+			new Action(0, Kind.CONVERGE, null, null, null),
+			new Action(0, Kind.MOVE, "e0", "e1", "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			new Action(1, Kind.MOVE, "e1", "e0", "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			new Action(0, Kind.CONVERGE, null, null, null));
+	}
+
 	/**
-	 * Known failure found by the random runs. Seed 79: moves by different clients combine into a containment cycle, which the server refuses, so
-	 * the clients can no longer sync.
+	 * Found by the random runs, seed 79. One client deletes an element while others move elements into it and around it. Keeping the local
+	 * delete rejects the moves into it, and moving those back, together with the incoming moves that were accepted, would put an element inside
+	 * itself, which the server refuses. The incoming moves on that path must be rejected too.
 	 */
-	@Ignore("known failure, not fixed yet: concurrent moves can create a containment cycle") //$NON-NLS-1$
 	@Test
 	public void concurrentMovesDoNotCreateAContainmentCycle() throws Exception {
 		assertScriptPasses(3,

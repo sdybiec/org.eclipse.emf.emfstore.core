@@ -32,6 +32,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
@@ -101,6 +102,7 @@ import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
+import org.eclipse.emf.emfstore.internal.server.conflictDetection.ContainmentCycles;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictBucket;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictDetector;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FileTransferException;
@@ -1408,34 +1410,64 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		// add all remaining operations in acceptedMineSet (they have been generated during merge)
 		acceptedMineList.addAll(accceptedMineSet);
 
-		final List<AbstractOperation> rejectedTheirsList = new LinkedList<AbstractOperation>();
-		for (final AbstractChangePackage theirCP : theirChangePackages) {
-			final ESCloseableIterable<AbstractOperation> operations = theirCP.operations();
-			try {
-				for (final AbstractOperation theirOperation : operations.iterable()) {
-
-					if (containsOp(rejectedTheirsSet, theirOperation)) {
-						rejectedTheirsList.add(theirOperation);
+		final List<AbstractOperation> theirOperations = flatten(theirChangePackages);
+		List<AbstractOperation> mergeResult = mergeResult(theirOperations, rejectedTheirsSet, acceptedMineList);
+		if (!rejectedTheirsSet.isEmpty()) {
+			// Moving rejected incoming changes back can close a containment cycle with incoming moves that were
+			// accepted. The resolver chose the local side here, so those moves are rejected too.
+			final List<AbstractOperation> localOperations = flatten(myChangePackages);
+			boolean grew = true;
+			while (grew) {
+				grew = false;
+				for (final ContainmentCycles.Cycle cycle : ContainmentCycles.find(localOperations, theirOperations,
+					mergeResult, conflictSet.getIdToEObjectMapping())) {
+					for (final AbstractOperation theirOperation : cycle.getTheirOperations()) {
+						if (!containsOp(rejectedTheirsSet, theirOperation)) {
+							rejectedTheirsSet.add(theirOperation);
+							grew = true;
+						}
 					}
 				}
-			} finally {
-				operations.close();
+				if (grew) {
+					WorkspaceUtil.log(Messages.ProjectSpaceBase_Containment_Cycle_Rejected, IStatus.WARNING);
+					mergeResult = mergeResult(theirOperations, rejectedTheirsSet, acceptedMineList);
+				}
 			}
 		}
-
-		final List<AbstractOperation> mergeResult = new ArrayList<AbstractOperation>(rejectedTheirsList.size()
-			+ acceptedMineList.size());
-		for (final AbstractOperation operationToReverse : rejectedTheirsList) {
-			mergeResult.add(0, operationToReverse.reverse());
-		}
-
-		mergeResult.addAll(acceptedMineList);
 		final AbstractChangePackage result = ChangePackageUtil.createChangePackage(
 			Configuration.getClientBehavior().useInMemoryChangePackage());
 
 		// dup op in mergeResult
 		result.addAll(mergeResult);
 
+		return result;
+	}
+
+	/** The reversed rejected incoming operations, newest first, then the accepted local ones. */
+	private static List<AbstractOperation> mergeResult(List<AbstractOperation> theirOperations,
+		Set<AbstractOperation> rejectedTheirsSet, List<AbstractOperation> acceptedMineList) {
+		final List<AbstractOperation> mergeResult = new ArrayList<AbstractOperation>();
+		for (final AbstractOperation theirOperation : theirOperations) {
+			if (containsOp(rejectedTheirsSet, theirOperation)) {
+				mergeResult.add(0, theirOperation.reverse());
+			}
+		}
+		mergeResult.addAll(acceptedMineList);
+		return mergeResult;
+	}
+
+	private static List<AbstractOperation> flatten(List<AbstractChangePackage> changePackages) {
+		final List<AbstractOperation> result = new ArrayList<AbstractOperation>();
+		for (final AbstractChangePackage changePackage : changePackages) {
+			final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+			try {
+				for (final AbstractOperation operation : operations.iterable()) {
+					result.add(operation);
+				}
+			} finally {
+				operations.close();
+			}
+		}
 		return result;
 	}
 

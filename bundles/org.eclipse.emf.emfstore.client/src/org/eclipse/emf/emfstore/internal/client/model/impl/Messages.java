@@ -36,6 +36,7 @@ public final class Messages extends NLS {
 	public static String ProjectSpaceBase_Cannot_Merge_Branch_With_Itself;
 	public static String ProjectSpaceBase_Computing_Checksum;
 	public static String ProjectSpaceBase_Conflict_During_Update_No_Resolution;
+	public static String ProjectSpaceBase_Containment_Cycle_Rejected;
 	public static String ProjectSpaceBase_Corrupt_File;
 	public static String ProjectSpaceBase_Delete_Project_And_Checkout_Again;
 	public static String ProjectSpaceBase_Error_During_Save;
