@@ -33,6 +33,9 @@ import org.eclipse.emf.emfstore.internal.common.model.impl.NotifiableIdEObjectCo
  */
 public class EObjectChangeNotifier extends EContentAdapter {
 
+	// the namespace of EMF's change model, which holds removed elements while a command is undone
+	private static final String CHANGE_PACKAGE_NS_URI = "http://www.eclipse.org/emf/2003/Change"; //$NON-NLS-1$
+
 	private final NotifiableIdEObjectCollectionImpl collection;
 	private boolean isInitializing;
 	private final Stack<Notification> currentNotifications;
@@ -247,7 +250,7 @@ public class EObjectChangeNotifier extends EContentAdapter {
 
 			final EObject eObject = (EObject) obj;
 
-			if (!collection.contains(eObject)) {
+			if (!collection.contains(eObject) && !isHeldByChangeRecord(eObject)) {
 				collection.addCutElement(getCutElement(eObject));
 			}
 		}
@@ -255,11 +258,26 @@ public class EObjectChangeNotifier extends EContentAdapter {
 
 	private void handleSingleReference(EObject newEObject) {
 		if (!collection.contains(newEObject)) {
-			if (ModelUtil.isSingleton(newEObject)) {
+			if (ModelUtil.isSingleton(newEObject) || isHeldByChangeRecord(newEObject)) {
 				return;
 			}
 			collection.addCutElement(getCutElement(newEObject));
 		}
+	}
+
+	/**
+	 * Whether an element is held by an EMF change record ({@code ChangeDescription}), as a removed element
+	 * is while a recorded command is undone or redone: the undo restores references to it before it puts
+	 * it back in its container. It is not a cut element: adopting its topmost container would add the
+	 * change record itself to the project.
+	 */
+	private static boolean isHeldByChangeRecord(EObject eObject) {
+		for (EObject container = eObject.eContainer(); container != null; container = container.eContainer()) {
+			if (CHANGE_PACKAGE_NS_URI.equals(container.eClass().getEPackage().getNsURI())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private EObject getCutElement(EObject eObject) {

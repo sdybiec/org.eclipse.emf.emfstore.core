@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.TreeIterator;
@@ -73,6 +74,19 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	// the deleted elements will be restored during a command.
 	private final Map<EObject, String> allocatedEObjectToIdMap;
 	private final Map<String, EObject> allocatedIdToEObjectMap;
+
+	// The ids of removed elements, kept for as long as something else still holds the element, such as an undo
+	// history. An element that an undo or redo puts back gets its old id again instead of a new one, so the
+	// operations recorded for it keep naming the same element.
+	private final Map<EObject, String> removedEObjectToIdMap = new WeakHashMap<EObject, String>();
+
+	// how deep this thread is in undoing or redoing commands
+	private static final ThreadLocal<int[]> RESTORING = new ThreadLocal<int[]>() {
+		@Override
+		protected int[] initialValue() {
+			return new int[1];
+		}
+	};
 
 	private boolean cachesInitialized;
 
@@ -651,12 +665,16 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			// first check whether ID should be reassigned
 			String childId = allocatedEObjectToIdMap.get(child);
 
-			if (childId == null) {
-				// if not, create a new ID
-				childId = getNewModelElementID(child).getId();
-			} else {
+			if (childId != null) {
 				removableIds.add(childId);
+			} else {
+				childId = RESTORING.get()[0] > 0 ? removedEObjectToIdMap.get(child) : null;
+				if (childId == null || isCacheInitialized() && idToEObjectMap.containsKey(childId)) {
+					// if not, or if another element has the id now, create a new ID
+					childId = getNewModelElementID(child).getId();
+				}
 			}
+			removedEObjectToIdMap.remove(child);
 
 			if (isCacheInitialized()) {
 				putIntoCaches(child, childId);
@@ -726,6 +744,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		eObjectToIdMap.clear();
 		idToEObjectMap.clear();
 		clearAllocatedCaches();
+		removedEObjectToIdMap.clear();
 		cachesInitialized = false;
 	}
 
@@ -759,6 +778,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			final ModelElementId id = getModelElementId(modelElement);
 
 			putIntoAllocatedCaches(modelElement, id);
+			removedEObjectToIdMap.put(modelElement, id.getId());
 
 			getEObjectsCache().remove(modelElement);
 			getIdToEObjectCache().remove(id.getId());
@@ -827,6 +847,22 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	public void clearAllocatedCaches(Set<ModelElementId> modelElementIds) {
 		allocatedIdToEObjectMap.keySet().removeAll(modelElementIds);
 		allocatedEObjectToIdMap.values().removeAll(modelElementIds);
+	}
+
+	/**
+	 * Marks the start of an undo or redo on this thread: until the matching {@link #endRestoring()}, an element
+	 * that was removed in an earlier command and is added again gets back the id it had. Outside an undo or redo
+	 * such an element gets a new id, as before.
+	 */
+	public static void beginRestoring() {
+		RESTORING.get()[0]++;
+	}
+
+	/**
+	 * Marks the end of an undo or redo started with {@link #beginRestoring()}.
+	 */
+	public static void endRestoring() {
+		RESTORING.get()[0]--;
 	}
 
 	/**

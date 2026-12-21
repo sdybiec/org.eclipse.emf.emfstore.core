@@ -29,6 +29,7 @@ import org.eclipse.emf.emfstore.internal.client.model.util.AbstractEMFStoreComma
 import org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.transaction.RecordingCommand;
 import org.eclipse.emf.transaction.RollbackException;
 import org.eclipse.emf.transaction.Transaction;
@@ -182,6 +183,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 	protected void basicRedo() {
 		final Command command = commandList.get(top + 1);
 		UndoHistory.commandStarted(command);
+		IdEObjectCollectionImpl.beginRestoring();
 		try {
 			notifier.notifiyListenersAboutStart(command);
 			redoOfBasicCommandStack();
@@ -189,6 +191,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 			notifier.notifiyListenersAboutCommandCompleted(command);
 			RecordingRollback.throwIfFailed();
 		} finally {
+			IdEObjectCollectionImpl.endRestoring();
 			UndoHistory.commandEnded(command);
 		}
 	}
@@ -197,6 +200,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 	protected void basicUndo() {
 		final Command command = commandList.get(top);
 		UndoHistory.commandStarted(command);
+		IdEObjectCollectionImpl.beginRestoring();
 		try {
 			notifier.notifiyListenersAboutStart(command);
 			undoOfBasicCommandStack();
@@ -204,6 +208,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 			notifier.notifiyListenersAboutCommandCompleted(command);
 			RecordingRollback.throwIfFailed();
 		} finally {
+			IdEObjectCollectionImpl.endRestoring();
 			UndoHistory.commandEnded(command);
 		}
 	}
@@ -279,9 +284,23 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 			RecordingRollback.discardStale();
 			currentCommand = command;
 			UndoHistory.commandStarted(command);
-			notifier.notifiyListenersAboutStart(command);
 		}
+		try {
+			if (outermost) {
+				notifier.notifiyListenersAboutStart(command);
+			}
+			executeAndNotify(command, outermost);
+		} finally {
+			// whatever escaped, the command has ended: a stale current command would make every later command
+			// count as nested, so that EMFStore never sees one complete again
+			if (outermost && currentCommand == command) {
+				currentCommand = null;
+				UndoHistory.commandEnded(command);
+			}
+		}
+	}
 
+	private void executeAndNotify(Command command, boolean outermost) {
 		try {
 			super.basicExecute(command);
 			if (UndoHistory.isOutsideHistory() && mostRecentCommand == command) {
@@ -295,7 +314,6 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 			}
 			throw e;
 		}
-
 		// Notify someone that the command is done.
 		// Check if we are really at the end of the most outer command.
 		if (currentCommand == command) {

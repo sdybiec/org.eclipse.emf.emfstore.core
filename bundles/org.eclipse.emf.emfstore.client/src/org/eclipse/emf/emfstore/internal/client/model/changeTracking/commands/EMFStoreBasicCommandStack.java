@@ -22,6 +22,7 @@ import org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
 import org.eclipse.emf.emfstore.internal.client.model.util.AbstractEMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 
 /**
  * Basic Command Stack for EMFStore. Allows tracking of command start and end.
@@ -66,6 +67,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 		if (canUndo()) {
 			final Command command = commandList.get(top);
 			UndoHistory.commandStarted(command);
+			IdEObjectCollectionImpl.beginRestoring();
 			try {
 				notifier.notifiyListenersAboutStart(command);
 				super.undo();
@@ -73,6 +75,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 				notifier.notifiyListenersAboutCommandCompleted(command);
 				RecordingRollback.throwIfFailed();
 			} finally {
+				IdEObjectCollectionImpl.endRestoring();
 				UndoHistory.commandEnded(command);
 			}
 		}
@@ -83,6 +86,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 		if (canRedo()) {
 			final Command command = commandList.get(top + 1);
 			UndoHistory.commandStarted(command);
+			IdEObjectCollectionImpl.beginRestoring();
 			try {
 				notifier.notifiyListenersAboutStart(command);
 				super.redo();
@@ -90,6 +94,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 				notifier.notifiyListenersAboutCommandCompleted(command);
 				RecordingRollback.throwIfFailed();
 			} finally {
+				IdEObjectCollectionImpl.endRestoring();
 				UndoHistory.commandEnded(command);
 			}
 		}
@@ -110,9 +115,11 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 			RecordingRollback.discardStale();
 			currentCommand.set(command);
 			UndoHistory.commandStarted(command);
-			notifier.notifiyListenersAboutStart(command);
 		}
 		try {
+			if (outermost) {
+				notifier.notifiyListenersAboutStart(command);
+			}
 			final boolean completed = basicExecute(command);
 
 			rethrowComamndInCaseOfError(command);
@@ -126,6 +133,11 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 			}
 		} finally {
 			if (outermost) {
+				// whatever escaped, the command has ended: a stale current command would make every later
+				// command count as nested, so that EMFStore never sees one complete again
+				if (currentCommand.get() == command) {
+					currentCommand.remove();
+				}
 				UndoHistory.commandEnded(command);
 			}
 		}

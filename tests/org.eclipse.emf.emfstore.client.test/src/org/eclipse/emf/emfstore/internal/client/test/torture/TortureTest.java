@@ -204,6 +204,47 @@ public class TortureTest extends ESTestWithSharedProject {
 	}
 
 	/**
+	 * Found by the random runs under TED: an error that escaped one command, a stack overflow on a containment
+	 * cycle, left the command stack believing that command was still running. Every later command then counted as
+	 * nested, so EMFStore never saw one complete, and ids of deleted elements stayed held for good.
+	 */
+	@Test
+	public void anErrorEscapingACommandDoesNotBreakLaterCommands() throws Exception {
+		createUsers(1);
+		World world = null;
+		try {
+			world = new World(runs++);
+			final TestClient client = world.clients.get(0);
+			try {
+				commandStack().execute(new ChangeCommand(client.getInternalProject()) {
+					@Override
+					protected void doExecute() {
+						throw new StackOverflowError("thrown by the test"); //$NON-NLS-1$
+					}
+				});
+			} catch (final StackOverflowError expected) {
+				// the stack lets errors through; what matters is the commands after it
+			}
+			for (final Action action : new Action[] {
+				new Action(0, Kind.CREATE, "e0", null, "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(0, Kind.DELETE, "e0", null, "0", true) }) { //$NON-NLS-1$ //$NON-NLS-2$
+				String problem = perform(world, action);
+				if (problem == null) {
+					problem = checkAll(world);
+				}
+				if (problem != null) {
+					fail(action + ": " + problem); //$NON-NLS-1$
+				}
+			}
+		} finally {
+			if (world != null) {
+				world.dispose();
+			}
+			deleteUsers();
+		}
+	}
+
+	/**
 	 * Under TED an EMFStore command is undoable too. Its undo used to take the recorded create out of an
 	 * in-memory change package as well, leaving only the delete recorded for the undo, and the next
 	 * update then failed its checksum.
@@ -228,10 +269,10 @@ public class TortureTest extends ESTestWithSharedProject {
 	}
 
 	/**
-	 * Known failure found by the random runs. Seed 80: undoing a delete of a referenced element through EMF's recorded undo leaves change-description
-	 * entries inside the project, with one client and no server calls.
+	 * Found by the random runs, seed 80: undoing a delete of a referenced element through EMF's recorded undo restored
+	 * the reference while the element was still held by the undo's change record, so the change record was added to
+	 * the project as a new element. One client, no server calls.
 	 */
-	@Ignore("known failure, not fixed yet: undo of a delete through EMF undo corrupts the project") //$NON-NLS-1$
 	@Test
 	public void undoOfADeleteLeavesNoChangeRecordsInTheProject() throws Exception {
 		assertScriptPasses(3,
@@ -243,10 +284,10 @@ public class TortureTest extends ESTestWithSharedProject {
 	}
 
 	/**
-	 * Known failure found by the random runs. Seed 1: after undoing another client's delete and deleting the parent, every client has two copies of
-	 * an element.
+	 * Found by the random runs, seed 1: an undone delete brought the element back under a new id. When another client
+	 * then kept its own change to the parent over the parent's deletion, the element's first and second creation both
+	 * survived, and every client had two copies of it.
 	 */
-	@Ignore("known failure, not fixed yet: undo of a delete through EMF undo can duplicate an element") //$NON-NLS-1$
 	@Test
 	public void undoOfADeleteDoesNotDuplicateAnElement() throws Exception {
 		assertScriptPasses(3,
@@ -744,13 +785,29 @@ public class TortureTest extends ESTestWithSharedProject {
 		return ESWorkspaceProviderImpl.getInstance().getEditingDomain().getCommandStack();
 	}
 
+	/** An element, its id and its contents, for traces. */
+	private static String tree(TestClient client, EObject object) {
+		final StringBuilder text = new StringBuilder(object instanceof TestElement ? String.valueOf(((TestElement) object).getName())
+			: object.eClass().getName());
+		final org.eclipse.emf.emfstore.internal.common.model.ModelElementId id = client.getInternalProject().getModelElementId(object);
+		text.append(':').append(id == null ? "none" : id.getId().substring(0, 6)); //$NON-NLS-1$
+		if (!object.eContents().isEmpty()) {
+			text.append('[');
+			for (final EObject child : object.eContents()) {
+				text.append(tree(client, child)).append(' ');
+			}
+			text.append(']');
+		}
+		return text.toString();
+	}
+
 	/** Prints each client's root order and the operations it has recorded but not committed. */
 	private static void trace(World world, Action action) {
 		final StringBuilder text = new StringBuilder("TRACE ").append(action).append('\n'); //$NON-NLS-1$
 		for (final TestClient client : world.clients) {
 			text.append("  ").append(client).append(" roots"); //$NON-NLS-1$ //$NON-NLS-2$
 			for (final EObject root : client.getInternalProject().getModelElements()) {
-				text.append(' ').append(((TestElement) root).getName());
+				text.append(' ').append(tree(client, root));
 			}
 			text.append(" ops"); //$NON-NLS-1$
 			final org.eclipse.emf.emfstore.server.ESCloseableIterable<org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation> operations = client
@@ -770,6 +827,11 @@ public class TortureTest extends ESTestWithSharedProject {
 
 	private static String describe(org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation operation) {
 		final StringBuilder text = new StringBuilder(operation.eClass().getName());
+		if (operation.getModelElementId() != null) {
+			final String id = operation.getModelElementId().getId();
+			// the start of an EMF UUID varies, its end is the same for all ids of a JVM
+			text.append(':').append(id.substring(0, Math.min(id.length(), 6)));
+		}
 		if (operation instanceof org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation) {
 			text.append('{');
 			for (final org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation sub : ((org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation) operation)
@@ -783,6 +845,13 @@ public class TortureTest extends ESTestWithSharedProject {
 			for (final org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ReferenceOperation sub : ((org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation) operation)
 				.getSubOperations()) {
 				text.append(' ').append(describe(sub));
+			}
+			text.append(" ids");
+			for (final java.util.Map.Entry<org.eclipse.emf.ecore.EObject, org.eclipse.emf.emfstore.internal.common.model.ModelElementId> entry : ((org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation) operation)
+				.getEObjectToIdMap()) {
+				final String name = entry.getKey() instanceof org.eclipse.emf.emfstore.test.model.TestElement
+					? ((org.eclipse.emf.emfstore.test.model.TestElement) entry.getKey()).getName() : "?"; //$NON-NLS-1$
+				text.append(' ').append(name).append('=').append(entry.getValue().getId().substring(0, 6));
 			}
 			text.append(')');
 		}
@@ -813,8 +882,11 @@ public class TortureTest extends ESTestWithSharedProject {
 	private String converge(World world, boolean withCheckout) throws Exception {
 		for (int pass = 0; pass < 2; pass++) {
 			for (final TestClient client : world.clients) {
-				final String problem = perform(world, new Action(world.clients.indexOf(client), Kind.SYNC, null,
-					null, "converge")); //$NON-NLS-1$
+				final Action sync = new Action(world.clients.indexOf(client), Kind.SYNC, null, null, "converge"); //$NON-NLS-1$
+				final String problem = perform(world, sync);
+				if (Boolean.getBoolean(PREFIX + "trace")) { //$NON-NLS-1$
+					trace(world, sync);
+				}
 				if (problem != null) {
 					return problem;
 				}
