@@ -11,19 +11,24 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.text.MessageFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
@@ -42,6 +47,8 @@ import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.EMFStoreResource;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.IdEObjectCollectionChangeObserver;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -51,12 +58,24 @@ import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
 /**
  * Saves any registered resources upon certain types of triggers like, for instance, update and commit.
+ * <p>
+ * The project's own resource grows with the model, so it is only written if the project changed since it was last
+ * written; see {@link IdEObjectCollectionImpl#getModificationCount()}. The system property
+ * {@value #VERIFY_PROPERTY} checks this: with {@code log} or {@code fail}, what a save leaves out is compared with
+ * the file, and a difference is logged or thrown. The default is {@code off}, because the check costs as much as
+ * writing the file.
+ * </p>
  *
  * @author koegel
  * @author emueller
  */
 public class ResourcePersister implements ESCommandObserver, IdEObjectCollectionChangeObserver, ESCommitObserver,
 	ESUpdateObserver, ESDisposable {
+
+	/** The system property choosing whether saves that are left out are checked: {@code off}, log or fail. */
+	public static final String VERIFY_PROPERTY = "emfstore.save.verify"; //$NON-NLS-1$
+
+	private static final AtomicLong MISMATCHES = new AtomicLong();
 
 	private final FilterStack filterStack;
 
@@ -72,6 +91,11 @@ public class ResourcePersister implements ESCommandObserver, IdEObjectCollection
 	private List<IDEObjectCollectionDirtyStateListener> listeners;
 
 	private ESLocalProject localProject;
+
+	// what the project's file holds: the resource and location written, and the project's modification count then
+	private Resource writtenResource;
+	private URI writtenURI;
+	private long writtenCount;
 
 	/**
 	 * Constructor.
@@ -182,13 +206,17 @@ public class ResourcePersister implements ESCommandObserver, IdEObjectCollection
 			}
 
 			final ProjectSpace projectSpace = ESLocalProjectImpl.class.cast(localProject).toInternalAPI();
-			if (EMFStoreResource.class.isInstance(resource) && resource == projectSpace.getProject().eResource()) {
-				// already a copy: it is computed from the ids the elements hold
-				final Map<EObject, String> eObjectToIdMapping = projectSpace.getProject().getEObjectToIdMapping();
-				final Map<String, EObject> idToEObjectMapping = new LinkedHashMap<String, EObject>(
-					projectSpace.getProject().getIdToEObjectMapping());
-				EMFStoreResource.class.cast(resource).setIdToEObjectMap(idToEObjectMapping, eObjectToIdMapping);
+			final Project project = projectSpace.getProject();
+			final boolean isProject = resource == project.eResource() && project instanceof IdEObjectCollectionImpl;
+			if (isProject && isWritten(resource, (IdEObjectCollectionImpl) project)
+				&& !isSkippedSaveWrong(resource, project)) {
+				continue;
 			}
+			if (resource == project.eResource()) {
+				updateIds(resource, project);
+			}
+			// counted before writing, so that a change made meanwhile leads to another save
+			final long count = isProject ? ((IdEObjectCollectionImpl) project).getModificationCount() : 0;
 
 			try {
 				if (projectSpace.getLocalChangePackage().eResource().getURI().equals(resource.getURI())) {
@@ -200,7 +228,75 @@ public class ResourcePersister implements ESCommandObserver, IdEObjectCollection
 				throw new RuntimeException(
 					MessageFormat.format(Messages.ResourcePersister_SaveFailed, resource.getURI()));
 			}
+
+			if (isProject) {
+				final URI uri = resource.getURI();
+				AtomicFileGroup.afterCommit(new Runnable() {
+					public void run() {
+						writtenResource = resource;
+						writtenURI = uri;
+						writtenCount = count;
+					}
+				});
+			}
 		}
+	}
+
+	private static void updateIds(Resource resource, Project project) {
+		if (EMFStoreResource.class.isInstance(resource)) {
+			// already a copy: it is computed from the ids the elements hold
+			final Map<EObject, String> eObjectToIdMapping = project.getEObjectToIdMapping();
+			final Map<String, EObject> idToEObjectMapping = new LinkedHashMap<String, EObject>(
+				project.getIdToEObjectMapping());
+			EMFStoreResource.class.cast(resource).setIdToEObjectMap(idToEObjectMapping, eObjectToIdMapping);
+		}
+	}
+
+	/** Whether the project's file is there and holds the project as it is. */
+	private boolean isWritten(Resource resource, IdEObjectCollectionImpl project) {
+		return writtenResource == resource && resource.getURI().equals(writtenURI) && project.isModificationCounted()
+			&& project.getModificationCount() == writtenCount && resource.getResourceSet() != null
+			&& resource.getResourceSet().getURIConverter().exists(resource.getURI(), null);
+	}
+
+	/** Checks a save that is about to be left out, if {@value #VERIFY_PROPERTY} says so. */
+	private static boolean isSkippedSaveWrong(Resource resource, Project project) {
+		final String mode = System.getProperty(VERIFY_PROPERTY, "off"); //$NON-NLS-1$
+		if ("off".equals(mode)) { //$NON-NLS-1$
+			return false;
+		}
+		updateIds(resource, project);
+		final ByteArrayOutputStream expected = new ByteArrayOutputStream();
+		try {
+			resource.save(expected, ModelUtil.getResourceSaveOptions());
+			final InputStream file = resource.getResourceSet().getURIConverter().createInputStream(resource.getURI());
+			try {
+				if (Arrays.equals(expected.toByteArray(), file.readAllBytes())) {
+					return false;
+				}
+			} finally {
+				file.close();
+			}
+		} catch (final IOException ex) {
+			ModelUtil.logException(ex);
+			return true;
+		}
+		MISMATCHES.incrementAndGet();
+		final String message = "The project changed without its modification count: " + resource.getURI(); //$NON-NLS-1$
+		if ("fail".equals(mode)) { //$NON-NLS-1$
+			throw new IllegalStateException(message);
+		}
+		ModelUtil.logError(message);
+		return true;
+	}
+
+	/**
+	 * Returns how often the check that {@value #VERIFY_PROPERTY} turns on found a save wrongly left out in this JVM.
+	 *
+	 * @return the number of such saves
+	 */
+	public static long getMismatchCount() {
+		return MISMATCHES.get();
 	}
 
 	/**

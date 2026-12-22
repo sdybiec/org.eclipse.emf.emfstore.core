@@ -79,6 +79,8 @@ import org.junit.Test;
  * <li>{@code emfstore.perf.changes}: changes in a small commit (default 10)</li>
  * <li>{@code emfstore.perf.largeChanges}: changes in a large commit and in revert (default 1000)</li>
  * <li>{@code emfstore.perf.repetitions}: measured repetitions after one warm-up round (default 3)</li>
+ * <li>{@code emfstore.perf.largeMergeRepetitions}: measured repetitions of merge-large and conflict-large (default:
+ * as many as of the others). They take 1.9.0 about half a minute each, against less than a second here</li>
  * <li>{@code emfstore.perf.label}: name of the build under test, used in the output (default
  * {@code unnamed})</li>
  * <li>{@code emfstore.perf.output}: directory for the JSON results (default: none written)</li>
@@ -160,7 +162,8 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 
 		for (int round = 0; round <= repetitions; round++) {
 			final boolean record = round > 0 || repetitions == 0;
-			runRound(session, elements, changes, largeChanges, record);
+			runRound(session, elements, changes, largeChanges, record,
+				round <= intSetting("largeMergeRepetitions", repetitions)); //$NON-NLS-1$
 		}
 
 		final Map<String, Summary> summaries = summarize();
@@ -169,7 +172,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 	}
 
 	private void runRound(final ESUsersession session, int elements, int changes, int largeChanges,
-		boolean record) throws Exception {
+		boolean record, boolean largeMerges) throws Exception {
 		final ESLocalProject local = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("perf"); //$NON-NLS-1$
 		final List<TestElement> all = populate(local, elements);
 
@@ -222,8 +225,10 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		local.update(new NullProgressMonitor());
 		measureMerge("merge-small", record, local, other[0], all, otherElements, changes, false); //$NON-NLS-1$
 		measureMerge("conflict-small", record, local, other[0], all, otherElements, changes, true); //$NON-NLS-1$
-		measureMerge("merge-large", record, local, other[0], all, otherElements, largeChanges, false); //$NON-NLS-1$
-		measureMerge("conflict-large", record, local, other[0], all, otherElements, largeChanges, true); //$NON-NLS-1$
+		if (largeMerges) {
+			measureMerge("merge-large", record, local, other[0], all, otherElements, largeChanges, false); //$NON-NLS-1$
+			measureMerge("conflict-large", record, local, other[0], all, otherElements, largeChanges, true); //$NON-NLS-1$
+		}
 
 		rename(other[0], elementsOf(other[0]), largeChanges);
 		measure("revert-large", record, new Callable<Void>() { //$NON-NLS-1$

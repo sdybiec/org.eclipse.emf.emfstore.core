@@ -135,7 +135,7 @@
                     <testClass>org.eclipse.emf.emfstore.internal.client.test.AllTests</testClass>
                     <useUIHarness>true</useUIHarness>
                     <useUIThread>false</useUIThread>
-                    <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m ${emfstore.torture.args}
+                    <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m -Demfstore.save.verify=fail ${emfstore.torture.args}
                     </argLine>
                     <!-- The plain run must pass. -->
                     <testFailureIgnore>false</testFailureIgnore>
@@ -292,7 +292,7 @@
                             <testClass>org.eclipse.emf.emfstore.internal.client.test.AllTests</testClass>
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
-                            <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m ${emfstore.torture.args}
+                            <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m -Demfstore.save.verify=fail ${emfstore.torture.args}
                             </argLine>
                             <testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
@@ -478,7 +478,7 @@
                             <testClass>org.eclipse.emf.emfstore.internal.client.test.AllTests</testClass>
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
-                            <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.inMemoryChangePackage=true -Xms40m -Xmx512m ${emfstore.torture.args}
+                            <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.inMemoryChangePackage=true -Xms40m -Xmx512m -Demfstore.save.verify=fail ${emfstore.torture.args}
                             </argLine>
                             <testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
@@ -664,7 +664,7 @@
                             <testClass>org.eclipse.emf.emfstore.internal.client.test.AllTests</testClass>
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
-                            <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.server.fileBasedChangePackage=true -Xms40m -Xmx512m ${emfstore.torture.args}
+                            <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.server.fileBasedChangePackage=true -Xms40m -Xmx512m -Demfstore.save.verify=fail ${emfstore.torture.args}
                             </argLine>
                             <testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->

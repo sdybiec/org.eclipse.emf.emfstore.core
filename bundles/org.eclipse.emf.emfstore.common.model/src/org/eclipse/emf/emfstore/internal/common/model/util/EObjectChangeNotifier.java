@@ -165,6 +165,11 @@ public class EObjectChangeNotifier extends EContentAdapter {
 	 */
 	@Override
 	public void notifyChanged(Notification notification) {
+		// before anything below can leave the change out; setting an unset feature to its default is a touch too
+		if (notification.getEventType() != Notification.RESOLVE
+			&& notification.getEventType() != Notification.REMOVING_ADAPTER) {
+			collection.modified();
+		}
 		if (notificationDisabled) {
 			return;
 		}

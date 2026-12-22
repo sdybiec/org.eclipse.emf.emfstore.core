@@ -70,6 +70,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.impl.AdminBrokerImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.impl.ResourcePersister;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.ProjectInvariants;
@@ -1607,6 +1608,9 @@ public class TortureTest extends ESTestWithSharedProject {
 	}
 
 	private static String checkAll(World world) {
+		if (ResourcePersister.getMismatchCount() > 0) {
+			return "a save left out a project that had changed"; //$NON-NLS-1$
+		}
 		for (final TestClient client : world.clients) {
 			final List<String> violations = ProjectInvariants.check(client.getProjectSpace(), true);
 			if (!violations.isEmpty()) {

@@ -73,6 +73,8 @@ jobs:
       # Both builds skip the test suites; the scenario execution has its own
       # skip setting and still runs. Tycho resolves bundles from their
       # manifests, so each side builds its whole reactor.
+      # merge-large and conflict-large take 1.9.0 about half a minute a round, so
+      # both sides measure them in only two rounds.
       - name: Build and measure 1.9.0
         working-directory: baseline
         # Without localArtifacts=ignore Tycho could pick up the fork's newer
@@ -80,14 +82,14 @@ jobs:
         run: >-
           xvfb-run -a ./mvnw -B -e -f releng/emfstore-parent/pom.xml clean verify
           -Dtycho.localArtifacts=ignore -DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip
-          "-Demfstore.perf.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.repetitions=$REPETITIONS -Demfstore.perf.elements=$ELEMENTS"
+          "-Demfstore.perf.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.repetitions=$REPETITIONS -Demfstore.perf.largeMergeRepetitions=2 -Demfstore.perf.elements=$ELEMENTS"
 
       - name: Build and measure the fork
         working-directory: fork
         run: >-
           xvfb-run -a ./mvnw -B -e -f releng/emfstore-parent/pom.xml clean verify
           -Dtycho.localArtifacts=ignore -DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip
-          "-Demfstore.perf.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.repetitions=$REPETITIONS -Demfstore.perf.elements=$ELEMENTS"
+          "-Demfstore.perf.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.repetitions=$REPETITIONS -Demfstore.perf.largeMergeRepetitions=2 -Demfstore.perf.elements=$ELEMENTS"
 
       - name: Compare
         run: |

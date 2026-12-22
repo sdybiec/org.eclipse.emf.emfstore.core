@@ -83,6 +83,14 @@ public abstract class NotifiableIdEObjectCollectionImpl extends IdEObjectCollect
 	}
 
 	/**
+	 * {@inheritDoc}
+	 */
+	@Override
+	public boolean isModificationCounted() {
+		return changeNotifier != null;
+	}
+
+	/**
 	 * Initializes all observers.
 	 */
 	private void initObservers() {

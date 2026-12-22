@@ -131,6 +131,9 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 
 	private boolean cachesInitialized;
 
+	// moves on with every change to the contents or their ids, see getModificationCount
+	private volatile long modificationCount;
+
 	/**
 	 * A {@link ESModelElementIdGenerator} for other plugins to register a special ID generation.
 	 */
@@ -763,6 +766,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	public void initMapping(Map<EObject, String> eObjectToIdMap, Map<String, EObject> idToEObjectMap) {
 		cachesInitialized = true;
+		modified();
 		this.idToEObjectMap = idToEObjectMap;
 		shadowedEObjects.clear();
 		for (final Map.Entry<EObject, String> entry : eObjectToIdMap.entrySet()) {
@@ -786,7 +790,36 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 				shadowedEObjects.put(previous, modelElementId);
 			}
 			ModelElementIdAdapter.setId(modelElement, modelElementId);
+			modified();
 		}
+	}
+
+	/**
+	 * Notes that the contents of this collection or their ids changed.
+	 */
+	public void modified() {
+		modificationCount++;
+	}
+
+	/**
+	 * Returns a number that changes whenever the contents of this collection or their ids do, so that a caller can
+	 * tell whether what it derived from them is still current. It may also change when nothing did. It covers every
+	 * change EMF notifies about, whether or not the observers of this collection are told, as long as the collection
+	 * is observed; see {@link #isModificationCounted()}.
+	 *
+	 * @return the number
+	 */
+	public long getModificationCount() {
+		return modificationCount;
+	}
+
+	/**
+	 * Returns whether {@link #getModificationCount()} notices changes to the contents.
+	 *
+	 * @return {@code false} if only changes to the ids are counted
+	 */
+	public boolean isModificationCounted() {
+		return false;
 	}
 
 	/**
@@ -858,6 +891,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		if (problems.isEmpty()) {
 			return problems;
 		}
+		modified();
 		shadowedEObjects.clear();
 		idToEObjectMap.clear();
 		idToEObjectMap.putAll(expectedElements);
@@ -938,6 +972,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * @see org.eclipse.emf.emfstore.internal.common.ESDisposable#dispose()
 	 */
 	public void dispose() {
+		modified();
 		shadowedEObjects.clear();
 		idToEObjectMap.clear();
 		clearAllocatedCaches();
@@ -973,6 +1008,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		if (isCacheInitialized()) {
 			final ModelElementId id = getModelElementId(modelElement);
 
+			modified();
 			putIntoAllocatedCaches(modelElement, id);
 
 			shadowedEObjects.remove(modelElement);

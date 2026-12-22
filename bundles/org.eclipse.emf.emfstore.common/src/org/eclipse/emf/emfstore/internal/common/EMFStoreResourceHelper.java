@@ -15,6 +15,8 @@ import java.util.Locale;
 
 import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EFactory;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.xmi.impl.XMIHelperImpl;
 
 /**
@@ -26,6 +28,9 @@ import org.eclipse.emf.ecore.xmi.impl.XMIHelperImpl;
  *
  */
 public class EMFStoreResourceHelper extends XMIHelperImpl {
+
+	// whether a reference within the resource is written as its fragment alone; null until the first one
+	private Boolean isLocalReferenceFragment;
 
 	/**
 	 * Constructor.
@@ -63,6 +68,28 @@ public class EMFStoreResourceHelper extends XMIHelperImpl {
 			return SerializationFilter.createFromString(eFactory, eDataType, value);
 		}
 		return super.createFromString(eFactory, eDataType, value);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * For a reference within the resource, EMF builds the target's full URI, which it keeps in a global pool, and
+	 * then makes it relative to the resource, which leaves the fragment. That was 40% of the time to save a project,
+	 * so the fragment is written directly, once the first reference has shown that EMF gives the same.
+	 */
+	@Override
+	public String getHREF(EObject obj) {
+		if (uriHandler != null || roots != null || Boolean.FALSE.equals(isLocalReferenceFragment) || resource == null
+			|| ((InternalEObject) obj).eIsProxy() || obj.eResource() != resource) {
+			return super.getHREF(obj);
+		}
+		final String reference = "#" + getURIFragment(resource, obj); //$NON-NLS-1$
+		if (isLocalReferenceFragment == null) {
+			final String expected = super.getHREF(obj);
+			isLocalReferenceFragment = Boolean.valueOf(reference.equals(expected));
+			return expected;
+		}
+		return reference;
 	}
 
 	private String format(Float value) {

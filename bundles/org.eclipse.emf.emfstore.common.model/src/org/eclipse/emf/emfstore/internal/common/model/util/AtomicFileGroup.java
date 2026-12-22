@@ -148,6 +148,21 @@ public final class AtomicFileGroup implements Closeable {
 	}
 
 	/**
+	 * Runs an action once the files written so far are in place: after the group open in this thread is committed, or
+	 * at once if none is open. If the group is discarded or its commit fails, the action does not run.
+	 *
+	 * @param action the action
+	 */
+	public static void afterCommit(Runnable action) {
+		final Group group = CURRENT.get();
+		if (group == null) {
+			action.run();
+		} else {
+			group.afterCommit.add(action);
+		}
+	}
+
+	/**
 	 * Commits this level of the group. The outermost level writes the group's files into place, unless a level
 	 * failed.
 	 *
@@ -168,6 +183,9 @@ public final class AtomicFileGroup implements Closeable {
 			throw new IOException("A write of the group failed; the previous files are kept."); //$NON-NLS-1$
 		}
 		group.commit();
+		for (final Runnable action : group.afterCommit) {
+			action.run();
+		}
 	}
 
 	/**
@@ -290,6 +308,7 @@ public final class AtomicFileGroup implements Closeable {
 	private static final class Group {
 		private final File directory;
 		private final Set<String> files = new LinkedHashSet<String>();
+		private final List<Runnable> afterCommit = new ArrayList<Runnable>();
 		private int depth = 1;
 		private boolean failed;
 
