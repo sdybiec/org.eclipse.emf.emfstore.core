@@ -183,8 +183,8 @@ public class ResourcePersister implements ESCommandObserver, IdEObjectCollection
 
 			final ProjectSpace projectSpace = ESLocalProjectImpl.class.cast(localProject).toInternalAPI();
 			if (EMFStoreResource.class.isInstance(resource) && resource == projectSpace.getProject().eResource()) {
-				final Map<EObject, String> eObjectToIdMapping = new LinkedHashMap<EObject, String>(
-					projectSpace.getProject().getEObjectToIdMapping());
+				// already a copy: it is computed from the ids the elements hold
+				final Map<EObject, String> eObjectToIdMapping = projectSpace.getProject().getEObjectToIdMapping();
 				final Map<String, EObject> idToEObjectMapping = new LinkedHashMap<String, EObject>(
 					projectSpace.getProject().getIdToEObjectMapping());
 				EMFStoreResource.class.cast(resource).setIdToEObjectMap(idToEObjectMapping, eObjectToIdMapping);

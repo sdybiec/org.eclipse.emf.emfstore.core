@@ -13,10 +13,12 @@ package org.eclipse.emf.emfstore.internal.common.model.impl;
 
 import java.io.IOException;
 import java.text.MessageFormat;
+import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -67,7 +69,47 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	public static final String MODELELEMENTID_GENERATOR_CLASS_ATTRIBUTE = "class"; //$NON-NLS-1$
 
 	// Caches
-	private Map<EObject, String> eObjectToIdMap;
+	// Each element holds its own id (ModelElementIdAdapter). The cache only maps ids to the elements in the
+	// collection. For a moment two elements may hold the same id, as when an undo has put a copy in an element's
+	// place and the original is put back before the copy is removed: the map finds the latest, and the others are
+	// kept here so that they still count as in the collection.
+	private final Map<EObject, String> shadowedEObjects = new LinkedHashMap<EObject, String>();
+	private final Set<EObject> eObjectsView = new AbstractSet<EObject>() {
+		@Override
+		public Iterator<EObject> iterator() {
+			final Iterator<EObject> mapped = idToEObjectMap.values().iterator();
+			final Iterator<EObject> shadowed = shadowedEObjects.keySet().iterator();
+			return new Iterator<EObject>() {
+				private Iterator<EObject> current = mapped;
+
+				public boolean hasNext() {
+					if (current == mapped && !mapped.hasNext()) {
+						current = shadowed;
+					}
+					return current.hasNext();
+				}
+
+				public EObject next() {
+					hasNext();
+					return current.next();
+				}
+
+				public void remove() {
+					throw new UnsupportedOperationException();
+				}
+			};
+		}
+
+		@Override
+		public int size() {
+			return idToEObjectMap.size() + shadowedEObjects.size();
+		}
+
+		@Override
+		public boolean contains(Object object) {
+			return object instanceof EObject && getCachedId((EObject) object) != null;
+		}
+	};
 	private Map<String, EObject> idToEObjectMap;
 
 	// Elements that are not in the collection but whose ids are held for them: ids allocated for elements an
@@ -98,7 +140,6 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * Constructor.
 	 */
 	public IdEObjectCollectionImpl() {
-		eObjectToIdMap = new LinkedHashMap<EObject, String>();
 		idToEObjectMap = new LinkedHashMap<String, EObject>();
 
 		allocatedIdToEObjectMap = new LinkedHashMap<String, EObject>();
@@ -279,7 +320,14 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			return modelElementId;
 		}
 
-		if (!eObjectToIdMap.containsKey(eObject) && !isCacheInitialized()) {
+		if (!isCacheInitialized() && ModelElementIdAdapter.getId(eObject) != null) {
+			// read from the resource before the cache was built
+			final ModelElementId modelElementId = getNewModelElementID(eObject);
+			modelElementId.setId(ModelElementIdAdapter.getId(eObject));
+			return modelElementId;
+		}
+
+		if (!isCacheInitialized()) {
 
 			// EObject contained in project, load ID from resource
 			try {
@@ -300,7 +348,6 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 					modelElementId.setId(id);
 				}
 
-				eObjectToIdMap.put(eObject, modelElementId.getId());
 				ModelElementIdAdapter.setId(eObject, modelElementId.getId());
 				return modelElementId;
 
@@ -309,15 +356,8 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			}
 		}
 
-		// the element holds its own id; the maps only say whether it is in this collection
-		final String held = ModelElementIdAdapter.getId(eObject);
-		final String id;
-		if (held != null && isCacheInitialized() && idToEObjectMap.get(held) == eObject) {
-			id = held;
-		} else {
-			id = eObjectToIdMap.get(eObject);
-			ModelElementIdAdapter.verify(eObject, id);
-		}
+		// the element holds its own id; the cache only says whether it is in this collection
+		final String id = getCachedId(eObject);
 		final ModelElementId modelElementId = getNewModelElementID(eObject);
 		modelElementId.setId(id);
 
@@ -477,7 +517,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			initMapping();
 		}
 
-		return Collections.unmodifiableSet(eObjectToIdMap.keySet());
+		return Collections.unmodifiableSet(eObjectsView);
 	}
 
 	/**
@@ -614,7 +654,21 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			initMapping();
 		}
 
-		return eObjectToIdMap.keySet();
+		return eObjectsView;
+	}
+
+	/**
+	 * Returns the id of an element in the collection: the id it holds, if the cache has the element under it.
+	 */
+	private String getCachedId(EObject element) {
+		final String id = ModelElementIdAdapter.getId(element);
+		if (id == null) {
+			return null;
+		}
+		if (idToEObjectMap.get(id) == element) {
+			return id;
+		}
+		return id.equals(shadowedEObjects.get(element)) ? id : null;
 	}
 
 	/**
@@ -709,8 +763,8 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	public void initMapping(Map<EObject, String> eObjectToIdMap, Map<String, EObject> idToEObjectMap) {
 		cachesInitialized = true;
-		this.eObjectToIdMap = eObjectToIdMap;
 		this.idToEObjectMap = idToEObjectMap;
+		shadowedEObjects.clear();
 		for (final Map.Entry<EObject, String> entry : eObjectToIdMap.entrySet()) {
 			ModelElementIdAdapter.setId(entry.getKey(), entry.getValue());
 		}
@@ -726,9 +780,11 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	protected void putIntoCaches(EObject modelElement, String modelElementId) {
 		// never overwrite existing IDs
-		if (!eObjectToIdMap.containsKey(modelElement)) {
-			eObjectToIdMap.put(modelElement, modelElementId);
-			idToEObjectMap.put(modelElementId, modelElement);
+		if (getCachedId(modelElement) == null) {
+			final EObject previous = idToEObjectMap.put(modelElementId, modelElement);
+			if (previous != null && previous != modelElement) {
+				shadowedEObjects.put(previous, modelElementId);
+			}
 			ModelElementIdAdapter.setId(modelElement, modelElementId);
 		}
 	}
@@ -768,7 +824,6 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			for (final EObject element : elementsUnder(root)) {
 				String id = ModelElementIdAdapter.getId(element);
 				if (id == null) {
-					id = eObjectToIdMap.get(element);
 					problems.add(describe(element) + " holds no id"); //$NON-NLS-1$
 				}
 				final EObject other = id == null ? null : expectedElements.get(id);
@@ -784,13 +839,12 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			}
 		}
 		for (final Map.Entry<EObject, String> entry : expectedIds.entrySet()) {
-			final String cached = eObjectToIdMap.get(entry.getKey());
-			if (!entry.getValue().equals(cached)) {
-				problems.add(describe(entry.getKey()) + " holds id " + entry.getValue() + " but the cache gives " //$NON-NLS-1$ //$NON-NLS-2$
-					+ cached);
+			if (idToEObjectMap.get(entry.getValue()) != entry.getKey()) {
+				problems.add(describe(entry.getKey()) + " holds id " + entry.getValue() //$NON-NLS-1$
+					+ " but the cache does not find it by that id"); //$NON-NLS-1$
 			}
 		}
-		for (final EObject cached : eObjectToIdMap.keySet()) {
+		for (final EObject cached : shadowedEObjects.keySet()) {
 			if (!expectedIds.containsKey(cached)) {
 				problems.add(describe(cached) + " is in the cache but not in the collection"); //$NON-NLS-1$
 			}
@@ -804,8 +858,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		if (problems.isEmpty()) {
 			return problems;
 		}
-		eObjectToIdMap.clear();
-		eObjectToIdMap.putAll(expectedIds);
+		shadowedEObjects.clear();
 		idToEObjectMap.clear();
 		idToEObjectMap.putAll(expectedElements);
 		for (final Map.Entry<EObject, String> entry : expectedIds.entrySet()) {
@@ -840,12 +893,12 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 				count++;
 			}
 		}
-		return count == eObjectToIdMap.size() && count == idToEObjectMap.size();
+		return shadowedEObjects.isEmpty() && count == idToEObjectMap.size();
 	}
 
 	private boolean inCacheUnderHeldId(EObject element) {
 		final String id = ModelElementIdAdapter.getId(element);
-		return id != null && idToEObjectMap.get(id) == element && id.equals(eObjectToIdMap.get(element));
+		return id != null && idToEObjectMap.get(id) == element;
 	}
 
 	/** The element and its contents, without the contents of transient containment features. */
@@ -885,7 +938,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * @see org.eclipse.emf.emfstore.internal.common.ESDisposable#dispose()
 	 */
 	public void dispose() {
-		eObjectToIdMap.clear();
+		shadowedEObjects.clear();
 		idToEObjectMap.clear();
 		clearAllocatedCaches();
 		cachesInitialized = false;
@@ -922,7 +975,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 
 			putIntoAllocatedCaches(modelElement, id);
 
-			getEObjectsCache().remove(modelElement);
+			shadowedEObjects.remove(modelElement);
 			// another element may have the id by now, as when an update is rolled back: the original element is
 			// put back before the copy that an undo created in its place is removed, and both have the same id
 			getIdToEObjectCache().remove(id.getId(), modelElement);
@@ -1093,7 +1146,12 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * @see org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection#getEObjectToIdMapping()
 	 */
 	public Map<EObject, String> getEObjectToIdMapping() {
-		return eObjectToIdMap;
+		// computed from the ids the elements hold; changing it changes nothing
+		final Map<EObject, String> result = new LinkedHashMap<EObject, String>();
+		for (final EObject element : getEObjectsCache()) {
+			result.put(element, ModelElementIdAdapter.getId(element));
+		}
+		return result;
 	}
 
 	/**

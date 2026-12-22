@@ -161,10 +161,8 @@ public class ModelElementIdAdapterTest {
 		final String childId = project.getModelElementId(child).getId();
 		final TestElement stray = element("stray"); //$NON-NLS-1$
 
-		// corrupt both maps the way past bugs did: a stray element takes the child's id, and the parent is lost
+		// corrupt the cache the way past bugs did: a stray element takes the child's id, and the parent is lost
 		project.getIdToEObjectMapping().put(childId, stray);
-		project.getEObjectToIdMapping().put(stray, childId);
-		project.getEObjectToIdMapping().remove(parent);
 		project.getIdToEObjectMapping().remove(parentId);
 
 		final String previous = System.getProperty(ModelElementIdAdapter.VERIFY_PROPERTY);
@@ -194,12 +192,12 @@ public class ModelElementIdAdapterTest {
 	public void theCheckIsSkippedWhenVerifyingIsOff() {
 		final Project project = projectWithTree();
 		final EObject parent = project.getModelElements().get(0);
-		project.getEObjectToIdMapping().remove(parent);
+		project.getIdToEObjectMapping().remove(project.getModelElementId(parent).getId());
 		final String previous = System.getProperty(ModelElementIdAdapter.VERIFY_PROPERTY);
 		try {
 			System.setProperty(ModelElementIdAdapter.VERIFY_PROPERTY, "off"); //$NON-NLS-1$
 			assertTrue(((ProjectImpl) project).checkIdCache().isEmpty());
-			assertFalse(project.getEObjectToIdMapping().containsKey(parent));
+			assertFalse(project.contains(parent));
 		} finally {
 			if (previous == null) {
 				System.clearProperty(ModelElementIdAdapter.VERIFY_PROPERTY);
