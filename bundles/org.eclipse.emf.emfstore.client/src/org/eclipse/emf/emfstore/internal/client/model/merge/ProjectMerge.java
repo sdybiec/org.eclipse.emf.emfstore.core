@@ -13,70 +13,89 @@ package org.eclipse.emf.emfstore.internal.client.model.merge;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Callable;
-import java.util.function.Function;
 
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.emfstore.internal.common.model.ModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
+import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictBucket;
 import org.eclipse.emf.emfstore.internal.server.merge.Slot;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict.Side;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotMergeRounds;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotMergeRounds.Question;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotState;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 
 /**
- * Merges local and incoming changes property by property, with {@link SlotMerge}. An update shows this object the
- * project three times: with the local changes, with those reverted, and with the incoming changes applied. The merge
- * then changes the last of these into the merged version.
+ * Merges local and incoming changes property by property, with {@link SlotMerge}. The merge is worked out on a copy, so
+ * that its conflicts can be resolved before the project changes. The update then reverts the local changes, applies the
+ * incoming ones, and lets the merge change the result into the merged version.
  */
 public final class ProjectMerge {
 
-	private final Function<SlotConflict, Side> resolver;
 	private final SlotMerge.OrderMode orderMode;
-	private final Callable<AbstractChangePackage> operationMerge;
+	private final AbstractChangePackage localChanges;
+	private final List<AbstractChangePackage> incomingChanges;
 	private final SlotFeatures features = new SlotFeatures();
 	private final Map<String, EClass> classes = new HashMap<String, EClass>();
+	private final OperationSlots slots = new OperationSlots(features, classes);
+	private final Map<String, AbstractOperation> addedOperations = new LinkedHashMap<String, AbstractOperation>();
 	private ProjectState mine;
 	private ProjectState base;
 	private ProjectState theirs;
-	private SlotMerge.Result result;
 	private List<Set<Slot>> myGroups;
+	private SlotMergeRounds rounds;
+	private SlotConflictSet open;
 
 	/**
-	 * @param resolver decides a conflict
 	 * @param orderMode what to do when both sides changed the order of the same list
-	 * @param operationMerge merges by operation instead, for a model this merge does not support; returns the local
-	 *            operations to apply on top of the incoming ones
+	 * @param localChanges the local changes
+	 * @param incomingChanges the incoming changes
 	 */
-	public ProjectMerge(Function<SlotConflict, Side> resolver, SlotMerge.OrderMode orderMode,
-		Callable<AbstractChangePackage> operationMerge) {
-		this.resolver = resolver;
+	public ProjectMerge(SlotMerge.OrderMode orderMode, AbstractChangePackage localChanges,
+		List<AbstractChangePackage> incomingChanges) {
 		this.orderMode = orderMode;
-		this.operationMerge = operationMerge;
+		this.localChanges = localChanges;
+		this.incomingChanges = incomingChanges;
 	}
 
-	/** @param project the project with the local changes */
-	public void readMine(Project project) {
-		mine = read(project);
+	/**
+	 * Works out the three versions to merge. The project itself does not change.
+	 *
+	 * @param project the project with the local changes
+	 */
+	public void read(Project project) {
+		mine = state(project);
+		final Project copy = ModelUtil.clone(project);
+		final ESCloseableIterable<AbstractOperation> reversed = localChanges.reversedOperations();
+		try {
+			for (final AbstractOperation operation : reversed.iterable()) {
+				operation.reverse().apply(copy);
+			}
+		} finally {
+			reversed.close();
+		}
+		base = state(copy);
+		for (final AbstractChangePackage changePackage : incomingChanges) {
+			changePackage.apply(copy);
+		}
+		theirs = state(copy);
+		myGroups = groups(slots, Collections.singletonList(localChanges));
+		rounds = new SlotMergeRounds(base.state(), mine.state(), theirs.state(), myGroups,
+			groups(slots, incomingChanges), orderMode);
 	}
 
-	/** @param project the project without the local changes */
-	public void readBase(Project project) {
-		base = read(project);
-	}
-
-	/** @param project the project with the incoming changes and without the local ones */
-	public void readTheirs(Project project) {
-		theirs = read(project);
-	}
-
-	private ProjectState read(Project project) {
+	private ProjectState state(Project project) {
 		final ProjectState state = ProjectState.of(project, features);
 		for (final Map.Entry<String, EObject> entry : state.objects().entrySet()) {
 			classes.put(entry.getKey(), entry.getValue().eClass());
@@ -98,28 +117,59 @@ public final class ProjectMerge {
 	}
 
 	/**
-	 * Merges by operation instead.
+	 * Merges the three versions with the choices made so far.
 	 *
-	 * @return the local operations to apply on top of the incoming ones
-	 * @throws Exception if a conflict is not resolved
+	 * @param idToEObjectMapping finds the elements of both sides
+	 * @return the conflicts to resolve before merging again, or {@code null} if the merge is complete. A choice can
+	 *         lead to a further conflict, for example when two elements then share a place for one.
 	 */
-	// BEGIN SUPRESS CATCH EXCEPTION
-	public AbstractChangePackage mergeOperations() throws Exception {
-		// END SUPRESS CATCH EXCEPTION
-		return operationMerge.call();
+	public ChangeConflictSet merge(ModelElementIdToEObjectMapping idToEObjectMapping) {
+		final List<Question> questions = rounds.merge();
+		if (questions.isEmpty()) {
+			return null;
+		}
+		open = new SlotConflictSet(questions, slots, localChanges, incomingChanges, idToEObjectMapping);
+		return open.toConflictSet();
 	}
 
 	/**
-	 * Merges the three versions.
+	 * Takes over how the conflicts returned last were resolved. My side wins a conflict if any local operation was
+	 * accepted, and theirs if none was. An accepted operation that is not among the local ones, such as an edited text
+	 * from the merge dialog, is applied on top.
 	 *
-	 * @param localChanges the local changes
-	 * @param incomingChanges the incoming changes
+	 * @return whether all are resolved
 	 */
-	public void merge(AbstractChangePackage localChanges, List<AbstractChangePackage> incomingChanges) {
-		final OperationSlots slots = new OperationSlots(features, classes);
-		myGroups = groups(slots, Collections.singletonList(localChanges));
-		result = SlotMerge.merge(base.state(), mine.state(), theirs.state(), myGroups,
-			groups(slots, incomingChanges), resolver, orderMode);
+	public boolean takeChoices() {
+		for (final Map.Entry<ConflictBucket, Question> entry : open.getConflicts().entrySet()) {
+			if (!entry.getKey().isResolved()) {
+				return false;
+			}
+			final Set<AbstractOperation> accepted = entry.getKey().getAcceptedLocalOperations();
+			rounds.choose(entry.getValue(), accepted.isEmpty() ? Side.THEIRS : Side.MINE);
+			for (final AbstractOperation operation : accepted) {
+				if (!open.getLocalIdentifiers().contains(operation.getIdentifier())) {
+					addedOperations.put(operation.getIdentifier(), operation);
+				}
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Takes the version with the incoming changes from the project itself. It normally is the one worked out before; if
+	 * something else changed the project meanwhile, the versions are merged again with the choices made.
+	 *
+	 * @param project the project with the incoming changes and without the local ones
+	 * @return how the project differs from what the merge expected, or {@code null}
+	 */
+	public String readTheirs(Project project) {
+		final SlotState expected = theirs.state();
+		theirs = state(project);
+		final String difference = theirs.state().differenceTo(expected);
+		if (difference != null) {
+			rounds.replaceTheirs(theirs.state());
+		}
+		return difference;
 	}
 
 	private static List<Set<Slot>> groups(OperationSlots slots, List<AbstractChangePackage> changePackages) {
@@ -135,18 +185,24 @@ public final class ProjectMerge {
 		return groups;
 	}
 
-	/** @return the merge's result */
-	public SlotMerge.Result getResult() {
-		return result;
-	}
-
 	/**
 	 * Changes the project, which has the incoming changes, into the merged version.
 	 *
 	 * @param project the project
 	 */
 	public void write(Project project) {
-		new ProjectWriter(project, features, classes, theirs, result.state()).write();
+		new ProjectWriter(project, features, classes, theirs, rounds.getResult().state()).write();
+	}
+
+	/**
+	 * Applies the operations that resolving the conflicts added.
+	 *
+	 * @param project the project, in the merged version
+	 */
+	public void applyAddedOperations(Project project) {
+		for (final AbstractOperation operation : addedOperations.values()) {
+			operation.apply(project);
+		}
 	}
 
 	/**
@@ -160,23 +216,23 @@ public final class ProjectMerge {
 		final List<Set<Slot>> kept = new ArrayList<Set<Slot>>();
 		for (final Set<Slot> group : myGroups) {
 			boolean lost = false;
-			for (final SlotConflict conflict : result.conflicts()) {
+			for (final SlotConflict conflict : rounds.getResult().conflicts()) {
 				lost |= conflict.winner() == Side.THEIRS && !Collections.disjoint(conflict.mine(), group);
 			}
 			if (!lost) {
 				kept.add(group);
 			}
 		}
-		return kept.isEmpty() ? recorded : new OperationSlots(features, classes).regroup(recorded, kept);
+		return kept.isEmpty() ? recorded : slots.regroup(recorded, kept);
 	}
 
 	/**
-	 * Compares the project with the merged version.
+	 * Compares the project with the merged version, unless resolving the conflicts added operations.
 	 *
 	 * @param project the project
 	 * @return the first difference, or {@code null}
 	 */
 	public String verify(Project project) {
-		return read(project).state().differenceTo(result.state());
+		return addedOperations.isEmpty() ? state(project).state().differenceTo(rounds.getResult().state()) : null;
 	}
 }

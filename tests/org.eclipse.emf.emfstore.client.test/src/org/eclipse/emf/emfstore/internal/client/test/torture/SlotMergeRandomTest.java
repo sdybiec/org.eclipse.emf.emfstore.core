@@ -37,6 +37,8 @@ import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge.OrderMode;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge.Result;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotMergeRounds;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotMergeRounds.Question;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotState;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotState.Place;
 import org.junit.Test;
@@ -391,6 +393,44 @@ public class SlotMergeRandomTest {
 				}
 			}
 		});
+	}
+
+	/**
+	 * Conflicts resolved in rounds give the same result as resolved one at a time, and a change is only undone if a
+	 * conflict that was shown mentions it.
+	 */
+	@Test
+	public void roundsShowEveryChangeAChoiceUndoes() {
+		final int[] count = new int[3];
+		forEachSeed((random, base, mine, theirs) -> {
+			final Collection<Set<Slot>> myGroups = groups(random, base, mine);
+			final Collection<Set<Slot>> theirGroups = groups(random, base, theirs);
+			final OrderMode orderMode = OrderMode.values()[random.nextInt(3)];
+			final int choice = random.nextInt(3);
+			final Function<SlotConflict, Side> resolver = conflict -> choice == 0
+				|| choice == 1 && conflict.hashCode() % 2 == 0 ? Side.MINE : Side.THEIRS;
+			final SlotMergeRounds rounds = new SlotMergeRounds(base, mine, theirs, myGroups, theirGroups, orderMode);
+			final Set<Slot> shown = new HashSet<Slot>();
+			int number = 0;
+			for (List<Question> open = rounds.merge(); !open.isEmpty(); open = rounds.merge()) {
+				number++;
+				for (final Question question : open) {
+					shown.addAll(question.affected().mine());
+					shown.addAll(question.affected().theirs());
+					rounds.choose(question, resolver.apply(question.conflict()));
+				}
+			}
+			count[0]++;
+			count[1] += number > 0 ? 1 : 0;
+			count[2] += number > 1 ? 1 : 0;
+			final Result result = SlotMerge.merge(base, mine, theirs, myGroups, theirGroups, resolver, orderMode);
+			assertEquals(result, rounds.getResult());
+			for (final SlotConflict conflict : result.conflicts()) {
+				assertTrue("not shown: " + conflict, shown.containsAll(conflict.mine())
+					&& shown.containsAll(conflict.theirs()));
+			}
+		});
+		System.out.println(Arrays.toString(count));
 	}
 
 	/** Random sets of slots that may have changed; slots that did not are ignored by the merge. */

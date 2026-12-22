@@ -15,13 +15,10 @@ import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
-import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.function.Function;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
@@ -38,15 +35,12 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
-import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
-import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictBucket;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictDetector;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ModelElementIdToEObjectMappingImpl;
 import org.eclipse.emf.emfstore.internal.server.impl.api.ESConflictSetImpl;
-import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersionSpec;
@@ -213,24 +207,12 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 
 		ProjectMerge merge = null;
 		if (!getProjectSpace().getLocalChangePackage().isEmpty()) {
-			final ChangeConflictSet changeConflictSet = calcConflicts(copiedLocalChangedPackage, incomingChanges,
-				idToEObjectMapping);
-			final boolean mergeSlots = Configuration.getClientBehavior().getMergeMode() == Behavior.MergeMode.SLOTS;
-			if (changeConflictSet.getConflictBuckets().size() > 0) {
-				getProgressMonitor().subTask(Messages.UpdateController_ConflictsDetected);
-				if (callback.conflictOccurred(new ESConflictSetImpl(changeConflictSet), getProgressMonitor())) {
-
-					if (!mergeSlots) {
-						copiedLocalChangedPackage = mergeOperations(changeConflictSet, copiedLocalChangedPackage,
-							incomingChanges);
-					}
-					// continue with update by applying changes
-				} else {
-					throw new ChangeConflictException(changeConflictSet);
-				}
+			if (Configuration.getClientBehavior().getMergeMode() == Behavior.MergeMode.SLOTS) {
+				merge = mergeByProperty(copiedLocalChangedPackage, incomingChanges, idToEObjectMapping);
 			}
-			if (mergeSlots) {
-				merge = createMerge(changeConflictSet, copiedLocalChangedPackage, incomingChanges);
+			if (merge == null) {
+				copiedLocalChangedPackage = mergeByOperation(copiedLocalChangedPackage, incomingChanges,
+					idToEObjectMapping);
 			}
 		}
 
@@ -263,38 +245,56 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		return getProjectSpace().getBaseVersion();
 	}
 
-	private AbstractChangePackage mergeOperations(ChangeConflictSet conflicts, AbstractChangePackage localChanges,
-		List<AbstractChangePackage> incomingChanges) throws ChangeConflictException {
-		final List<AbstractChangePackage> myChanges = Lists.newArrayList();
-		myChanges.add(localChanges);
-		return getProjectSpace().mergeResolvedConflicts(conflicts, myChanges, incomingChanges);
+	private AbstractChangePackage mergeByOperation(AbstractChangePackage localChanges,
+		List<AbstractChangePackage> incomingChanges, ModelElementIdToEObjectMappingImpl idToEObjectMapping)
+		throws ChangeConflictException {
+		final ChangeConflictSet conflicts = calcConflicts(localChanges, incomingChanges, idToEObjectMapping);
+		if (conflicts.getConflictBuckets().isEmpty()) {
+			return localChanges;
+		}
+		resolve(conflicts);
+		return getProjectSpace().mergeResolvedConflicts(conflicts, Lists.newArrayList(localChanges), incomingChanges);
 	}
 
 	/**
-	 * Creates the merge by property. The callback has resolved the conflicts found by operation, so a conflict
-	 * between properties takes the incoming side if it involves an element for which the callback chose that, and the
-	 * local side otherwise.
+	 * Merges by property and has the callback resolve the conflicts, without changing the project.
+	 *
+	 * @return the merge, or {@code null} if the model has something it does not support
 	 */
-	private ProjectMerge createMerge(final ChangeConflictSet conflicts, final AbstractChangePackage localChanges,
-		final List<AbstractChangePackage> incomingChanges) {
-		final Set<String> takeTheirs = new HashSet<String>();
-		for (final ConflictBucket conflict : conflicts.getConflictBuckets()) {
-			if (conflict.isResolved() && conflict.getAcceptedLocalOperations().isEmpty()) {
-				for (final ModelElementId id : conflict.getLinkedElements()) {
-					takeTheirs.add(id.getId());
-				}
-			}
+	private ProjectMerge mergeByProperty(AbstractChangePackage localChanges,
+		List<AbstractChangePackage> incomingChanges, ModelElementIdToEObjectMappingImpl idToEObjectMapping)
+		throws ESException {
+		final ProjectMerge merge = new ProjectMerge(Configuration.getClientBehavior().getMergeOrder(), localChanges,
+			incomingChanges);
+		try {
+			merge.read(getProjectSpace().getProject());
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			throw new ESException(MessageFormat.format(
+				"Update stopped: merging the incoming changes failed ({0}). The project was not changed.", e), e); //$NON-NLS-1$
 		}
-		return new ProjectMerge(new Function<SlotConflict, SlotConflict.Side>() {
-			public SlotConflict.Side apply(SlotConflict conflict) {
-				return Collections.disjoint(conflict.elements(), takeTheirs) ? SlotConflict.Side.MINE
-					: SlotConflict.Side.THEIRS;
+		if (merge.getUnsupported() != null) {
+			ProjectSpaceBase.reportMergeProblem(
+				"Merging by property does not support {0}; merging by operation instead", merge.getUnsupported()); //$NON-NLS-1$
+			return null;
+		}
+		ChangeConflictSet conflicts = merge.merge(idToEObjectMapping);
+		while (conflicts != null) {
+			resolve(conflicts);
+			if (!merge.takeChoices()) {
+				throw new ChangeConflictException(Messages.UpdateController_UnresolvedConflicts, conflicts);
 			}
-		}, Configuration.getClientBehavior().getMergeOrder(), new Callable<AbstractChangePackage>() {
-			public AbstractChangePackage call() throws Exception {
-				return mergeOperations(conflicts, localChanges, incomingChanges);
-			}
-		});
+			conflicts = merge.merge(idToEObjectMapping);
+		}
+		return merge;
+	}
+
+	private void resolve(ChangeConflictSet conflicts) throws ChangeConflictException {
+		getProgressMonitor().subTask(Messages.UpdateController_ConflictsDetected);
+		if (!callback.conflictOccurred(new ESConflictSetImpl(conflicts), getProgressMonitor())) {
+			throw new ChangeConflictException(conflicts);
+		}
 	}
 
 	private boolean equalsBaseVersion(final PrimaryVersionSpec resolvedVersion) {

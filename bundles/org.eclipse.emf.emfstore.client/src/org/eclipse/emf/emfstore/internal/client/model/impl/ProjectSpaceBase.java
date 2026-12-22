@@ -331,9 +331,6 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		foreignChangeGuard = guard;
 		applyingChanges = true;
 		try {
-			if (merge != null) {
-				merge.readMine(project);
-			}
 			// revert local changes
 			notifyPreRevertMyChanges(getLocalChangePackage());
 			guard.watch(ForeignChangeGuard.Step.REVERT_LOCAL);
@@ -341,9 +338,6 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			guard.watch(null);
 			guard.check(false);
 			notifyPostRevertMyChanges();
-			if (merge != null) {
-				merge.readBase(project);
-			}
 
 			// apply changes from repo. incoming (aka theirs)
 			guard.watch(ForeignChangeGuard.Step.APPLY_INCOMING);
@@ -359,7 +353,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 				reapplyLocalChanges(myChanges);
 				notifyPostApplyMergedChanges(myChanges);
 			} else {
-				applyMergedChanges(merge, myChanges, incomingChangePackages);
+				applyMergedChanges(merge);
 				notifyPostApplyMergedChanges(getLocalChangePackage());
 			}
 			// a change from another thread fails the update even if this thread did not notice it so far
@@ -649,28 +643,12 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 * Changes the project, which has the incoming changes, into the merged version. The changes this takes are
 	 * recorded and become the local changes.
 	 */
-	private void applyMergedChanges(final ProjectMerge merge, AbstractChangePackage myChanges,
-		List<AbstractChangePackage> incomingChangePackages) throws ESException {
-		merge.readTheirs(getProject());
-		if (merge.getUnsupported() != null) {
-			final String message = MessageFormat.format(
-				"Merging by property does not support {0}; merging by operation instead", merge.getUnsupported()); //$NON-NLS-1$
-			if ("fail".equals(System.getProperty(MERGE_VERIFY_PROPERTY))) { //$NON-NLS-1$
-				throw new IllegalStateException(message);
-			}
-			WorkspaceUtil.logWarning(message, null);
-			try {
-				reapplyLocalChanges(merge.mergeOperations());
-			} catch (final ESException e) {
-				throw e;
-				// BEGIN SUPRESS CATCH EXCEPTION
-			} catch (final Exception e) {
-				// END SUPRESS CATCH EXCEPTION
-				throw new ESException(e);
-			}
-			return;
+	private void applyMergedChanges(final ProjectMerge merge) {
+		final String unexpected = merge.readTheirs(getProject());
+		if (unexpected != null) {
+			// a listener or another thread changed the project since the merge was worked out
+			reportMergeProblem("The project changed during the update; merging again: {0}", unexpected); //$NON-NLS-1$
 		}
-		merge.merge(myChanges, incomingChangePackages);
 
 		// as in ApplyOperationsRunnable, a failure must not leave a failed command: the update rolls back itself
 		final RuntimeException[] failure = new RuntimeException[1];
@@ -690,12 +668,23 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		final String difference = merge.verify(getProject());
 		if (difference != null) {
 			// a listener that changes the model in response leads here too; its change is recorded, so go on
-			final String message = MessageFormat.format("The project differs from the merged version: {0}", difference); //$NON-NLS-1$
-			if ("fail".equals(System.getProperty(MERGE_VERIFY_PROPERTY))) { //$NON-NLS-1$
-				throw new IllegalStateException(message);
-			}
-			WorkspaceUtil.logWarning(message, null);
+			reportMergeProblem("The project differs from the merged version: {0}", difference); //$NON-NLS-1$
 		}
+	}
+
+	/**
+	 * Logs that a merge by property did not go as expected, or throws if {@value #MERGE_VERIFY_PROPERTY} is
+	 * {@code fail}.
+	 *
+	 * @param message the message, with a place for the detail
+	 * @param detail the detail
+	 */
+	public static void reportMergeProblem(String message, String detail) {
+		final String text = MessageFormat.format(message, detail);
+		if ("fail".equals(System.getProperty(MERGE_VERIFY_PROPERTY))) { //$NON-NLS-1$
+			throw new IllegalStateException(text);
+		}
+		WorkspaceUtil.logWarning(text, null);
 	}
 
 	private RuntimeException recordMergedChanges(ProjectMerge merge) {
@@ -703,6 +692,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		operationManager.commandStarted(null);
 		try {
 			merge.write(getProject());
+			merge.applyAddedOperations(getProject());
 			// BEGIN SUPRESS CATCH EXCEPTION
 		} catch (final RuntimeException e) {
 			// END SUPRESS CATCH EXCEPTION

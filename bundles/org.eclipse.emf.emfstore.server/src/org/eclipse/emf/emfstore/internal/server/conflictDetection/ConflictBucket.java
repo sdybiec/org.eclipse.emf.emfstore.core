@@ -40,6 +40,7 @@ public class ConflictBucket implements APIDelegate<ESConflict> {
 	private Set<AbstractOperation> acceptedLocalOperations;
 	private boolean isResolved;
 	private Set<AbstractOperation> rejectedRemoteOperations;
+	private Set<ModelElementId> linkedElements;
 
 	/**
 	 * Constructor.
@@ -77,6 +78,9 @@ public class ConflictBucket implements APIDelegate<ESConflict> {
 	 * @return the ids of the linked elements, in the order the operations name them
 	 */
 	public Set<ModelElementId> getLinkedElements() {
+		if (linkedElements != null) {
+			return linkedElements;
+		}
 		final Set<ModelElementId> result = new LinkedHashSet<ModelElementId>();
 		for (final AbstractOperation operation : myOperations) {
 			addChangedElements(operation, result);
@@ -85,6 +89,15 @@ public class ConflictBucket implements APIDelegate<ESConflict> {
 			addChangedElements(operation, result);
 		}
 		return result;
+	}
+
+	/**
+	 * Sets the elements this conflict decides together, if they do not follow from its operations.
+	 *
+	 * @param linkedElements the ids of the elements
+	 */
+	public void setLinkedElements(Set<ModelElementId> linkedElements) {
+		this.linkedElements = linkedElements;
 	}
 
 	private static void addChangedElements(AbstractOperation operation, Set<ModelElementId> result) {

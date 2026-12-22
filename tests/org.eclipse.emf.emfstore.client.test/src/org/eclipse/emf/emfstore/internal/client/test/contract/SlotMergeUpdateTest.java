@@ -14,28 +14,48 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.notify.Notifier;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.FeatureMapUtil;
 import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.emfstore.client.ESAtomicCommand;
+import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
+import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.internal.client.configuration.Behavior.MergeMode;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.changeTracking.merging.DecisionManager;
+import org.eclipse.emf.emfstore.internal.client.model.changeTracking.merging.conflict.ConflictOption.OptionType;
+import org.eclipse.emf.emfstore.internal.client.model.changeTracking.merging.conflict.VisualConflict;
+import org.eclipse.emf.emfstore.internal.client.model.changeTracking.merging.conflict.conflicts.AttributeConflict;
+import org.eclipse.emf.emfstore.internal.client.model.changeTracking.merging.conflict.options.MergeTextOption;
+import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
+import org.eclipse.emf.emfstore.internal.client.test.UpdateCallbackAdapter;
+import org.eclipse.emf.emfstore.internal.server.impl.api.ESConflictSetImpl;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge.OrderMode;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
+import org.eclipse.emf.emfstore.server.ESConflict;
+import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.model.ESOperation;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
 import org.eclipse.emf.emfstore.test.model.TestmodelPackage;
@@ -301,6 +321,265 @@ public class SlotMergeUpdateTest extends ESTestWithTwoClients {
 		assertNull(a.getDescription());
 		assertEquals(1, a.getFeatureMapEntries().size());
 		converge();
+	}
+
+	@Test
+	public void changesThatDoNotClashAreNoConflict() throws ESException {
+		final TestElement a = shared("A"); //$NON-NLS-1$
+		change(bob(), new Runnable() {
+			public void run() {
+				his(a).setDescription("bob's"); //$NON-NLS-1$
+				his(a).getStrings().add("bob's"); //$NON-NLS-1$
+			}
+		});
+		bob().commit();
+		change(alice(), new Runnable() {
+			public void run() {
+				a.setName("alice's"); //$NON-NLS-1$
+				a.getStrings().add("alice's"); //$NON-NLS-1$
+			}
+		});
+
+		// this callback fails the update if it is asked
+		alice().update(ConflictPolicy.FAIL);
+
+		assertEquals(2, a.getStrings().size());
+		converge();
+	}
+
+	@Test
+	public void eachConflictHasItsOwnOperationsAndElements() throws ESException {
+		final TestElement a = shared("A"); //$NON-NLS-1$
+		final TestElement b = shared("B"); //$NON-NLS-1$
+		bob().rename(his(a), "bob's"); //$NON-NLS-1$
+		bob().rename(his(b), "bob's too"); //$NON-NLS-1$
+		bob().commit();
+		change(alice(), new Runnable() {
+			public void run() {
+				a.setName("alice's"); //$NON-NLS-1$
+				a.setDescription("no conflict"); //$NON-NLS-1$
+				b.setName("alice's too"); //$NON-NLS-1$
+			}
+		});
+		final Set<String> onlyA = Collections.singleton(alice().idOf(a).getId());
+
+		final Recorder recorder = new Recorder() {
+			@Override
+			void resolve(ESConflict conflict) {
+				assertEquals(1, conflict.getLocalOperations().size());
+				assertEquals(1, conflict.getRemoteOperations().size());
+				if (linked(conflict).equals(onlyA)) {
+					takeMine(conflict);
+				} else {
+					takeTheirs(conflict);
+				}
+			}
+		};
+		update(recorder);
+
+		assertEquals(Arrays.asList(2), recorder.rounds);
+		assertEquals("alice's", a.getName()); //$NON-NLS-1$
+		assertEquals("no conflict", a.getDescription()); //$NON-NLS-1$
+		assertEquals("bob's too", b.getName()); //$NON-NLS-1$
+		converge();
+	}
+
+	@Test
+	public void aKeptContainerIsLinkedToTheChangeThatKeepsIt() throws ESException {
+		final TestElement section = shared("section"); //$NON-NLS-1$
+		final TestElement edited = child(section, "edited"); //$NON-NLS-1$
+		child(section, "other"); //$NON-NLS-1$
+		share();
+		bob().delete(his(section));
+		bob().commit();
+		alice().rename(edited, "alice's"); //$NON-NLS-1$
+		final Set<String> expected = new HashSet<String>(Arrays.asList(alice().idOf(section).getId(),
+			alice().idOf(edited).getId()));
+
+		final Recorder recorder = new Recorder();
+		update(recorder);
+
+		assertEquals(Arrays.asList(expected), recorder.linked);
+		converge();
+	}
+
+	@Test
+	public void bothReorderAListIsAConflictIfConfigured() throws ESException {
+		Configuration.getClientBehavior().setMergeOrder(OrderMode.REPORT);
+		final TestElement list = shared("list"); //$NON-NLS-1$
+		child(list, "1"); //$NON-NLS-1$
+		child(list, "2"); //$NON-NLS-1$
+		child(list, "3"); //$NON-NLS-1$
+		share();
+		change(bob(), new Runnable() {
+			public void run() {
+				his(list).getContainedElements().move(0, 2);
+			}
+		});
+		bob().commit();
+		change(alice(), new Runnable() {
+			public void run() {
+				list.getContainedElements().move(2, 0);
+			}
+		});
+
+		final Recorder recorder = new Recorder() {
+			@Override
+			void resolve(ESConflict conflict) {
+				takeTheirs(conflict);
+			}
+		};
+		update(recorder);
+
+		assertEquals(Arrays.asList(1), recorder.rounds);
+		assertEquals(Arrays.asList("3", "1", "2"), names(list.getContainedElements())); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		converge();
+	}
+
+	@Test
+	public void aChangeThatAChoiceWouldUndoIsLinked() throws ESException {
+		final TestElement single = shared("single"); //$NON-NLS-1$
+		final TestElement other = shared("other"); //$NON-NLS-1$
+		final TestElement x = shared("x"); //$NON-NLS-1$
+		final TestElement y = shared("y"); //$NON-NLS-1$
+		change(bob(), new Runnable() {
+			public void run() {
+				his(single).setContainedElement(his(x));
+			}
+		});
+		bob().commit();
+		change(alice(), new Runnable() {
+			public void run() {
+				other.getContainedElements().add(x);
+				single.setContainedElement(y);
+			}
+		});
+		final Set<String> expected = new HashSet<String>(Arrays.asList(alice().idOf(x).getId(),
+			alice().idOf(y).getId()));
+
+		final Recorder recorder = new Recorder() {
+			@Override
+			void resolve(ESConflict conflict) {
+				assertEquals(2, conflict.getLocalOperations().size());
+				takeTheirs(conflict);
+			}
+		};
+		update(recorder);
+
+		// the conflict is about x, but with bob's choice for x there is no room for y
+		assertEquals(Arrays.asList(expected), recorder.linked);
+		assertSame(x, single.getContainedElement());
+		assertNull(y.eContainer() instanceof TestElement ? y.eContainer() : null);
+		converge();
+	}
+
+	@Test
+	public void anUnresolvedConflictLeavesTheProjectUnchanged() throws ESException {
+		final TestElement a = shared("A"); //$NON-NLS-1$
+		bob().rename(his(a), "bob's"); //$NON-NLS-1$
+		bob().commit();
+		alice().rename(a, "alice's"); //$NON-NLS-1$
+		final List<AbstractOperation> before = localOperations(alice());
+
+		try {
+			update(new Recorder() {
+				@Override
+				void resolve(ESConflict conflict) {
+					// neither side is chosen
+				}
+			});
+			fail("the update should have failed"); //$NON-NLS-1$
+		} catch (final ChangeConflictException e) {
+			assertEquals(1, e.getChangeConflict().getConflictBuckets().size());
+		}
+
+		assertEquals("alice's", a.getName()); //$NON-NLS-1$
+		assertEquals(before.size(), localOperations(alice()).size());
+		alice().update(ConflictPolicy.MINE_WINS);
+		converge();
+	}
+
+	@Test
+	public void theMergeDialogCanDescribeAndResolveTheConflicts() throws ESException {
+		final TestElement a = shared("A"); //$NON-NLS-1$
+		final TestElement deleted = shared("deleted"); //$NON-NLS-1$
+		bob().rename(his(a), "bob's"); //$NON-NLS-1$
+		bob().delete(his(deleted));
+		bob().commit();
+		alice().rename(a, "alice's"); //$NON-NLS-1$
+		alice().rename(deleted, "renamed"); //$NON-NLS-1$
+
+		final Set<String> kinds = new HashSet<String>();
+		update(new Recorder() {
+			@Override
+			public boolean conflictOccurred(ESConflictSet conflicts, IProgressMonitor monitor) {
+				final DecisionManager manager = new DecisionManager(alice().getInternalProject(),
+					((ESConflictSetImpl) conflicts).toInternalAPI(), false);
+				for (final VisualConflict conflict : manager.getConflicts()) {
+					kinds.add(conflict.getClass().getSimpleName());
+					if (conflict instanceof AttributeConflict) {
+						// what the dialog does with an edited text
+						final MergeTextOption edited = new MergeTextOption();
+						edited.add(conflict.getOptionOfType(OptionType.MyOperation));
+						edited.add(conflict.getOptionOfType(OptionType.TheirOperation));
+						edited.setMergedText("both"); //$NON-NLS-1$
+						conflict.setSolution(edited);
+					} else {
+						conflict.setSolution(conflict.getOptionOfType(OptionType.TheirOperation));
+					}
+				}
+				manager.calcResult();
+				return true;
+			}
+		});
+
+		assertEquals(new HashSet<String>(Arrays.asList("AttributeConflict", "DeletionConflict")), kinds); //$NON-NLS-1$ //$NON-NLS-2$
+		assertEquals("both", a.getName()); //$NON-NLS-1$
+		assertEquals(1, alice().getInternalProject().getAllModelElements().size());
+		converge();
+	}
+
+	private void update(ESUpdateCallback callback) throws ESException {
+		alice().getProject().update(ESVersionSpec.FACTORY.createHEAD(), callback, new NullProgressMonitor());
+	}
+
+	/** Records the conflicts it is asked about and takes the local side. */
+	private static class Recorder extends UpdateCallbackAdapter {
+
+		/** The number of conflicts each time it was asked. */
+		final List<Integer> rounds = new ArrayList<Integer>();
+		/** The linked elements of each conflict. */
+		final List<Set<String>> linked = new ArrayList<Set<String>>();
+
+		@Override
+		public boolean conflictOccurred(ESConflictSet conflicts, IProgressMonitor monitor) {
+			rounds.add(conflicts.getConflicts().size());
+			for (final ESConflict conflict : conflicts.getConflicts()) {
+				linked.add(linked(conflict));
+				resolve(conflict);
+			}
+			return true;
+		}
+
+		void resolve(ESConflict conflict) {
+			takeMine(conflict);
+		}
+
+		static void takeMine(ESConflict conflict) {
+			conflict.resolveConflict(conflict.getLocalOperations(), conflict.getRemoteOperations());
+		}
+
+		static void takeTheirs(ESConflict conflict) {
+			conflict.resolveConflict(Collections.<ESOperation> emptySet(), Collections.<ESOperation> emptySet());
+		}
+
+		static Set<String> linked(ESConflict conflict) {
+			final Set<String> ids = new HashSet<String>();
+			for (final ESModelElementId id : conflict.getLinkedElements()) {
+				ids.add(id.getId());
+			}
+			return ids;
+		}
 	}
 
 	private TestElement shared(String name) throws ESException {

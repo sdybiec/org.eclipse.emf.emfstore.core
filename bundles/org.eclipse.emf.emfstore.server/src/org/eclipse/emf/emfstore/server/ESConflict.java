@@ -63,6 +63,9 @@ public interface ESConflict {
 
 	/**
 	 * Resolve the conflict by accepting the given local operations and rejecting the given remote operations.
+	 * <p>
+	 * When an update merges by property, a conflict has two outcomes: if any local operation is accepted, the local
+	 * side wins it, and if none is, the remote side does.
 	 *
 	 * @param acceptedLocalOperations a list of local accepted operations
 	 * @param rejectedRemoteOperations a list of rejected remote operations

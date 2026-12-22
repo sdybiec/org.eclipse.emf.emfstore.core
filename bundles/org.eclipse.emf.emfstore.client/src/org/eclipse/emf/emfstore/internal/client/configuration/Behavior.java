@@ -134,7 +134,7 @@ public class Behavior {
 	public enum MergeMode {
 		/** Accept or reject whole operations. */
 		OPERATIONS,
-		/** Merge each property of each element on its own. Not finished: conflicts are still reported by operation. */
+		/** Merge each property of each element on its own, and report a conflict only where two changes really clash. */
 		SLOTS
 	}
 

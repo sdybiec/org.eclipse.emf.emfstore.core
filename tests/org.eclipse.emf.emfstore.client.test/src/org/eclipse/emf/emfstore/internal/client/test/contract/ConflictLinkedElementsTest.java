@@ -31,6 +31,8 @@ import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.internal.client.configuration.Behavior.MergeMode;
+import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.server.ESConflict;
 import org.eclipse.emf.emfstore.server.ESConflictSet;
@@ -159,7 +161,9 @@ public class ConflictLinkedElementsTest extends ESTestWithTwoClients {
 		bob().commit();
 		alice().rename(parent, "renamed"); //$NON-NLS-1$
 
-		assertEquals(Arrays.asList(ids(parent, child)), linkedElementsOnUpdate());
+		// merging by property keeps only the changed element and its containers, so the child is no part of the choice
+		assertEquals(Arrays.asList(Configuration.getClientBehavior().getMergeMode() == MergeMode.SLOTS ? ids(parent)
+			: ids(parent, child)), linkedElementsOnUpdate());
 	}
 
 	private TestElement shared(String name) throws ESException {
