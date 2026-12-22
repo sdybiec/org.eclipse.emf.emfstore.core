@@ -758,17 +758,14 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * @return the disagreements found; empty if the cache matched the model
 	 */
 	public List<String> checkIdCache() {
-		if (!isCacheInitialized() || ModelElementIdAdapter.isVerifyOff()) {
+		if (!isCacheInitialized() || ModelElementIdAdapter.isVerifyOff() || idCacheMatchesModel()) {
 			return Collections.emptyList();
 		}
 		final Map<EObject, String> expectedIds = new LinkedHashMap<EObject, String>();
 		final Map<String, EObject> expectedElements = new LinkedHashMap<String, EObject>();
 		final List<String> problems = new ArrayList<String>();
 		for (final EObject root : getIdCacheRoots()) {
-			final Set<EObject> elements = new LinkedHashSet<EObject>();
-			elements.add(root);
-			elements.addAll(ModelUtil.getAllContainedModelElements(root, false));
-			for (final EObject element : elements) {
+			for (final EObject element : elementsUnder(root)) {
 				String id = ModelElementIdAdapter.getId(element);
 				if (id == null) {
 					id = eObjectToIdMap.get(element);
@@ -817,6 +814,54 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		ModelElementIdAdapter.reportDisagreement("Element id cache disagreed with the model and was rebuilt: " //$NON-NLS-1$
 			+ problems.size() + " problem(s), first: " + problems.get(0)); //$NON-NLS-1$
 		return problems;
+	}
+
+	/**
+	 * Checks, without allocating anything, that each element in the collection is in both maps under the id it
+	 * holds, and that the maps hold nothing else.
+	 */
+	private boolean idCacheMatchesModel() {
+		int count = 0;
+		for (final EObject root : getIdCacheRoots()) {
+			if (!inCacheUnderHeldId(root)) {
+				return false;
+			}
+			count++;
+			final TreeIterator<EObject> contents = root.eAllContents();
+			while (contents.hasNext()) {
+				final EObject element = contents.next();
+				if (element.eContainingFeature().isTransient()) {
+					contents.prune();
+					continue;
+				}
+				if (!inCacheUnderHeldId(element)) {
+					return false;
+				}
+				count++;
+			}
+		}
+		return count == eObjectToIdMap.size() && count == idToEObjectMap.size();
+	}
+
+	private boolean inCacheUnderHeldId(EObject element) {
+		final String id = ModelElementIdAdapter.getId(element);
+		return id != null && idToEObjectMap.get(id) == element && id.equals(eObjectToIdMap.get(element));
+	}
+
+	/** The element and its contents, without the contents of transient containment features. */
+	private static List<EObject> elementsUnder(EObject root) {
+		final List<EObject> result = new ArrayList<EObject>();
+		result.add(root);
+		final TreeIterator<EObject> contents = root.eAllContents();
+		while (contents.hasNext()) {
+			final EObject element = contents.next();
+			if (element.eContainingFeature().isTransient()) {
+				contents.prune();
+				continue;
+			}
+			result.add(element);
+		}
+		return result;
 	}
 
 	private static String describe(EObject element) {
