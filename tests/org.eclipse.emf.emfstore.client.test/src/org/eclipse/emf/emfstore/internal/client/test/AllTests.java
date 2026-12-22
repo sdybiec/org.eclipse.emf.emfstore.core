@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.internal.client.test;
 import org.eclipse.emf.emfstore.internal.client.test.caching.AllCachingTests;
 import org.eclipse.emf.emfstore.internal.client.test.common.AllCommonTests;
 import org.eclipse.emf.emfstore.internal.client.test.connectionmanager.SessionManagerTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.ConflictLinkedElementsTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncContractTest;
 import org.eclipse.emf.emfstore.internal.client.test.persistence.AllPersistenceTests;
 import org.eclipse.emf.emfstore.internal.client.test.sync.CommitWhileEditingTest;
@@ -50,6 +51,7 @@ import org.junit.runners.Suite;
 	MultipleWorkspacesTest.class,
 	UndoAcrossSyncTest.class,
 	UpdateCommitSyncContractTest.class,
+	ConflictLinkedElementsTest.class,
 	TortureTest.class
 })
 public class AllTests {

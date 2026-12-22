@@ -11,10 +11,13 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.impl.api;
 
+import java.util.LinkedHashSet;
 import java.util.Set;
 
+import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.api.AbstractAPIImpl;
+import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictBucket;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.ESConflict;
@@ -60,6 +63,19 @@ public class ESConflictImpl extends AbstractAPIImpl<ESConflict, ConflictBucket> 
 	 *
 	 * @see org.eclipse.emf.emfstore.server.ESConflict#resolveConflict(java.util.Set, java.util.Set)
 	 */
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.ESConflict#getLinkedElements()
+	 */
+	public Set<ESModelElementId> getLinkedElements() {
+		final Set<ESModelElementId> result = new LinkedHashSet<ESModelElementId>();
+		for (final ModelElementId id : toInternalAPI().getLinkedElements()) {
+			result.add(id.toAPI());
+		}
+		return result;
+	}
+
 	public void resolveConflict(Set<ESOperation> acceptedLocalOperations, Set<ESOperation> rejectedRemoteOperations) {
 		final Set<AbstractOperation> internalAcceptedLocalOperations = APIUtil.toInternal(acceptedLocalOperations);
 		final Set<AbstractOperation> internalRejectedRemoteOperations = APIUtil.toInternal(rejectedRemoteOperations);
