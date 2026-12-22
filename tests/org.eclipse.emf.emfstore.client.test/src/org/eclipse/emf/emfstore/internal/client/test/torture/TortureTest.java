@@ -30,9 +30,11 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import org.eclipse.core.runtime.NullProgressMonitor;
@@ -51,6 +53,7 @@ import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
+import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithSharedProject;
@@ -61,6 +64,7 @@ import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.impl.AdminBrokerImpl;
@@ -74,6 +78,8 @@ import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -140,6 +146,12 @@ public class TortureTest extends ESTestWithSharedProject {
 	private final List<String> userNames = new ArrayList<String>();
 	private final List<ESUsersession> sessions = new ArrayList<ESUsersession>();
 	private int runs;
+	/** How many updates and syncs were checked against the reference model, and how many elements it left out. */
+	private int referenceChecks;
+	private int referenceUnclear;
+	private int referenceDifferences;
+	/** The result of the last sync performed without a fault. */
+	private ESSyncResult lastSync;
 	// more than the writes and renames of any step in the fixed crash tests
 	private static final int CRASH_POINTS = 40;
 
@@ -254,6 +266,9 @@ public class TortureTest extends ESTestWithSharedProject {
 		System.out.println("TORTURE " + configuration() + " faults: " + faultStats[0] + " did not fire, " //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 			+ faultStats[1] + " fired and the call still succeeded, " + faultStats[2] //$NON-NLS-1$
 			+ " fired and the call failed"); //$NON-NLS-1$
+		System.out.println("TORTURE " + configuration() + " reference model: " + referenceChecks //$NON-NLS-1$ //$NON-NLS-2$
+			+ " updates and syncs checked, " + referenceUnclear + " elements left out as undecided, " //$NON-NLS-1$ //$NON-NLS-2$
+			+ referenceDifferences + " differences reported"); //$NON-NLS-1$
 		if (!failures.isEmpty()) {
 			fail(failures.size() + " of the runs failed:\n" + String.join("\n", failures)); //$NON-NLS-1$ //$NON-NLS-2$
 		}
@@ -801,7 +816,84 @@ public class TortureTest extends ESTestWithSharedProject {
 		if (isFault(action.value)) {
 			return performWithFault(world, action);
 		}
+		if (action.kind == Kind.UPDATE || action.kind == Kind.SYNC) {
+			return performAgainstReferenceModel(world, action);
+		}
 		return performPlainly(world, action);
+	}
+
+	/**
+	 * Performs an update or sync and checks the result against the {@link ReferenceModel}: the server's version with
+	 * this client's values for the properties it changed locally.
+	 */
+	private String performAgainstReferenceModel(World world, Action action) {
+		final TestClient client = world.clients.get(action.client);
+		final ProjectSpace projectSpace = client.getProjectSpace();
+		final ReferenceModel before = ReferenceModel.of(projectSpace.getProject());
+		final Map<String, Map<String, Set<String>>> changed = ReferenceModel.changedLocally(projectSpace);
+		final int oldBase = projectSpace.getBaseVersion().getIdentifier();
+		lastSync = null;
+		final String problem = performPlainly(world, action);
+		final String mode = System.getProperty(PREFIX + "reference", "report"); //$NON-NLS-1$ //$NON-NLS-2$
+		if (problem != null || "off".equals(mode)) { //$NON-NLS-1$
+			return problem;
+		}
+		final String difference = compareWithReferenceModel(action, projectSpace, before, changed, oldBase);
+		if (difference == null || "fail".equals(mode)) { //$NON-NLS-1$
+			return difference;
+		}
+		// report: EMFStore's merge differs from the reference model in ways not yet triaged; count, don't fail
+		referenceDifferences++;
+		if (referenceDifferences <= 3) {
+			System.out.println("REFERENCE " + difference); //$NON-NLS-1$
+		}
+		return null;
+	}
+
+	private String compareWithReferenceModel(Action action, ProjectSpace projectSpace, ReferenceModel before,
+		Map<String, Map<String, Set<String>>> changedByOperation, int oldBase) {
+		referenceChecks++;
+		final int newBase = projectSpace.getBaseVersion().getIdentifier();
+		// a sync that committed added one version, made from this client's changes, on top of the one it merged with
+		final int merged = lastSync != null && lastSync.isCommitted() ? newBase - 1 : newBase;
+		if (merged == oldBase) {
+			// nothing came in
+			final String difference = before.compare(ReferenceModel.of(projectSpace.getProject()),
+				Collections.<String> emptySet(), before, Collections.<String, Set<String>> emptyMap());
+			return difference == null ? null : action + ": with nothing incoming, " + difference; //$NON-NLS-1$
+		}
+		try {
+			final ConnectionManager connection = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+			final Set<String> onServer = new HashSet<String>();
+			for (final AbstractChangePackage incoming : connection.getChanges(
+				projectSpace.getUsersession().getSessionId(), projectSpace.getProjectId(),
+				Versions.createPRIMARY(projectSpace.getBaseVersion(), oldBase),
+				Versions.createPRIMARY(projectSpace.getBaseVersion(), merged))) {
+				final ESCloseableIterable<AbstractOperation> operations = incoming.operations();
+				try {
+					for (final AbstractOperation operation : operations.iterable()) {
+						onServer.add(operation.getIdentifier());
+					}
+				} finally {
+					operations.close();
+				}
+			}
+			final Map<String, Set<String>> changed = ReferenceModel.join(changedByOperation, onServer);
+			final Project theirs = connection.getProject(
+				projectSpace.getUsersession().getSessionId(), projectSpace.getProjectId(),
+				Versions.createPRIMARY(projectSpace.getBaseVersion(), merged));
+			final Set<String> unclear = new HashSet<String>();
+			final ReferenceModel expected = ReferenceModel.of(theirs).withLocalChanges(before, changed, unclear);
+			referenceUnclear += unclear.size();
+			final String difference = expected.compare(ReferenceModel.of(projectSpace.getProject()), unclear,
+				before, changed);
+			return difference == null ? null
+				: action + ": from version " + oldBase + " to " + newBase + (lastSync == null ? "" //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+					: " in " + lastSync.getAttempts() + " attempt(s)") + ", merging version " + merged //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+					+ " with local changes " + changed + ": " + difference; //$NON-NLS-1$ //$NON-NLS-2$
+		} catch (final ESException ex) {
+			return action + ": could not fetch version " + merged + ": " + stackTrace(ex); //$NON-NLS-1$ //$NON-NLS-2$
+		}
 	}
 
 	private static boolean isFault(String value) {
@@ -925,7 +1017,7 @@ public class TortureTest extends ESTestWithSharedProject {
 				client.update(ConflictPolicy.MINE_WINS);
 				return null;
 			case SYNC:
-				client.sync(ConflictPolicy.MINE_WINS);
+				lastSync = client.sync(ConflictPolicy.MINE_WINS);
 				return null;
 			case REVERT:
 				client.getProject().revert();
