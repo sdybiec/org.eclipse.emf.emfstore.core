@@ -33,6 +33,7 @@ import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictE
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictDetector;
@@ -240,6 +241,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 
 		final Date now = new Date();
 		getProjectSpace().setLastUpdated(now);
+		checkIdCache(getProjectSpace().getProject());
 
 		ESWorkspaceProviderImpl.getObserverBus()
 			.notify(ESUpdateObserver.class, true)
@@ -426,5 +428,12 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 			}
 		}.run(false);
 		return consumed;
+	}
+
+	/** Checks the project's id cache against its model, and rebuilds the cache if they disagree. */
+	static void checkIdCache(Object project) {
+		if (project instanceof IdEObjectCollectionImpl) {
+			((IdEObjectCollectionImpl) project).checkIdCache();
+		}
 	}
 }

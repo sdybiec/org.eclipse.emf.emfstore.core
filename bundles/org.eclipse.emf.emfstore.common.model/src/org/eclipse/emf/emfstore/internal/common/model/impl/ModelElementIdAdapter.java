@@ -91,18 +91,39 @@ public final class ModelElementIdAdapter extends AdapterImpl {
 		if (held == null || mappedId == null || held.equals(mappedId)) {
 			return true;
 		}
-		final String mode = System.getProperty(VERIFY_PROPERTY, "log"); //$NON-NLS-1$
-		if ("off".equals(mode)) { //$NON-NLS-1$
+		if (isVerifyOff()) {
 			return true;
 		}
+		reportDisagreement("Element id maps disagree with the element: " + element.eClass().getName() //$NON-NLS-1$
+			+ " holds id " + held + " but the maps give it " + mappedId); //$NON-NLS-1$ //$NON-NLS-2$
+		return false;
+	}
+
+	/**
+	 * Returns whether {@value #VERIFY_PROPERTY} turns the checks off.
+	 *
+	 * @return whether ids are not checked
+	 */
+	public static boolean isVerifyOff() {
+		return "off".equals(System.getProperty(VERIFY_PROPERTY, "log")); //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	/**
+	 * Reports a disagreement about ids as {@value #VERIFY_PROPERTY} says: logs it (the default), throws, or, with
+	 * {@code off}, ignores it.
+	 *
+	 * @param message what disagrees
+	 */
+	public static void reportDisagreement(String message) {
+		final String mode = System.getProperty(VERIFY_PROPERTY, "log"); //$NON-NLS-1$
+		if ("off".equals(mode)) { //$NON-NLS-1$
+			return;
+		}
 		MISMATCHES.incrementAndGet();
-		final String message = "Element id maps disagree with the element: " + element.eClass().getName() //$NON-NLS-1$
-			+ " holds id " + held + " but the maps give it " + mappedId; //$NON-NLS-1$ //$NON-NLS-2$
 		if ("fail".equals(mode)) { //$NON-NLS-1$
 			throw new IllegalStateException(message);
 		}
 		ModelUtil.logWarning(message);
-		return false;
 	}
 
 	/**

@@ -1423,7 +1423,8 @@ public class TortureTest extends ESTestWithSharedProject {
 		int applied = 0;
 		try {
 			for (final AbstractOperation operation : operations.iterable()) {
-				operation.apply(expected);
+				// apply a copy: an in-memory change package keeps its operations in the editing domain's resources
+				ModelUtil.clone(operation).apply(expected);
 				applied++;
 			}
 			// BEGIN SUPRESS CATCH EXCEPTION

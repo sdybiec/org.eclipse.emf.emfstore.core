@@ -13,11 +13,13 @@ package org.eclipse.emf.emfstore.internal.common.model.impl;
 
 import java.io.IOException;
 import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -310,8 +312,15 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			}
 		}
 
-		final String id = eObjectToIdMap.get(eObject);
-		ModelElementIdAdapter.verify(eObject, id);
+		// the element holds its own id; the maps only say whether it is in this collection
+		final String held = ModelElementIdAdapter.getId(eObject);
+		final String id;
+		if (held != null && isCacheInitialized() && idToEObjectMap.get(held) == eObject) {
+			id = held;
+		} else {
+			id = eObjectToIdMap.get(eObject);
+			ModelElementIdAdapter.verify(eObject, id);
+		}
 		final ModelElementId modelElementId = getNewModelElementID(eObject);
 		modelElementId.setId(id);
 
@@ -734,6 +743,90 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 *            a collection type
 	 * @return the copied collection instance
 	 */
+	/**
+	 * Returns the elements whose contents make up this collection.
+	 *
+	 * @return the top-level elements
+	 */
+	protected List<EObject> getIdCacheRoots() {
+		return getModelElements();
+	}
+
+	/**
+	 * Checks the id cache against the model. Every element contained in this collection must be in both id maps
+	 * under the id it holds, and nothing else may be in them. If they disagree, the cache is rebuilt from the model
+	 * and the ids on its elements, and the disagreement is reported as
+	 * {@value ModelElementIdAdapter#VERIFY_PROPERTY} says; with {@code off}, nothing is checked.
+	 *
+	 * @return the disagreements found; empty if the cache matched the model
+	 */
+	public List<String> checkIdCache() {
+		if (!isCacheInitialized() || ModelElementIdAdapter.isVerifyOff()) {
+			return Collections.emptyList();
+		}
+		final Map<EObject, String> expectedIds = new LinkedHashMap<EObject, String>();
+		final Map<String, EObject> expectedElements = new LinkedHashMap<String, EObject>();
+		final List<String> problems = new ArrayList<String>();
+		for (final EObject root : getIdCacheRoots()) {
+			final Set<EObject> elements = new LinkedHashSet<EObject>();
+			elements.add(root);
+			elements.addAll(ModelUtil.getAllContainedModelElements(root, false));
+			for (final EObject element : elements) {
+				String id = ModelElementIdAdapter.getId(element);
+				if (id == null) {
+					id = eObjectToIdMap.get(element);
+					problems.add(describe(element) + " holds no id"); //$NON-NLS-1$
+				}
+				final EObject other = id == null ? null : expectedElements.get(id);
+				if (other != null && other != element) {
+					problems.add(describe(element) + " holds id " + id + ", as does " + describe(other)); //$NON-NLS-1$ //$NON-NLS-2$
+					id = null;
+				}
+				if (id == null) {
+					id = getNewModelElementID(element).getId();
+				}
+				expectedIds.put(element, id);
+				expectedElements.put(id, element);
+			}
+		}
+		for (final Map.Entry<EObject, String> entry : expectedIds.entrySet()) {
+			final String cached = eObjectToIdMap.get(entry.getKey());
+			if (!entry.getValue().equals(cached)) {
+				problems.add(describe(entry.getKey()) + " holds id " + entry.getValue() + " but the cache gives " //$NON-NLS-1$ //$NON-NLS-2$
+					+ cached);
+			}
+		}
+		for (final EObject cached : eObjectToIdMap.keySet()) {
+			if (!expectedIds.containsKey(cached)) {
+				problems.add(describe(cached) + " is in the cache but not in the collection"); //$NON-NLS-1$
+			}
+		}
+		for (final Map.Entry<String, EObject> entry : idToEObjectMap.entrySet()) {
+			if (expectedElements.get(entry.getKey()) != entry.getValue()) {
+				problems.add("id " + entry.getKey() + " finds " + describe(entry.getValue()) + " instead of " //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+					+ describe(expectedElements.get(entry.getKey())));
+			}
+		}
+		if (problems.isEmpty()) {
+			return problems;
+		}
+		eObjectToIdMap.clear();
+		eObjectToIdMap.putAll(expectedIds);
+		idToEObjectMap.clear();
+		idToEObjectMap.putAll(expectedElements);
+		for (final Map.Entry<EObject, String> entry : expectedIds.entrySet()) {
+			ModelElementIdAdapter.setId(entry.getKey(), entry.getValue());
+		}
+		ModelElementIdAdapter.reportDisagreement("Element id cache disagreed with the model and was rebuilt: " //$NON-NLS-1$
+			+ problems.size() + " problem(s), first: " + problems.get(0)); //$NON-NLS-1$
+		return problems;
+	}
+
+	private static String describe(EObject element) {
+		return element == null ? "nothing" : element.eClass().getName() + "@" //$NON-NLS-1$ //$NON-NLS-2$
+			+ Integer.toHexString(System.identityHashCode(element));
+	}
+
 	@SuppressWarnings("unchecked")
 	public <T extends IdEObjectCollection> T copy() {
 		final Copier copier = new IdEObjectCollectionCopier();
@@ -811,17 +904,10 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			// if model element to be allocated is different to
 			// model element with same ID in cache OR if model
 			// element ID is not yet in cache
+			// Only containment writes the id cache: an allocated id goes into the cache when the element is added
+			// to the collection, even if another element has the id now (as when a copy is added again).
 			if (alreadyContainedElement != modelElement) {
-				if (alreadyContainedElement != null) {
-					eObjectToIdMap.put(modelElement, modelElementId.getId());
-					idToEObjectMap.put(modelElementId.getId(), modelElement);
-					ModelElementIdAdapter.setId(modelElement, modelElementId.getId());
-				} else {
-					// do this even if the model element is already contained;
-					// this is the case when a copied instance of the model element gets
-					// added again
-					putIntoAllocatedCaches(modelElement, modelElementId);
-				}
+				putIntoAllocatedCaches(modelElement, modelElementId);
 			}
 		}
 	}

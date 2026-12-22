@@ -338,6 +338,7 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 				// undo this step or lose the edits: they stay local operations and the failure is logged.
 				logReapplyFailure(projectSpace.reapplyLocalOperations(laterOperations));
 				projectSpace.updateDirtyState();
+				UpdateController.checkIdCache(projectSpace.getProject());
 
 				// Observers ran inside the caller's command before, and may write to the model.
 				ESWorkspaceProviderImpl.getObserverBus().notify(ESCommitObserver.class)

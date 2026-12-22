@@ -143,4 +143,68 @@ public class ModelElementIdAdapterTest {
 			}
 		}
 	}
+
+	@Test
+	public void aMatchingCacheIsLeftAlone() {
+		final Project project = projectWithTree();
+		assertTrue(((ProjectImpl) project).checkIdCache().isEmpty());
+		assertHeldIdsMatch(project);
+	}
+
+	@Test
+	public void aCorruptedCacheIsRebuiltFromTheIdsTheElementsHold() {
+		final Project project = projectWithTree();
+		final TestElement parent = (TestElement) project.getModelElements().get(0);
+		final TestElement child = parent.getContainedElements().get(0);
+		final String parentId = project.getModelElementId(parent).getId();
+		final String childId = project.getModelElementId(child).getId();
+		final TestElement stray = element("stray"); //$NON-NLS-1$
+
+		// corrupt both maps the way past bugs did: a stray element takes the child's id, and the parent is lost
+		project.getIdToEObjectMapping().put(childId, stray);
+		project.getEObjectToIdMapping().put(stray, childId);
+		project.getEObjectToIdMapping().remove(parent);
+		project.getIdToEObjectMapping().remove(parentId);
+
+		final String previous = System.getProperty(ModelElementIdAdapter.VERIFY_PROPERTY);
+		try {
+			System.setProperty(ModelElementIdAdapter.VERIFY_PROPERTY, "log"); //$NON-NLS-1$
+			final long before = ModelElementIdAdapter.getMismatchCount();
+			assertFalse(((ProjectImpl) project).checkIdCache().isEmpty());
+			assertEquals(before + 1, ModelElementIdAdapter.getMismatchCount());
+		} finally {
+			if (previous == null) {
+				System.clearProperty(ModelElementIdAdapter.VERIFY_PROPERTY);
+			} else {
+				System.setProperty(ModelElementIdAdapter.VERIFY_PROPERTY, previous);
+			}
+		}
+
+		assertEquals(2, project.getEObjectToIdMapping().size());
+		assertEquals(2, project.getIdToEObjectMapping().size());
+		assertFalse(project.contains(stray));
+		assertEquals(parentId, project.getModelElementId(parent).getId());
+		assertSame(child, project.getModelElement(project.getModelElementId(child)));
+		assertEquals(childId, project.getModelElementId(child).getId());
+		assertTrue(((ProjectImpl) project).checkIdCache().isEmpty());
+	}
+
+	@Test
+	public void theCheckIsSkippedWhenVerifyingIsOff() {
+		final Project project = projectWithTree();
+		final EObject parent = project.getModelElements().get(0);
+		project.getEObjectToIdMapping().remove(parent);
+		final String previous = System.getProperty(ModelElementIdAdapter.VERIFY_PROPERTY);
+		try {
+			System.setProperty(ModelElementIdAdapter.VERIFY_PROPERTY, "off"); //$NON-NLS-1$
+			assertTrue(((ProjectImpl) project).checkIdCache().isEmpty());
+			assertFalse(project.getEObjectToIdMapping().containsKey(parent));
+		} finally {
+			if (previous == null) {
+				System.clearProperty(ModelElementIdAdapter.VERIFY_PROPERTY);
+			} else {
+				System.setProperty(ModelElementIdAdapter.VERIFY_PROPERTY, previous);
+			}
+		}
+	}
 }
