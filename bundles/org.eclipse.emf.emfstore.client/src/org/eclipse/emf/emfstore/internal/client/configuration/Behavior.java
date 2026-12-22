@@ -11,6 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.configuration;
 
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +33,8 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStore
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.DefaultCopier;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.ChecksumErrorHandler;
+import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 
 
@@ -115,6 +118,27 @@ public class Behavior {
 	public static final String KEEP_UNDO_ACROSS_SYNC_PROPERTY = "emfstore.keepUndoAcrossSync"; //$NON-NLS-1$
 
 	/**
+	 * System property that sets how an update merges local with incoming changes: {@code operations} or {@code slots}.
+	 */
+	public static final String MERGE_PROPERTY = "emfstore.merge"; //$NON-NLS-1$
+
+	/**
+	 * System property that sets what {@link MergeMode#SLOTS} does when both sides changed the order of the same list:
+	 * {@code theirs-first}, {@code mine-first} or {@code report}.
+	 */
+	public static final String MERGE_ORDER_PROPERTY = "emfstore.merge.order"; //$NON-NLS-1$
+
+	/**
+	 * How an update merges local with incoming changes.
+	 */
+	public enum MergeMode {
+		/** Accept or reject whole operations. */
+		OPERATIONS,
+		/** Merge each property of each element on its own. Not finished: conflicts are still reported by operation. */
+		SLOTS
+	}
+
+	/**
 	 * What an update does when code other than EMFStore changes the model while incoming or reverted
 	 * operations are applied, for example a listener that reacts to a notification by changing the model.
 	 * Such a change is neither recorded nor on the server, so it would otherwise surface later as a
@@ -138,6 +162,8 @@ public class Behavior {
 	private static List<ESCopier> copierList;
 	private static ForeignChangeMode foreignChangeMode;
 	private static Boolean keepUndoAcrossSync;
+	private static MergeMode mergeMode;
+	private static SlotMerge.OrderMode mergeOrder;
 	private ESChecksumErrorHandler checksumErrorHandler;
 
 	/**
@@ -338,6 +364,64 @@ public class Behavior {
 	 */
 	public void setKeepUndoAcrossSync(Boolean keep) {
 		keepUndoAcrossSync = keep;
+	}
+
+	/**
+	 * How an update merges local with incoming changes. Set by the {@value #MERGE_PROPERTY} system property;
+	 * {@link MergeMode#OPERATIONS} if it is not set.
+	 *
+	 * @return the mode
+	 */
+	public MergeMode getMergeMode() {
+		if (mergeMode == null) {
+			mergeMode = parse(MergeMode.class, MERGE_PROPERTY, MergeMode.OPERATIONS);
+		}
+		return mergeMode;
+	}
+
+	/**
+	 * Sets how an update merges local with incoming changes.
+	 *
+	 * @param mode the mode, or {@code null} to go back to the configured one
+	 */
+	public void setMergeMode(MergeMode mode) {
+		mergeMode = mode;
+	}
+
+	/**
+	 * What {@link MergeMode#SLOTS} does when both sides changed the order of the same list. Set by the
+	 * {@value #MERGE_ORDER_PROPERTY} system property; their order comes first if it is not set.
+	 *
+	 * @return the mode
+	 */
+	public SlotMerge.OrderMode getMergeOrder() {
+		if (mergeOrder == null) {
+			mergeOrder = parse(SlotMerge.OrderMode.class, MERGE_ORDER_PROPERTY, SlotMerge.OrderMode.THEIRS_FIRST);
+		}
+		return mergeOrder;
+	}
+
+	/**
+	 * Sets what {@link MergeMode#SLOTS} does when both sides changed the order of the same list.
+	 *
+	 * @param mode the mode, or {@code null} to go back to the configured one
+	 */
+	public void setMergeOrder(SlotMerge.OrderMode mode) {
+		mergeOrder = mode;
+	}
+
+	private static <T extends Enum<T>> T parse(Class<T> type, String property, T defaultValue) {
+		final String value = System.getProperty(property);
+		if (value == null || value.trim().length() == 0) {
+			return defaultValue;
+		}
+		try {
+			return Enum.valueOf(type, value.trim().replace('-', '_').toUpperCase(Locale.ROOT));
+		} catch (final IllegalArgumentException e) {
+			WorkspaceUtil.logWarning(MessageFormat.format("Unknown value ''{0}'' for {1}; using {2}", value, property, //$NON-NLS-1$
+				defaultValue), e);
+			return defaultValue;
+		}
 	}
 
 	private static ForeignChangeMode parseForeignChangeMode(String value) {

@@ -757,7 +757,8 @@ public final class SlotMerge {
 		 * side's own value is lost; the base's value went away with the deletion of its target.
 		 */
 		private boolean isKept(Slot slot, SlotFeature feature, Object value, boolean isNews) {
-			if (feature.reference()) {
+			// a reference to something outside the project is not an id, and nothing here can delete its target
+			if (feature.reference() && value instanceof String) {
 				if (!existing.contains(value)) {
 					if (isNews) {
 						removed.add(slot);

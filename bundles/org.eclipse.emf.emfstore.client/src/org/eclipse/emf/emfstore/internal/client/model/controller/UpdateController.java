@@ -15,10 +15,13 @@ import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
@@ -26,19 +29,24 @@ import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
 import org.eclipse.emf.emfstore.client.observer.ESUpdateObserver;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.common.UnknownEMFStoreWorkloadCommand;
+import org.eclipse.emf.emfstore.internal.client.configuration.Behavior;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
+import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictBucket;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictDetector;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ModelElementIdToEObjectMappingImpl;
 import org.eclipse.emf.emfstore.internal.server.impl.api.ESConflictSetImpl;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersionSpec;
@@ -203,24 +211,26 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 				incomingAPIChangePackages,
 				getProgressMonitor());
 
+		ProjectMerge merge = null;
 		if (!getProjectSpace().getLocalChangePackage().isEmpty()) {
 			final ChangeConflictSet changeConflictSet = calcConflicts(copiedLocalChangedPackage, incomingChanges,
 				idToEObjectMapping);
+			final boolean mergeSlots = Configuration.getClientBehavior().getMergeMode() == Behavior.MergeMode.SLOTS;
 			if (changeConflictSet.getConflictBuckets().size() > 0) {
 				getProgressMonitor().subTask(Messages.UpdateController_ConflictsDetected);
 				if (callback.conflictOccurred(new ESConflictSetImpl(changeConflictSet), getProgressMonitor())) {
 
-					final List<AbstractChangePackage> myChanges = Lists.newArrayList();
-					myChanges.add(copiedLocalChangedPackage);
-
-					copiedLocalChangedPackage = getProjectSpace().mergeResolvedConflicts(
-						changeConflictSet,
-						myChanges,
-						incomingChanges);
+					if (!mergeSlots) {
+						copiedLocalChangedPackage = mergeOperations(changeConflictSet, copiedLocalChangedPackage,
+							incomingChanges);
+					}
 					// continue with update by applying changes
 				} else {
 					throw new ChangeConflictException(changeConflictSet);
 				}
+			}
+			if (mergeSlots) {
+				merge = createMerge(changeConflictSet, copiedLocalChangedPackage, incomingChanges);
 			}
 		}
 
@@ -234,6 +244,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 			resolvedVersion,
 			incomingChanges,
 			copiedLocalChangedPackage,
+			merge,
 			getProgressMonitor(),
 			true);
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Applying local changes..done", getProjectSpace(), //$NON-NLS-1$
@@ -250,6 +261,40 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Update completed", getProjectSpace(), version.getBranch(), //$NON-NLS-1$
 			getUsersession());
 		return getProjectSpace().getBaseVersion();
+	}
+
+	private AbstractChangePackage mergeOperations(ChangeConflictSet conflicts, AbstractChangePackage localChanges,
+		List<AbstractChangePackage> incomingChanges) throws ChangeConflictException {
+		final List<AbstractChangePackage> myChanges = Lists.newArrayList();
+		myChanges.add(localChanges);
+		return getProjectSpace().mergeResolvedConflicts(conflicts, myChanges, incomingChanges);
+	}
+
+	/**
+	 * Creates the merge by property. The callback has resolved the conflicts found by operation, so a conflict
+	 * between properties takes the incoming side if it involves an element for which the callback chose that, and the
+	 * local side otherwise.
+	 */
+	private ProjectMerge createMerge(final ChangeConflictSet conflicts, final AbstractChangePackage localChanges,
+		final List<AbstractChangePackage> incomingChanges) {
+		final Set<String> takeTheirs = new HashSet<String>();
+		for (final ConflictBucket conflict : conflicts.getConflictBuckets()) {
+			if (conflict.isResolved() && conflict.getAcceptedLocalOperations().isEmpty()) {
+				for (final ModelElementId id : conflict.getLinkedElements()) {
+					takeTheirs.add(id.getId());
+				}
+			}
+		}
+		return new ProjectMerge(new Function<SlotConflict, SlotConflict.Side>() {
+			public SlotConflict.Side apply(SlotConflict conflict) {
+				return Collections.disjoint(conflict.elements(), takeTheirs) ? SlotConflict.Side.MINE
+					: SlotConflict.Side.THEIRS;
+			}
+		}, Configuration.getClientBehavior().getMergeOrder(), new Callable<AbstractChangePackage>() {
+			public AbstractChangePackage call() throws Exception {
+				return mergeOperations(conflicts, localChanges, incomingChanges);
+			}
+		});
 	}
 
 	private boolean equalsBaseVersion(final PrimaryVersionSpec resolvedVersion) {

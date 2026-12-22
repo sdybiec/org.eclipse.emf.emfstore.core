@@ -38,6 +38,8 @@ import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.internal.client.configuration.Behavior.MergeMode;
+import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
@@ -217,7 +219,10 @@ public class UpdateCommitSyncContractTest extends ESTestWithTwoClients {
 		assertEquals(head, result.getIdentifier());
 		assertEquals("alice's", a.getName()); //$NON-NLS-1$
 		// the rejected incoming change is undone by a local operation of its own, ahead of the kept local change
-		assertEquals(Arrays.asList("name: bob's -> A", "name: A -> alice's"), attributeChanges(alice())); //$NON-NLS-1$ //$NON-NLS-2$
+		assertEquals(Configuration.getClientBehavior().getMergeMode() == MergeMode.SLOTS
+			// merging by property records only the difference to the incoming version
+			? Arrays.asList("name: bob's -> alice's") //$NON-NLS-1$
+			: Arrays.asList("name: bob's -> A", "name: A -> alice's"), attributeChanges(alice())); //$NON-NLS-1$ //$NON-NLS-2$
 		assertTrue(recorder.events.toString(),
 			recorder.events.contains("alice update callback conflictOccurred 1 conflict(s)")); //$NON-NLS-1$
 	}

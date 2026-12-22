@@ -92,6 +92,8 @@ import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadS
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileInformation;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
+import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
+import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
@@ -177,6 +179,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	private ESRunnableContext runnableContext;
 
 	private boolean applyingChanges;
+	/** System property for tests: {@code fail} to fail an update whose merged version was not written exactly. */
+	private static final String MERGE_VERIFY_PROPERTY = "emfstore.merge.verify"; //$NON-NLS-1$
+
 	private ForeignChangeGuard foreignChangeGuard;
 	private final List<Runnable> afterIncomingChanges = new ArrayList<Runnable>();
 	/**
@@ -288,6 +293,32 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public void applyChanges(PrimaryVersionSpec baseSpec, List<AbstractChangePackage> incomingChangePackages,
 		AbstractChangePackage myChanges, IProgressMonitor progressMonitor, boolean runChecksumCheckOnBaseSpec)
 		throws ESException {
+		applyChanges(baseSpec, incomingChangePackages, myChanges, null, progressMonitor, runChecksumCheckOnBaseSpec);
+	}
+
+	/**
+	 * Applies incoming changes like
+	 * {@link #applyChanges(PrimaryVersionSpec, List, AbstractChangePackage, IProgressMonitor, boolean)}, and merges
+	 * the local changes with them property by property.
+	 *
+	 * @param baseSpec
+	 *            new base version
+	 * @param incomingChangePackages
+	 *            changes from the current branch
+	 * @param myChanges
+	 *            a copy of the local changes
+	 * @param merge
+	 *            merges the changes; {@code null} to apply {@code myChanges} as they are
+	 * @param progressMonitor
+	 *            an {@link IProgressMonitor} to inform about the progress
+	 * @param runChecksumCheckOnBaseSpec
+	 *            whether the checksum check is performed while applying the changes
+	 *
+	 * @throws ESException if the update failed; it is rolled back
+	 */
+	public void applyChanges(PrimaryVersionSpec baseSpec, List<AbstractChangePackage> incomingChangePackages,
+		AbstractChangePackage myChanges, ProjectMerge merge, IProgressMonitor progressMonitor,
+		boolean runChecksumCheckOnBaseSpec) throws ESException {
 
 		// everything the update does to the project is recorded, so a failed update can put the project
 		// back exactly as it was, including changes that other code made in response to notifications
@@ -300,6 +331,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		foreignChangeGuard = guard;
 		applyingChanges = true;
 		try {
+			if (merge != null) {
+				merge.readMine(project);
+			}
 			// revert local changes
 			notifyPreRevertMyChanges(getLocalChangePackage());
 			guard.watch(ForeignChangeGuard.Step.REVERT_LOCAL);
@@ -307,6 +341,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			guard.watch(null);
 			guard.check(false);
 			notifyPostRevertMyChanges();
+			if (merge != null) {
+				merge.readBase(project);
+			}
 
 			// apply changes from repo. incoming (aka theirs)
 			guard.watch(ForeignChangeGuard.Step.APPLY_INCOMING);
@@ -318,8 +355,13 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			}
 			notifyPostApplyTheirChanges(incomingChangePackages);
 
-			reapplyLocalChanges(myChanges);
-			notifyPostApplyMergedChanges(myChanges);
+			if (merge == null) {
+				reapplyLocalChanges(myChanges);
+				notifyPostApplyMergedChanges(myChanges);
+			} else {
+				applyMergedChanges(merge, myChanges, incomingChangePackages);
+				notifyPostApplyMergedChanges(getLocalChangePackage());
+			}
 			// a change from another thread fails the update even if this thread did not notice it so far
 			guard.check(false);
 
@@ -601,6 +643,94 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		public synchronized ESForeignChangeException getCause() {
 			return (ESForeignChangeException) super.getCause();
 		}
+	}
+
+	/**
+	 * Changes the project, which has the incoming changes, into the merged version. The changes this takes are
+	 * recorded and become the local changes.
+	 */
+	private void applyMergedChanges(final ProjectMerge merge, AbstractChangePackage myChanges,
+		List<AbstractChangePackage> incomingChangePackages) throws ESException {
+		merge.readTheirs(getProject());
+		if (merge.getUnsupported() != null) {
+			final String message = MessageFormat.format(
+				"Merging by property does not support {0}; merging by operation instead", merge.getUnsupported()); //$NON-NLS-1$
+			if ("fail".equals(System.getProperty(MERGE_VERIFY_PROPERTY))) { //$NON-NLS-1$
+				throw new IllegalStateException(message);
+			}
+			WorkspaceUtil.logWarning(message, null);
+			try {
+				reapplyLocalChanges(merge.mergeOperations());
+			} catch (final ESException e) {
+				throw e;
+				// BEGIN SUPRESS CATCH EXCEPTION
+			} catch (final Exception e) {
+				// END SUPRESS CATCH EXCEPTION
+				throw new ESException(e);
+			}
+			return;
+		}
+		merge.merge(myChanges, incomingChangePackages);
+
+		// as in ApplyOperationsRunnable, a failure must not leave a failed command: the update rolls back itself
+		final RuntimeException[] failure = new RuntimeException[1];
+		executeRunnable(new Runnable() {
+			public void run() {
+				new EMFStoreCommand() {
+					@Override
+					protected void doRun() {
+						failure[0] = recordMergedChanges(merge);
+					}
+				}.run(false);
+			}
+		});
+		if (failure[0] != null) {
+			throw failure[0];
+		}
+		final String difference = merge.verify(getProject());
+		if (difference != null) {
+			// a listener that changes the model in response leads here too; its change is recorded, so go on
+			final String message = MessageFormat.format("The project differs from the merged version: {0}", difference); //$NON-NLS-1$
+			if ("fail".equals(System.getProperty(MERGE_VERIFY_PROPERTY))) { //$NON-NLS-1$
+				throw new IllegalStateException(message);
+			}
+			WorkspaceUtil.logWarning(message, null);
+		}
+	}
+
+	private RuntimeException recordMergedChanges(ProjectMerge merge) {
+		RuntimeException failure = null;
+		operationManager.commandStarted(null);
+		try {
+			merge.write(getProject());
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			failure = e;
+		}
+		try {
+			operationManager.commandCompleted(null, true);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			failure = failure == null ? e : failure;
+		}
+		final RecordingFailures.RecordingFailure recordingFailure = RecordingFailures.take();
+		if (recordingFailure != null) {
+			return recordingFailure.rolledBack();
+		}
+		if (failure != null) {
+			return failure;
+		}
+		final List<AbstractOperation> recorded = copyLocalOperations();
+		final List<AbstractOperation> regrouped = merge.regroup(recorded);
+		if (regrouped != recorded) {
+			final AbstractChangePackage changePackage = ChangePackageUtil.createChangePackage(
+				Configuration.getClientBehavior().useInMemoryChangePackage());
+			changePackage.addAll(regrouped);
+			changePackage.attachToProjectSpace(this);
+		}
+		return null;
 	}
 
 	private void reapplyLocalChanges(AbstractChangePackage myChangePackage) {

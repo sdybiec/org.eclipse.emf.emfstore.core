@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,7 +41,7 @@ public final class SlotState {
 
 		List<Object> list(SlotFeature feature) {
 			final List<Object> list = lists.get(feature);
-			return list == null ? Collections.<Object> emptyList() : list;
+			return list == null ? Collections.<Object> emptyList() : Collections.unmodifiableList(list);
 		}
 
 		@Override
@@ -101,6 +102,49 @@ public final class SlotState {
 		return elements.get(id).list(feature);
 	}
 
+	/**
+	 * @param id the id of an element that exists
+	 * @return the features it has a value or members for, other than containments with room for one element
+	 */
+	public Set<SlotFeature> features(String id) {
+		final Element element = elements.get(id);
+		final Set<SlotFeature> features = new LinkedHashSet<SlotFeature>(element.values().keySet());
+		features.addAll(element.lists().keySet());
+		return features;
+	}
+
+	/**
+	 * @param id an element's id
+	 * @param other another version
+	 * @return whether both versions have the element, in the same place and with the same values
+	 */
+	public boolean isSame(String id, SlotState other) {
+		final Element element = elements.get(id);
+		return element != null && element.equals(other.elements.get(id));
+	}
+
+	/**
+	 * Describes the first difference to another version. The order of the top-level elements is left out: EMFStore
+	 * does not record it.
+	 *
+	 * @param other another version
+	 * @return the difference, or {@code null} if there is none
+	 */
+	public String differenceTo(SlotState other) {
+		for (final Map.Entry<String, Element> entry : elements.entrySet()) {
+			final Element element = other.elements.get(entry.getKey());
+			if (!entry.getValue().equals(element)) {
+				return entry.getKey() + " is " + entry.getValue() + " but not " + element; //$NON-NLS-1$ //$NON-NLS-2$
+			}
+		}
+		for (final String id : other.elements.keySet()) {
+			if (!elements.containsKey(id)) {
+				return id + " is missing"; //$NON-NLS-1$
+			}
+		}
+		return null;
+	}
+
 	Element element(String id) {
 		return elements.get(id);
 	}
@@ -150,9 +194,13 @@ public final class SlotState {
 		public Builder contained(String id, String container, SlotFeature feature) {
 			place(id, new Place(container, feature));
 			if (feature.kind() == SlotFeature.Kind.CONTAINS_MANY) {
-				final List<Object> siblings = new ArrayList<Object>(elements.get(container).list(feature));
+				final Map<SlotFeature, List<Object>> lists = elements.get(container).lists();
+				List<Object> siblings = lists.get(feature);
+				if (siblings == null) {
+					siblings = new ArrayList<Object>();
+					lists.put(feature, siblings);
+				}
 				siblings.add(id);
-				list(container, feature, siblings);
 			}
 			return this;
 		}
@@ -187,7 +235,7 @@ public final class SlotState {
 			if (members.isEmpty()) {
 				elements.get(id).lists().remove(feature);
 			} else {
-				elements.get(id).lists().put(feature, Collections.unmodifiableList(new ArrayList<Object>(members)));
+				elements.get(id).lists().put(feature, new ArrayList<Object>(members));
 			}
 			return this;
 		}

@@ -22,7 +22,6 @@ import java.util.Set;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Roles;
@@ -32,6 +31,7 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImp
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -123,8 +123,8 @@ public abstract class ESTestWithTwoClients extends ESTestWithSharedProject {
 	}
 
 	/**
-	 * Asserts that two clients hold the same model elements, with the same ids and the same contents. Local changes
-	 * and versions are not compared.
+	 * Asserts that two clients hold the same model elements, with the same ids and the same contents. Local changes,
+	 * versions and the order of the top-level elements, which EMFStore does not record, are not compared.
 	 *
 	 * @param first a client
 	 * @param second another client
@@ -135,7 +135,7 @@ public abstract class ESTestWithTwoClients extends ESTestWithSharedProject {
 		assertEquals("Model element ids differ", //$NON-NLS-1$
 			ids(firstProject), ids(secondProject));
 		assertTrue("Model contents differ between " + first + " and " + second, //$NON-NLS-1$ //$NON-NLS-2$
-			EcoreUtil.equals(firstProject.getModelElements(), secondProject.getModelElements()));
+			ModelUtil.areEqual(firstProject, secondProject));
 	}
 
 	private static Set<String> ids(Project project) {

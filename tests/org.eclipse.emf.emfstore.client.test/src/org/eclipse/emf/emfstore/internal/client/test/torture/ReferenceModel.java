@@ -243,6 +243,64 @@ final class ReferenceModel {
 	}
 
 	/**
+	 * Leaves out the properties that local operations changed and changed back. Merging by property compares versions,
+	 * so such a property is not changed.
+	 *
+	 * @param changed the properties changed by local operations
+	 * @param base the version the client started from
+	 * @param local the client's version
+	 * @return the properties that differ between the two versions, and changes to features not tracked
+	 */
+	static Map<String, Set<String>> netChanges(Map<String, Set<String>> changed, ReferenceModel base,
+		ReferenceModel local) {
+		final Map<String, Set<String>> result = new TreeMap<String, Set<String>>();
+		for (final Map.Entry<String, Set<String>> entry : changed.entrySet()) {
+			final Map<String, String> before = base.elements.get(entry.getKey());
+			final Map<String, String> after = local.elements.get(entry.getKey());
+			final Set<String> properties = new TreeSet<String>();
+			if (before == null != (after == null)) {
+				properties.addAll(entry.getValue());
+			} else if (before != null) {
+				for (final String property : after.keySet()) {
+					if (!String.valueOf(before.get(property)).equals(String.valueOf(after.get(property)))) {
+						properties.add(property);
+					}
+				}
+				if (entry.getValue().contains(OTHER)) {
+					properties.add(OTHER);
+				}
+			}
+			if (!properties.isEmpty()) {
+				result.put(entry.getKey(), properties);
+			}
+		}
+		return result;
+	}
+
+	/** Whether an element is at the top level because an undecided one kept its place, which has room for one. */
+	private static boolean isPlaceKept(Map<String, String> wanted, Map<String, String> got, ReferenceModel actual,
+		Set<String> undecided) {
+		if (wanted == null || got == null || !ROOT.equals(got.get(CONTAINER))) {
+			return false;
+		}
+		final String place = wanted.get(CONTAINER);
+		final int dot = place.indexOf('.');
+		if (dot < 0 || TestmodelPackage.Literals.TEST_ELEMENT.getEStructuralFeature(place.substring(dot + 1))
+			.isMany()) {
+			return false;
+		}
+		for (final String id : undecided) {
+			final Map<String, String> occupant = actual.elements.get(id);
+			if (occupant != null && place.equals(occupant.get(CONTAINER))) {
+				final Map<String, String> placed = new TreeMap<String, String>(got);
+				placed.put(CONTAINER, place);
+				return placed.equals(wanted);
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Puts the client's values for the properties it changed over this model, the server's new version.
 	 *
 	 * @param local the client's model before the update
@@ -395,7 +453,8 @@ final class ReferenceModel {
 			final Map<String, String> wanted = elements.get(id);
 			final Map<String, String> got = actual.elements.get(id);
 			final Map<String, String> mine = local.elements.get(id);
-			if (accepted(id, wanted, got, mine, changed, involvedIds)) {
+			if (accepted(id, wanted, got, mine, changed, involvedIds)
+				|| isPlaceKept(wanted, got, actual, skipped)) {
 				continue;
 			}
 			if (count++ < 5) {

@@ -62,6 +62,7 @@ import org.eclipse.emf.emfstore.client.test.common.dsl.Roles;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.configuration.Behavior.MergeMode;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
@@ -91,7 +92,6 @@ import org.junit.AfterClass;
 import org.junit.Assume;
 import org.junit.Before;
 import org.junit.BeforeClass;
-import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -572,13 +572,14 @@ public class TortureTest extends ESTestWithSharedProject {
 	/**
 	 * Decided for the redesign: an element another user deleted stays deleted, unless this client changed that
 	 * element itself. Here client 0 deletes e6, and client 1 deletes its parent e3. Client 0 changes e3, so "mine
-	 * wins" may keep e3; today it also brings back e6, which both clients deleted. Found by the reference model.
+	 * wins" may keep e3; merging by operation also brings back e6, which both clients deleted. Found by the reference
+	 * model.
 	 */
-	@Ignore("an element both clients deleted comes back; the redesign must keep it deleted")
 	@Test
 	public void anElementBothClientsDeletedStaysDeleted() throws Exception {
 		final String previous = System.setProperty(PREFIX + "reference", "fail"); //$NON-NLS-1$ //$NON-NLS-2$
 		try {
+			Configuration.getClientBehavior().setMergeMode(MergeMode.SLOTS);
 			assertScriptPasses(2,
 				new Action(1, Kind.CREATE, "e3", null, "containedElements2", true), //$NON-NLS-1$ //$NON-NLS-2$
 				new Action(1, Kind.CREATE, "e6", "e3", "containedElements", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
@@ -594,6 +595,7 @@ public class TortureTest extends ESTestWithSharedProject {
 				new Action(0, Kind.SET_N_TO_1, "e3", "e3", null), //$NON-NLS-1$ //$NON-NLS-2$
 				new Action(0, Kind.SYNC, null, null, null));
 		} finally {
+			Configuration.getClientBehavior().setMergeMode(null);
 			if (previous == null) {
 				System.clearProperty(PREFIX + "reference"); //$NON-NLS-1$
 			} else {
@@ -605,14 +607,14 @@ public class TortureTest extends ESTestWithSharedProject {
 	/**
 	 * Decided for the redesign: a new element from another client goes where its creator put it, when that container
 	 * still exists and has room. Here client 1 creates e24 inside e19, and client 2 changed e19's parent e12. When
-	 * client 2 syncs, e19 exists and its slot is empty, but today e24 lands at the project root. Found by the
-	 * reference model.
+	 * client 2 syncs, e19 exists and its slot is empty, but merging by operation puts e24 at the project
+	 * root. Found by the reference model.
 	 */
-	@Ignore("a new element lands at the root; the redesign must put it in its container")
 	@Test
 	public void aNewElementFromAnotherClientGoesIntoItsContainer() throws Exception {
 		final String previous = System.setProperty(PREFIX + "reference", "fail"); //$NON-NLS-1$ //$NON-NLS-2$
 		try {
+			Configuration.getClientBehavior().setMergeMode(MergeMode.SLOTS);
 			assertScriptPasses(3,
 				new Action(1, Kind.CREATE, "e11", null, "containedElements2"), //$NON-NLS-1$ //$NON-NLS-2$
 				new Action(1, Kind.CREATE, "e12", "e11", "containedElements2", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
@@ -625,6 +627,7 @@ public class TortureTest extends ESTestWithSharedProject {
 				new Action(0, Kind.REMOVE_FROM_CONTAINER, "e12", null, null, true), //$NON-NLS-1$
 				new Action(0, Kind.CONVERGE, null, null, null));
 		} finally {
+			Configuration.getClientBehavior().setMergeMode(null);
 			if (previous == null) {
 				System.clearProperty(PREFIX + "reference"); //$NON-NLS-1$
 			} else {
@@ -942,7 +945,13 @@ public class TortureTest extends ESTestWithSharedProject {
 					operations.close();
 				}
 			}
-			final Map<String, Set<String>> changed = ReferenceModel.join(changedByOperation, onServer);
+			Map<String, Set<String>> changed = ReferenceModel.join(changedByOperation, onServer);
+			if (Configuration.getClientBehavior().getMergeMode() == MergeMode.SLOTS
+				&& Collections.disjoint(changedByOperation.keySet(), onServer)) {
+				changed = ReferenceModel.netChanges(changed, ReferenceModel.of(connection.getProject(
+					projectSpace.getUsersession().getSessionId(), projectSpace.getProjectId(),
+					Versions.createPRIMARY(projectSpace.getBaseVersion(), oldBase))), before);
+			}
 			final Project theirs = connection.getProject(
 				projectSpace.getUsersession().getSessionId(), projectSpace.getProjectId(),
 				Versions.createPRIMARY(projectSpace.getBaseVersion(), merged));
