@@ -22,6 +22,7 @@ import org.eclipse.emf.emfstore.internal.client.test.sync.ForeignChangeGuardTest
 import org.eclipse.emf.emfstore.internal.client.test.sync.RecordingFailureTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.MultipleWorkspacesTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.UndoAcrossSyncTest;
+import org.eclipse.emf.emfstore.internal.client.test.torture.SlotMergeRandomTest;
 import org.eclipse.emf.emfstore.internal.client.test.torture.TortureTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ServerCallsWithoutWriteLockTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.SyncLeaseTest;
@@ -52,6 +53,7 @@ import org.junit.runners.Suite;
 	UndoAcrossSyncTest.class,
 	UpdateCommitSyncContractTest.class,
 	ConflictLinkedElementsTest.class,
+	SlotMergeRandomTest.class,
 	TortureTest.class
 })
 public class AllTests {

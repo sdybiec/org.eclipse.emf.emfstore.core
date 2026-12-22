@@ -55,14 +55,14 @@ final class ReferenceModel {
 	static final String REFERENCE = "reference"; //$NON-NLS-1$
 	/** Changed in a feature the model does not track; decides nothing but marks a change. */
 	static final String OTHER = "other"; //$NON-NLS-1$
-	private static final String ROOT = "root"; //$NON-NLS-1$
+	static final String ROOT = "root"; //$NON-NLS-1$
 
 	/** The properties of every element, by element id; each element's map has its container, description and reference. */
 	private final Map<String, Map<String, String>> elements;
 	/** Every element's cross-references, to any feature; not compared, only used to find undecided deletions. */
 	private final Map<String, Set<String>> links;
 
-	private ReferenceModel(Map<String, Map<String, String>> elements, Map<String, Set<String>> links) {
+	ReferenceModel(Map<String, Map<String, String>> elements, Map<String, Set<String>> links) {
 		this.elements = elements;
 		this.links = links;
 	}
@@ -81,6 +81,11 @@ final class ReferenceModel {
 			}
 		}
 		return new ReferenceModel(elements, links);
+	}
+
+	/** @return the properties of every element, by element id */
+	Map<String, Map<String, String>> elements() {
+		return Collections.unmodifiableMap(elements);
 	}
 
 	private static void add(Project project, EObject element, Map<String, Map<String, String>> elements,
@@ -441,7 +446,7 @@ final class ReferenceModel {
 	}
 
 	/** @return the elements contained, at any depth, in the given ones */
-	private Set<String> inside(Set<String> containers) {
+	Set<String> inside(Set<String> containers) {
 		final Set<String> result = new HashSet<String>();
 		for (final String id : elements.keySet()) {
 			final Set<String> seen = new HashSet<String>();

@@ -26,6 +26,7 @@ import org.junit.runners.Suite;
 	SerializationFilterTest.class,
 	AtomicFileGroupTest.class,
 	ModelElementIdAdapterTest.class,
+	SlotMergeTest.class,
 	HttpTransportTest.class,
 	ProjectLeaseManagerTest.class,
 	IntegrationTest.class,

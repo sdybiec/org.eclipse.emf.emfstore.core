@@ -15,7 +15,10 @@ Require-Bundle: org.eclipse.emf.emfstore.server.model;bundle-version="[1.10.0,2.
  org.eclipse.emf.ecore.xmi;bundle-version="[2.5.0,3.0.0)"
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ClassPath: .
-Export-Package: org.eclipse.emf.emfstore.internal.server.lease;version="
+Export-Package: org.eclipse.emf.emfstore.internal.server.merge;version="
+ 1.10.0";x-friends:="org.eclipse.emf.emfstore.client,org.eclipse.emf.emf
+ store.client.test,org.eclipse.emf.emfstore.server.test",org.eclipse.emf
+ .emfstore.internal.server.lease;version="
  1.10.0";x-friends:="org.eclipse.emf.emfstore.client,org.eclipse.emf.emf
  store.client.test,org.eclipse.emf.emfstore.server.test,org.eclipse.emf.
  emfstore.test.common",org.eclipse.emf.emfstore.internal.server;version=
