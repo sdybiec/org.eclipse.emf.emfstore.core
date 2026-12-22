@@ -14,6 +14,7 @@ import static org.junit.Assert.assertEquals;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -21,16 +22,21 @@ import java.util.concurrent.Callable;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.notify.Notifier;
+import org.eclipse.emf.edit.command.ChangeCommand;
+import org.eclipse.emf.emfstore.client.ESAtomicCommand;
 import org.eclipse.emf.emfstore.client.ESCompositeOperationHandle;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.server.ESConflict;
 import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.ESChangePackage;
+import org.eclipse.emf.emfstore.server.model.ESOperation;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
@@ -106,6 +112,34 @@ public class ConflictLinkedElementsTest extends ESTestWithTwoClients {
 	}
 
 	@Test
+	public void anAtomicCommandLinksEveryElementItChanges() throws ESException {
+		final TestElement a = shared("A"); //$NON-NLS-1$
+		final TestElement b = shared("B"); //$NON-NLS-1$
+		bob().rename(bob().find(a, alice()), "bob's"); //$NON-NLS-1$
+		bob().commit();
+		renameBothAtomically(a, b);
+
+		assertEquals(Arrays.asList(ids(a, b)), linkedElementsOnUpdate(true));
+		assertEquals("alice's", a.getName()); //$NON-NLS-1$
+		assertEquals("alice's too", b.getName()); //$NON-NLS-1$
+	}
+
+	@Test
+	public void theirsWinsForAnAtomicCommandDropsAllOfItsChanges() throws ESException {
+		final TestElement a = shared("A"); //$NON-NLS-1$
+		final TestElement b = shared("B"); //$NON-NLS-1$
+		bob().rename(bob().find(a, alice()), "bob's"); //$NON-NLS-1$
+		bob().commit();
+		renameBothAtomically(a, b);
+
+		linkedElementsOnUpdate(false);
+
+		assertEquals("bob's", a.getName()); //$NON-NLS-1$
+		// B conflicted with nothing, but it was changed by the same atomic command
+		assertEquals("B", b.getName()); //$NON-NLS-1$
+	}
+
+	@Test
 	public void aDeletionLinksEveryElementItDeletes() throws ESException {
 		final TestElement parent = alice().edit(new Callable<TestElement>() {
 			public TestElement call() {
@@ -143,8 +177,30 @@ public class ConflictLinkedElementsTest extends ESTestWithTwoClients {
 		return result;
 	}
 
-	/** Updates alice, keeping her changes, and returns the linked elements of each conflict. */
+	private void renameBothAtomically(final TestElement a, final TestElement b) {
+		ESWorkspaceProviderImpl.getInstance().getEditingDomain().getCommandStack()
+			.execute(new AtomicChange(alice().getInternalProject()) {
+				@Override
+				protected void doExecute() {
+					a.setName("alice's"); //$NON-NLS-1$
+					b.setName("alice's too"); //$NON-NLS-1$
+				}
+			});
+	}
+
+	/** A change command whose changes win or lose together. */
+	private abstract static class AtomicChange extends ChangeCommand implements ESAtomicCommand {
+		AtomicChange(Notifier notifier) {
+			super(notifier);
+		}
+	}
+
 	private List<Set<String>> linkedElementsOnUpdate() throws ESException {
+		return linkedElementsOnUpdate(true);
+	}
+
+	/** Updates alice, keeping her changes or theirs, and returns the linked elements of each conflict. */
+	private List<Set<String>> linkedElementsOnUpdate(final boolean keepMine) throws ESException {
 		final List<Set<String>> linked = new ArrayList<Set<String>>();
 		alice().getProject().update(ESVersionSpec.FACTORY.createHEAD(), new ESUpdateCallback() {
 			public boolean inspectChanges(ESLocalProject project, List<ESChangePackage> changes,
@@ -162,7 +218,12 @@ public class ConflictLinkedElementsTest extends ESTestWithTwoClients {
 						ids.add(id.getId());
 					}
 					linked.add(ids);
-					conflict.resolveConflict(conflict.getLocalOperations(), conflict.getRemoteOperations());
+					if (keepMine) {
+						conflict.resolveConflict(conflict.getLocalOperations(), conflict.getRemoteOperations());
+					} else {
+						conflict.resolveConflict(Collections.<ESOperation> emptySet(),
+							Collections.<ESOperation> emptySet());
+					}
 				}
 				return true;
 			}

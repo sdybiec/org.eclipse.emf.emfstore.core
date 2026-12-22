@@ -25,6 +25,8 @@ import java.util.Set;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.command.Command;
+import org.eclipse.emf.common.command.CommandWrapper;
+import org.eclipse.emf.common.command.CompoundCommand;
 import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EClass;
@@ -36,6 +38,7 @@ import org.eclipse.emf.ecore.EStructuralFeature.Setting;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
+import org.eclipse.emf.emfstore.client.ESAtomicCommand;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver;
 import org.eclipse.emf.emfstore.client.observer.ESCommitObserver;
@@ -623,6 +626,12 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 
 		// hand on a copy: observers of the recorded operations may run commands that record into the buffer
 		List<AbstractOperation> batch = modifyOperations(new ArrayList<AbstractOperation>(operations), command);
+		if (batch.size() > 1 && isAtomic(command)) {
+			// the command's changes win or lose together in a conflict
+			final List<AbstractOperation> single = new ArrayList<AbstractOperation>(1);
+			single.add(createCompositeOperation(batch));
+			batch = single;
+		}
 		operations.clear();
 		removedElementsCache.clear();
 		handingOn = true;
@@ -1081,6 +1090,24 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 				bufferOrRecordOperation(ops.get(0));
 			}
 		}
+	}
+
+	/** Whether the command, or a command it wraps or contains, is marked {@link ESAtomicCommand}. */
+	private static boolean isAtomic(Command command) {
+		if (command instanceof ESAtomicCommand) {
+			return true;
+		}
+		if (command instanceof CommandWrapper) {
+			return isAtomic(((CommandWrapper) command).getCommand());
+		}
+		if (command instanceof CompoundCommand) {
+			for (final Command child : ((CompoundCommand) command).getCommandList()) {
+				if (isAtomic(child)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	private CompositeOperation createCompositeOperation(List<AbstractOperation> ops) {
