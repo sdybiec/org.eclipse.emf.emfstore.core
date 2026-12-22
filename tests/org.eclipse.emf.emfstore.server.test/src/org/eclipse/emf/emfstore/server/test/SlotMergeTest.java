@@ -48,6 +48,7 @@ public class SlotMergeTest {
 	private static final SlotFeature REF = SlotFeature.reference("ref");
 	private static final SlotFeature REFS = SlotFeature.references("refs");
 	private static final SlotFeature USERS = SlotFeature.oppositeMany("users", "ref");
+	private static final SlotFeature REFERRERS = SlotFeature.oppositeMany("referrers", "refs");
 	private static final SlotFeature PARTNER = SlotFeature.exclusiveReference("partner");
 	private static final SlotFeature NUMBERS = SlotFeature.list("numbers");
 
@@ -358,6 +359,16 @@ public class SlotMergeTest {
 				.list("x", USERS, Arrays.asList("a", "b")));
 		assertEquals(Arrays.<Object> asList("b"), result.state().list("x", USERS));
 		assertEquals(Arrays.<Object> asList("a"), result.state().list("y", USERS));
+		assertNoConflict(result);
+	}
+
+	@Test
+	public void theOtherEndOfAListHeldByAnUnchangedElementStays() {
+		final Result result = merge(
+			model().root("a").root("x").list("a", REFS, set("x")).list("x", REFERRERS, set("a")),
+			model().root("a").root("x").list("a", REFS, set("x")).list("x", REFERRERS, set("a")).value("x", NAME, "x"),
+			model().root("a").root("x").root("b").list("a", REFS, set("x")).list("x", REFERRERS, set("a")));
+		assertEquals(Arrays.<Object> asList("a"), result.state().list("x", REFERRERS));
 		assertNoConflict(result);
 	}
 

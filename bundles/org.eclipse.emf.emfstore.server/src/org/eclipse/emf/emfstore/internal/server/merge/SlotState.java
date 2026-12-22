@@ -149,6 +149,22 @@ public final class SlotState {
 		return elements.get(id);
 	}
 
+	/**
+	 * Shares the data of the elements that are the same in another version, which saves memory and makes the versions
+	 * faster to compare.
+	 *
+	 * @param other another version
+	 * @return this version
+	 */
+	public SlotState sharedWith(SlotState other) {
+		final Map<String, Element> shared = new LinkedHashMap<String, Element>(elements.size() * 2);
+		for (final Map.Entry<String, Element> entry : elements.entrySet()) {
+			final Element element = other.elements.get(entry.getKey());
+			shared.put(entry.getKey(), entry.getValue().equals(element) ? element : entry.getValue());
+		}
+		return new SlotState(shared, roots);
+	}
+
 	@Override
 	public boolean equals(Object other) {
 		return other instanceof SlotState && elements.equals(((SlotState) other).elements)
@@ -244,6 +260,12 @@ public final class SlotState {
 		Builder place(String id, Place place) {
 			elements.put(id, new Element(place, new LinkedHashMap<SlotFeature, Object>(),
 				new LinkedHashMap<SlotFeature, List<Object>>()));
+			return this;
+		}
+
+		/** Adds an element as it is in another version. */
+		Builder element(String id, Element element) {
+			elements.put(id, element);
 			return this;
 		}
 

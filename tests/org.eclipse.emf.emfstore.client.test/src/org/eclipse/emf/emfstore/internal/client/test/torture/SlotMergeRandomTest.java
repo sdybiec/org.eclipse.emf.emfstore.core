@@ -63,6 +63,7 @@ public class SlotMergeRandomTest {
 	private static final SlotFeature ONE_TO_N = SlotFeature.oppositeMany("nonContained_1ToN", "nonContained_NTo1");
 	private static final SlotFeature PARTNER = SlotFeature.exclusiveReference("partner");
 	private static final SlotFeature REFERENCES = SlotFeature.references("references");
+	private static final SlotFeature REFERRERS = SlotFeature.oppositeMany("referrers", "references");
 	private static final SlotFeature TAGS = SlotFeature.attributes("tags");
 	private static final SlotFeature STRINGS = SlotFeature.list("strings");
 	private static final SlotFeature MANY = SlotFeature.containsMany("containedElements");
@@ -178,7 +179,11 @@ public class SlotMergeRandomTest {
 				}
 				values.get(id).put(PARTNER, target);
 			} else if (kind == 10) {
-				toggle(list(id, REFERENCES), any());
+				final String target = any();
+				toggle(list(id, REFERENCES), target);
+				if (!list(target, REFERRERS).remove(id)) {
+					list(target, REFERRERS).add(id);
+				}
 			} else if (kind == 11) {
 				toggle(list(id, TAGS), "t" + random.nextInt(4));
 			} else if (kind == 12) {
@@ -309,6 +314,7 @@ public class SlotMergeRandomTest {
 	private static void assertSound(SlotState state) {
 		final Map<Place, Set<Object>> contents = new LinkedHashMap<Place, Set<Object>>();
 		final Map<String, Set<Object>> pointingTo = new LinkedHashMap<String, Set<Object>>();
+		final Map<String, Set<Object>> referrers = new LinkedHashMap<String, Set<Object>>();
 		final Set<Object> partners = new HashSet<Object>();
 		for (final String id : state.elements()) {
 			final Set<String> above = new HashSet<String>();
@@ -323,6 +329,7 @@ public class SlotMergeRandomTest {
 			}
 			for (final Object target : state.list(id, REFERENCES)) {
 				assertTrue(id + " points to missing " + target, state.exists(target));
+				add(referrers, (String) target, id);
 			}
 			final Object partner = state.value(id, PARTNER);
 			assertTrue(partner + " has two partners", partner == null || partners.add(partner));
@@ -336,6 +343,7 @@ public class SlotMergeRandomTest {
 			final Set<Object> one = contents.remove(new Place(id, ONE));
 			assertTrue(id + " has two elements in a place for one: " + one, one == null || one.size() == 1);
 			assertSameMembers(id + " opposite", pointingTo.get(id), state.list(id, ONE_TO_N));
+			assertSameMembers(id + " referrers", referrers.get(id), state.list(id, REFERRERS));
 			for (final SlotFeature feature : Arrays.asList(REFERENCES, TAGS)) {
 				final List<Object> list = state.list(id, feature);
 				assertEquals("duplicates in " + feature.name(), new HashSet<Object>(list).size(), list.size());

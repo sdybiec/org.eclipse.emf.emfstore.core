@@ -80,20 +80,45 @@ public final class SlotMergeRounds {
 		}
 		final List<SlotConflict> outcomes = new ArrayList<SlotConflict>(result.conflicts());
 		outcomes.addAll(merge(Side.THEIRS, new ArrayList<SlotConflict>()).conflicts());
+		final Map<Slot, List<SlotConflict>> byMine = new HashMap<Slot, List<SlotConflict>>();
+		final Map<Slot, List<SlotConflict>> byTheirs = new HashMap<Slot, List<SlotConflict>>();
+		for (final SlotConflict outcome : outcomes) {
+			index(byMine, outcome.mine(), outcome);
+			index(byTheirs, outcome.theirs(), outcome);
+		}
 		final List<Question> questions = new ArrayList<Question>();
 		for (final SlotConflict conflict : open) {
 			final Set<Slot> mySlots = new LinkedHashSet<Slot>(conflict.mine());
 			final Set<Slot> theirSlots = new LinkedHashSet<Slot>(conflict.theirs());
-			for (final SlotConflict outcome : outcomes) {
-				if (!Collections.disjoint(outcome.mine(), conflict.mine())
-					|| !Collections.disjoint(outcome.theirs(), conflict.theirs())) {
-					mySlots.addAll(outcome.mine());
-					theirSlots.addAll(outcome.theirs());
-				}
+			final Set<SlotConflict> affected = new LinkedHashSet<SlotConflict>();
+			addOverlapping(affected, byMine, conflict.mine());
+			addOverlapping(affected, byTheirs, conflict.theirs());
+			for (final SlotConflict outcome : affected) {
+				mySlots.addAll(outcome.mine());
+				theirSlots.addAll(outcome.theirs());
 			}
 			questions.add(new Question(conflict, new SlotConflict(mySlots, theirSlots, null)));
 		}
 		return questions;
+	}
+
+	private static void index(Map<Slot, List<SlotConflict>> index, Set<Slot> slots, SlotConflict conflict) {
+		for (final Slot slot : slots) {
+			List<SlotConflict> conflicts = index.get(slot);
+			if (conflicts == null) {
+				conflicts = new ArrayList<SlotConflict>();
+				index.put(slot, conflicts);
+			}
+			conflicts.add(conflict);
+		}
+	}
+
+	private static void addOverlapping(Set<SlotConflict> found, Map<Slot, List<SlotConflict>> index, Set<Slot> slots) {
+		for (final Slot slot : slots) {
+			if (index.containsKey(slot)) {
+				found.addAll(index.get(slot));
+			}
+		}
 	}
 
 	private SlotMerge.Result merge(final Side otherwise, final List<SlotConflict> open) {

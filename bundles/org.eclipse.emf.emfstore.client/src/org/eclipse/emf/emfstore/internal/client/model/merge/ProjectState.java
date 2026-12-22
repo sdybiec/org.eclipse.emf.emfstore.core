@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,7 +92,7 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		final Reader reader = new Reader(project, features);
 		final List<EObject> roots = new ArrayList<EObject>();
 		for (final EObject root : project.getModelElements()) {
-			if (project.getModelElementId(root) != null) {
+			if (reader.id(root) != null) {
 				roots.add(root);
 			}
 		}
@@ -111,6 +112,11 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		return new ProjectState(reader.builder.build(), reader.objects, reader.unsupported);
 	}
 
+	/** Shares the data of the elements that are the same in another version. */
+	ProjectState sharedWith(ProjectState other) {
+		return new ProjectState(state.sharedWith(other.state), objects, unsupported);
+	}
+
 	/**
 	 * @param value a value from a state
 	 * @return the attribute value it stands for
@@ -128,15 +134,24 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		private final Project project;
 		private final SlotFeatures features;
 		private final Map<String, EObject> objects = new LinkedHashMap<String, EObject>();
+		/** The ids of the project's elements. Asking the project for each one takes several times as long. */
+		private final Map<EObject, String> ids = new IdentityHashMap<EObject, String>();
 		private final SlotState.Builder builder = new SlotState.Builder();
 		private String unsupported;
 
 		Reader(Project project, SlotFeatures features) {
 			this.project = project;
 			this.features = features;
+			for (final Map.Entry<String, EObject> entry : project.getIdToEObjectMapping().entrySet()) {
+				ids.put(entry.getValue(), entry.getKey());
+			}
 		}
 
 		String id(EObject element) {
+			final String known = ids.get(element);
+			if (known != null) {
+				return known;
+			}
 			final ModelElementId id = project.contains(element) ? project.getModelElementId(element) : null;
 			return id == null ? null : id.getId();
 		}
@@ -144,13 +159,17 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		void addWithContents(EObject element) {
 			final String id = id(element);
 			objects.put(id, element);
-			for (final SlotFeature feature : features.of(element.eClass())) {
+			for (final SlotFeatures.Entry entry : features.entries(element.eClass())) {
+				final SlotFeature feature = entry.slotFeature();
 				if (feature.kind() == SlotFeature.Kind.CONTAINS_MANY) {
-					for (final Object child : (Collection<?>) element.eGet(features.feature(feature))) {
+					if (!element.eIsSet(entry.feature())) {
+						continue;
+					}
+					for (final Object child : (Collection<?>) element.eGet(entry.feature())) {
 						addContained((EObject) child, id, feature);
 					}
 				} else if (feature.kind() == SlotFeature.Kind.CONTAINS_ONE) {
-					final Object child = element.eGet(features.feature(feature));
+					final Object child = element.eGet(entry.feature());
 					if (child != null) {
 						addContained((EObject) child, id, feature);
 					}
@@ -172,8 +191,9 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 					unsupported = element.eClass().getName() + "." + feature.getName(); //$NON-NLS-1$
 				}
 			}
-			for (final SlotFeature slotFeature : features.of(element.eClass())) {
-				final EStructuralFeature feature = features.feature(slotFeature);
+			for (final SlotFeatures.Entry entry : features.entries(element.eClass())) {
+				final SlotFeature slotFeature = entry.slotFeature();
+				final EStructuralFeature feature = entry.feature();
 				switch (slotFeature.kind()) {
 				case VALUE:
 					if (element.eIsSet(feature)) {
@@ -188,6 +208,9 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 				case MEMBERS:
 				case LIST:
 				case OPPOSITE_MANY:
+					if (!element.eIsSet(feature)) {
+						break;
+					}
 					final List<Object> members = new ArrayList<Object>();
 					for (final Object member : (Collection<?>) element.eGet(feature)) {
 						final Object value = slotFeature.reference() ? fromReference((EObject) member)

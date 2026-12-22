@@ -168,9 +168,10 @@ public class DirectoryMergeRulesTest extends ESTestWithTwoClients {
 		bob().sync(ConflictPolicy.MINE_WINS);
 		alice().sync(ConflictPolicy.FAIL);
 
-		// bob's delete wins the conflict, so alice's move is dropped and the document stays where it was
+		// bob's delete wins the conflict, so the document's new directory is gone, and it goes to the root
 		assertNull(ProjectDirectories.find(project(alice()), "/b")); //$NON-NLS-1$
-		assertTrue(ProjectDirectories.find(project(alice()), "/a/doc") instanceof Element); //$NON-NLS-1$
+		assertNull(ProjectDirectories.find(project(alice()), "/a/doc")); //$NON-NLS-1$
+		assertTrue(ProjectDirectories.find(project(alice()), "/doc") instanceof Element); //$NON-NLS-1$
 		assertTrue(project(alice()).contains(content));
 		assertConverged();
 	}

@@ -118,7 +118,8 @@ public class Behavior {
 	public static final String KEEP_UNDO_ACROSS_SYNC_PROPERTY = "emfstore.keepUndoAcrossSync"; //$NON-NLS-1$
 
 	/**
-	 * System property that sets how an update merges local with incoming changes: {@code operations} or {@code slots}.
+	 * System property that sets how an update merges local with incoming changes: {@code slots}, which is
+	 * the default, or {@code operations}.
 	 */
 	public static final String MERGE_PROPERTY = "emfstore.merge"; //$NON-NLS-1$
 
@@ -132,7 +133,7 @@ public class Behavior {
 	 * How an update merges local with incoming changes.
 	 */
 	public enum MergeMode {
-		/** Accept or reject whole operations. */
+		/** Accept or reject whole operations, as EMFStore 1.9.0 does. */
 		OPERATIONS,
 		/** Merge each property of each element on its own, and report a conflict only where two changes really clash. */
 		SLOTS
@@ -368,13 +369,13 @@ public class Behavior {
 
 	/**
 	 * How an update merges local with incoming changes. Set by the {@value #MERGE_PROPERTY} system property;
-	 * {@link MergeMode#OPERATIONS} if it is not set.
+	 * {@link MergeMode#SLOTS} if it is not set.
 	 *
 	 * @return the mode
 	 */
 	public MergeMode getMergeMode() {
 		if (mergeMode == null) {
-			mergeMode = parse(MergeMode.class, MERGE_PROPERTY, MergeMode.OPERATIONS);
+			mergeMode = parse(MergeMode.class, MERGE_PROPERTY, MergeMode.SLOTS);
 		}
 		return mergeMode;
 	}

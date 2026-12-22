@@ -13,6 +13,7 @@ package org.eclipse.emf.emfstore.internal.client.model.merge;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -55,14 +56,18 @@ final class SlotConflictSet {
 		final List<AbstractChangePackage> localChangePackages = Collections.singletonList(localChanges);
 		final Map<AbstractOperation, Set<Slot>> mine = slots(slots, localChangePackages);
 		final Map<AbstractOperation, Set<Slot>> theirs = slots(slots, incomingChanges);
+		final Map<Slot, Set<AbstractOperation>> myChanges = bySlot(mine);
+		final Map<Slot, Set<AbstractOperation>> theirChanges = bySlot(theirs);
 		final Set<AbstractOperation> notInvolved = new LinkedHashSet<AbstractOperation>(mine.keySet());
 		for (final AbstractOperation operation : mine.keySet()) {
 			localIdentifiers.add(operation.getIdentifier());
 		}
 		for (final Question question : questions) {
 			final SlotConflict conflict = question.affected();
-			final Set<AbstractOperation> myOperations = operations(mine, conflict.mine(), conflict.elements());
-			final Set<AbstractOperation> theirOperations = operations(theirs, conflict.theirs(), conflict.elements());
+			final Set<AbstractOperation> myOperations = operations(mine, myChanges, conflict.mine(),
+				conflict.elements());
+			final Set<AbstractOperation> theirOperations = operations(theirs, theirChanges, conflict.theirs(),
+				conflict.elements());
 			final ConflictBucket bucket = new ConflictBucket(myOperations, theirOperations);
 			bucket.setLinkedElements(ids(conflict.elements()));
 			selectMainOperations(bucket, question.conflict(), mine, theirs);
@@ -104,17 +109,44 @@ final class SlotConflictSet {
 		return result;
 	}
 
+	private static Map<Slot, Set<AbstractOperation>> bySlot(Map<AbstractOperation, Set<Slot>> slots) {
+		final Map<Slot, Set<AbstractOperation>> result = new HashMap<Slot, Set<AbstractOperation>>();
+		for (final Map.Entry<AbstractOperation, Set<Slot>> entry : slots.entrySet()) {
+			for (final Slot slot : entry.getValue()) {
+				Set<AbstractOperation> operations = result.get(slot);
+				if (operations == null) {
+					operations = new LinkedHashSet<AbstractOperation>();
+					result.put(slot, operations);
+				}
+				operations.add(entry.getKey());
+			}
+		}
+		return result;
+	}
+
 	/**
 	 * The operations that change any of the slots. A side of a conflict always has operations: accepting none of them
 	 * means giving it up. So where none changes a slot directly (the order of a list can follow from other changes),
 	 * these are the operations that involve the elements, or else all.
 	 */
-	private static Set<AbstractOperation> operations(Map<AbstractOperation, Set<Slot>> all, Set<Slot> slots,
-		Set<String> elements) {
+	private static Set<AbstractOperation> operations(Map<AbstractOperation, Set<Slot>> all,
+		Map<Slot, Set<AbstractOperation>> bySlot, Set<Slot> slots, Set<String> elements) {
+		final Set<AbstractOperation> changing = new LinkedHashSet<AbstractOperation>();
+		for (final Slot slot : slots) {
+			if (bySlot.containsKey(slot)) {
+				changing.addAll(bySlot.get(slot));
+			}
+		}
+		if (changing.size() == 1) {
+			return changing;
+		}
+		// in the order they were made
 		final Set<AbstractOperation> result = new LinkedHashSet<AbstractOperation>();
-		for (final Map.Entry<AbstractOperation, Set<Slot>> entry : all.entrySet()) {
-			if (!Collections.disjoint(entry.getValue(), slots)) {
-				result.add(entry.getKey());
+		if (!changing.isEmpty()) {
+			for (final AbstractOperation operation : all.keySet()) {
+				if (changing.contains(operation)) {
+					result.add(operation);
+				}
 			}
 		}
 		if (result.isEmpty()) {

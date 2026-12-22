@@ -85,11 +85,11 @@ public final class ProjectMerge {
 		} finally {
 			reversed.close();
 		}
-		base = state(copy);
+		base = state(copy).sharedWith(mine);
 		for (final AbstractChangePackage changePackage : incomingChanges) {
 			changePackage.apply(copy);
 		}
-		theirs = state(copy);
+		theirs = state(copy).sharedWith(base);
 		myGroups = groups(slots, Collections.singletonList(localChanges));
 		rounds = new SlotMergeRounds(base.state(), mine.state(), theirs.state(), myGroups,
 			groups(slots, incomingChanges), orderMode);
@@ -164,7 +164,7 @@ public final class ProjectMerge {
 	 */
 	public String readTheirs(Project project) {
 		final SlotState expected = theirs.state();
-		theirs = state(project);
+		theirs = state(project).sharedWith(theirs);
 		final String difference = theirs.state().differenceTo(expected);
 		if (difference != null) {
 			rounds.replaceTheirs(theirs.state());

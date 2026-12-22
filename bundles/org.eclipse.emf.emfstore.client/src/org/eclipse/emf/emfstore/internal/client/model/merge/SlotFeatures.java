@@ -28,6 +28,11 @@ import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
  */
 final class SlotFeatures {
 
+	/** A feature of a class and its slot feature. */
+	record Entry(SlotFeature slotFeature, EStructuralFeature feature) {
+	}
+
+	private final Map<EClass, List<Entry>> entries = new HashMap<EClass, List<Entry>>();
 	private final Map<EStructuralFeature, SlotFeature> slotFeatures = new HashMap<EStructuralFeature, SlotFeature>();
 	private final Map<SlotFeature, EStructuralFeature> features = new HashMap<SlotFeature, EStructuralFeature>();
 	private final Map<EClass, List<SlotFeature>> byClass = new HashMap<EClass, List<SlotFeature>>();
@@ -73,6 +78,22 @@ final class SlotFeatures {
 				}
 			}
 			byClass.put(eClass, result);
+		}
+		return result;
+	}
+
+	/**
+	 * @param eClass a class
+	 * @return its features with slots, each with its slot feature
+	 */
+	List<Entry> entries(EClass eClass) {
+		List<Entry> result = entries.get(eClass);
+		if (result == null) {
+			result = new ArrayList<Entry>();
+			for (final SlotFeature slotFeature : of(eClass)) {
+				result.add(new Entry(slotFeature, feature(slotFeature)));
+			}
+			entries.put(eClass, result);
 		}
 		return result;
 	}

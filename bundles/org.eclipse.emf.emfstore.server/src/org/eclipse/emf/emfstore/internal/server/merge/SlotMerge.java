@@ -81,6 +81,9 @@ public final class SlotMerge {
 	private final Function<SlotConflict, Side> resolver;
 	private final OrderMode orderMode;
 
+	/** Elements that are the same in all three versions. No change or conflict involves them directly. */
+	private final Set<String> unchanged = new HashSet<String>();
+
 	/** Every change, with the change that stands for the set it is joined to. */
 	private final Map<Change, Change> joined = new LinkedHashMap<Change, Change>();
 	/** The side each conflict was decided for, by the change that stands for the set. */
@@ -99,6 +102,11 @@ public final class SlotMerge {
 		this.theirs = theirs;
 		this.resolver = resolver;
 		this.orderMode = orderMode;
+		for (final String id : base.elements()) {
+			if (base.isSame(id, mine) && base.isSame(id, theirs)) {
+				unchanged.add(id);
+			}
+		}
 	}
 
 	/**
@@ -134,6 +142,9 @@ public final class SlotMerge {
 	private void listChanges(Side side) {
 		final SlotState state = state(side);
 		for (final String id : state.elements()) {
+			if (unchanged.contains(id)) {
+				continue;
+			}
 			if (isCreatedBy(side, id)) {
 				// its values cannot conflict; only its place matters to the other side
 				add(side, Slot.place(id));
@@ -213,6 +224,9 @@ public final class SlotMerge {
 
 	/** Whether the members two lists share are in a different order. */
 	private static boolean isReordered(List<Object> before, List<Object> after) {
+		if (before.equals(after)) {
+			return false;
+		}
 		final List<Object> shared = new ArrayList<Object>(before);
 		shared.retainAll(new HashSet<Object>(after));
 		final List<Object> now = new ArrayList<Object>(after);
@@ -263,9 +277,28 @@ public final class SlotMerge {
 				conflicting.add(change);
 			}
 		}
+		final Map<Change, List<Change>> sets = sets();
 		for (final Change change : conflicting) {
-			decide(change);
+			final Change set = find(change);
+			if (!decisions.containsKey(set)) {
+				decisions.put(set, Objects.requireNonNull(resolver.apply(conflict(sets.get(set), null))));
+			}
 		}
+	}
+
+	/** Every set of joined changes, by the change that stands for it. */
+	private Map<Change, List<Change>> sets() {
+		final Map<Change, List<Change>> sets = new LinkedHashMap<Change, List<Change>>();
+		for (final Change change : new ArrayList<Change>(joined.keySet())) {
+			final Change set = find(change);
+			List<Change> changes = sets.get(set);
+			if (changes == null) {
+				changes = new ArrayList<Change>();
+				sets.put(set, changes);
+			}
+			changes.add(change);
+		}
+		return sets;
 	}
 
 	private boolean differs(Slot slot) {
@@ -349,19 +382,17 @@ public final class SlotMerge {
 		final Change set = find(change);
 		Side decision = decisions.get(set);
 		if (decision == null) {
-			decision = Objects.requireNonNull(resolver.apply(conflict(set, null)));
+			decision = Objects.requireNonNull(resolver.apply(conflict(sets().get(set), null)));
 			decisions.put(set, decision);
 		}
 		return decision;
 	}
 
-	private SlotConflict conflict(Change set, Side winner) {
+	private static SlotConflict conflict(List<Change> changes, Side winner) {
 		final Set<Slot> mySlots = new LinkedHashSet<Slot>();
 		final Set<Slot> theirSlots = new LinkedHashSet<Slot>();
-		for (final Change change : new ArrayList<Change>(joined.keySet())) {
-			if (find(change) == set) {
-				(change.side() == Side.MINE ? mySlots : theirSlots).add(change.slot());
-			}
+		for (final Change change : changes) {
+			(change.side() == Side.MINE ? mySlots : theirSlots).add(change.slot());
 		}
 		return new SlotConflict(Collections.unmodifiableSet(mySlots), Collections.unmodifiableSet(theirSlots), winner);
 	}
@@ -405,7 +436,7 @@ public final class SlotMerge {
 	private Set<String> existing() {
 		final Set<String> existing = new LinkedHashSet<String>();
 		for (final String id : union(theirs.elements(), mine.elements())) {
-			if (exists(id)) {
+			if (unchanged.contains(id) || exists(id)) {
 				existing.add(id);
 			}
 		}
@@ -431,6 +462,9 @@ public final class SlotMerge {
 	}
 
 	private Place intendedPlace(String id, Set<String> existing) {
+		if (unchanged.contains(id)) {
+			return base.place(id);
+		}
 		final Side only = onlySide(id);
 		if (only != null) {
 			return state(only).place(id);
@@ -473,9 +507,10 @@ public final class SlotMerge {
 		final Set<Slot> removed = new LinkedHashSet<Slot>();
 		final SlotState state = new Assembly(existing, places, removed).build();
 		final List<SlotConflict> conflicts = new ArrayList<SlotConflict>();
-		for (final Change change : new ArrayList<Change>(joined.keySet())) {
-			if (find(change) == change && decisions.containsKey(change)) {
-				conflicts.add(conflict(change, decisions.get(change)));
+		final Map<Change, List<Change>> sets = sets();
+		for (final Change change : joined.keySet()) {
+			if (sets.containsKey(change) && decisions.containsKey(change)) {
+				conflicts.add(conflict(sets.get(change), decisions.get(change)));
 			}
 		}
 		return new Result(state, Collections.unmodifiableList(conflicts), Collections.unmodifiableMap(moved),
@@ -527,8 +562,10 @@ public final class SlotMerge {
 		final Map<List<Object>, String> held = new HashMap<List<Object>, String>();
 		for (final String id : existing) {
 			for (final SlotFeature feature : features(id, false)) {
-				final Slot slot = Slot.value(id, feature);
-				final Object target = feature.exclusive() && !cleared.contains(slot) ? value(id, feature) : null;
+				if (!feature.exclusive()) {
+					continue;
+				}
+				final Object target = cleared.contains(Slot.value(id, feature)) ? null : value(id, feature);
 				if (target == null) {
 					continue;
 				}
@@ -644,9 +681,18 @@ public final class SlotMerge {
 		return null;
 	}
 
-	private static List<String> cycle(Map<String, Place> places) {
+	private List<String> cycle(Map<String, Place> places) {
+		// no version has a cycle, so one always has an element that a side changed
+		final Set<String> changed = new HashSet<String>(places.keySet());
+		changed.removeAll(unchanged);
+		return cycle(places, changed).isEmpty() ? Collections.<String> emptyList()
+			: cycle(places, new TreeSet<String>(places.keySet()));
+	}
+
+	/** Finds the first cycle that one of the given elements leads to. */
+	private static List<String> cycle(Map<String, Place> places, Set<String> starts) {
 		final Set<String> done = new HashSet<String>();
-		for (final String start : new TreeSet<String>(places.keySet())) {
+		for (final String start : starts) {
 			final List<String> path = new ArrayList<String>();
 			final Set<String> onPath = new HashSet<String>();
 			String current = start;
@@ -664,6 +710,9 @@ public final class SlotMerge {
 
 	/** The features any version has a value for, single or multiple. */
 	private Set<SlotFeature> features(String id, boolean many) {
+		if (unchanged.contains(id)) {
+			return many ? base.element(id).lists().keySet() : base.element(id).values().keySet();
+		}
 		final Set<SlotFeature> features = new LinkedHashSet<SlotFeature>();
 		for (final SlotState state : new SlotState[] { theirs, mine, base }) {
 			if (state.exists(id)) {
@@ -684,6 +733,8 @@ public final class SlotMerge {
 		private final Map<String, Map<SlotFeature, Set<Object>>> followers = //
 			new LinkedHashMap<String, Map<SlotFeature, Set<Object>>>();
 		private final Map<String, SlotFeature> opposites = new HashMap<String, SlotFeature>();
+		/** Elements that are the same in the result as in every version. */
+		private final Set<String> reused = new HashSet<String>();
 
 		Assembly(Set<String> existing, Map<String, Place> places, Set<Slot> removed) {
 			this.existing = existing;
@@ -693,7 +744,27 @@ public final class SlotMerge {
 
 		SlotState build() {
 			for (final String id : existing) {
-				result.place(id, places.get(id));
+				if (unchanged.contains(id)) {
+					reused.add(id);
+				}
+			}
+			for (final Slot slot : cleared) {
+				reused.remove(slot.element());
+			}
+			for (final String id : evicted.keySet()) {
+				// the lists of the container it leaves change with it
+				reused.remove(id);
+				reused.remove(evicted.get(id).container());
+				if (unchanged.contains(id)) {
+					reused.remove(base.place(id).container());
+				}
+			}
+			for (final String id : existing) {
+				if (reused.contains(id)) {
+					result.element(id, base.element(id));
+				} else {
+					result.place(id, places.get(id));
+				}
 				for (final SlotFeature feature : features(id, true)) {
 					if (feature.kind() == SlotFeature.Kind.OPPOSITE_MANY) {
 						opposites.put(feature.opposite(), feature);
@@ -708,7 +779,11 @@ public final class SlotMerge {
 				} else if (place.feature().kind() == SlotFeature.Kind.CONTAINS_MANY) {
 					follow(place.container(), place.feature(), id);
 				}
-				addValues(id);
+				if (reused.contains(id)) {
+					followOpposites(id);
+				} else {
+					addValues(id);
+				}
 			}
 			for (final Map.Entry<String, Map<SlotFeature, Set<Object>>> entry : followers.entrySet()) {
 				for (final Map.Entry<SlotFeature, Set<Object>> list : entry.getValue().entrySet()) {
@@ -719,7 +794,29 @@ public final class SlotMerge {
 			return result.roots(ordered(Slot.order(null, null), roots)).build();
 		}
 
+		private void followOpposites(String id) {
+			for (final Map.Entry<SlotFeature, Object> value : base.element(id).values().entrySet()) {
+				final SlotFeature opposite = opposites.get(value.getKey().name());
+				if (opposite != null && value.getKey().reference() && value.getValue() instanceof String) {
+					follow((String) value.getValue(), opposite, id);
+				}
+			}
+			for (final Map.Entry<SlotFeature, List<Object>> list : base.element(id).lists().entrySet()) {
+				final SlotFeature opposite = opposites.get(list.getKey().name());
+				if (opposite != null && list.getKey().kind() == SlotFeature.Kind.MEMBERS && list.getKey().reference()) {
+					for (final Object member : list.getValue()) {
+						if (member instanceof String) {
+							follow((String) member, opposite, id);
+						}
+					}
+				}
+			}
+		}
+
 		private void follow(String holder, SlotFeature feature, String follower) {
+			if (reused.contains(holder)) {
+				return;
+			}
 			Map<SlotFeature, Set<Object>> lists = followers.get(holder);
 			if (lists == null) {
 				lists = new LinkedHashMap<SlotFeature, Set<Object>>();
@@ -800,42 +897,59 @@ public final class SlotMerge {
 			final Side first = both && orderMode == OrderMode.MINE_FIRST || mineReordered && !theirsReordered
 				? Side.MINE : Side.THEIRS;
 
-			final List<Object> result = new ArrayList<Object>(order(state(first), slot));
-			result.retainAll(members);
+			final Set<Object> order = new LinkedHashSet<Object>(order(state(first), slot));
+			order.retainAll(members);
 			final List<Object> second = order(state(first.other()), slot);
 			if (both && orderMode != OrderMode.REPORT) {
 				for (final Object member : second) {
-					if (members.contains(member) && !result.contains(member)) {
-						result.add(member);
+					if (members.contains(member)) {
+						order.add(member);
 					}
 				}
 			} else {
-				insert(result, second, members);
+				insert(order, second, members);
 			}
-			insert(result, order(base, slot), members);
+			insert(order, order(base, slot), members);
 			// moved here by the merge: in no version's list
 			final Set<String> rest = new TreeSet<String>();
 			for (final Object member : members) {
-				if (!result.contains(member)) {
+				if (!order.contains(member)) {
 					rest.add((String) member);
 				}
 			}
-			result.addAll(rest);
-			return result;
+			order.addAll(rest);
+			return new ArrayList<Object>(order);
 		}
 
-		/** Adds the members a list lacks, each after its nearest preceding neighbour from another list. */
-		private void insert(List<Object> list, List<Object> from, Set<Object> members) {
-			int position = 0;
+		/** Adds the members an order lacks, each after its nearest preceding neighbour from another list. */
+		private void insert(Set<Object> order, List<Object> from, Set<Object> members) {
+			// the members to add after each one; null stands for the start
+			final Map<Object, List<Object>> added = new HashMap<Object, List<Object>>();
+			Object neighbour = null;
 			for (final Object member : from) {
-				if (!members.contains(member)) {
-					continue;
+				if (order.contains(member)) {
+					neighbour = member;
+				} else if (members.contains(member)) {
+					List<Object> after = added.get(neighbour);
+					if (after == null) {
+						after = new ArrayList<Object>();
+						added.put(neighbour, after);
+					}
+					after.add(member);
 				}
-				final int index = list.indexOf(member);
-				if (index < 0) {
-					list.add(position++, member);
-				} else {
-					position = index + 1;
+			}
+			if (added.isEmpty()) {
+				return;
+			}
+			final List<Object> before = new ArrayList<Object>(order);
+			order.clear();
+			if (added.containsKey(null)) {
+				order.addAll(added.get(null));
+			}
+			for (final Object member : before) {
+				order.add(member);
+				if (added.containsKey(member)) {
+					order.addAll(added.get(member));
 				}
 			}
 		}

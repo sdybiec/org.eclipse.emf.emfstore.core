@@ -304,7 +304,7 @@ public final class ProjectDirectories {
 
 	/**
 	 * Repairs what concurrent offline changes can leave behind after a merge: folds extra roots into the root
-	 * {@link #getRoot} picks, and renames entries whose names clash within a directory. In each clash the entry
+	 * {@link #getRoot} picks, puts entries that lost their directory into the root, and renames entries whose names clash within a directory. In each clash the entry
 	 * with the lowest model element id keeps the name; the others get the first free name of the form
 	 * {@code name (2)}, {@code name (3)} and so on, in id order.
 	 * <p>
@@ -335,15 +335,20 @@ public final class ProjectDirectories {
 
 	static int repairTree(ESLocalProject project, boolean apply) {
 		final List<ProjectDirectory> roots = new ArrayList<ProjectDirectory>();
+		// a merge puts an entry moved into a directory that another user deleted at the project's top level
+		final List<Node> strays = new ArrayList<Node>();
 		for (final EObject element : project.getModelElements()) {
 			if (element instanceof ProjectDirectory) {
 				roots.add((ProjectDirectory) element);
+			} else if (element instanceof Node) {
+				strays.add((Node) element);
 			}
 		}
 		if (roots.isEmpty()) {
 			return 0;
 		}
 		sortById(project, roots);
+		sortById(project, strays);
 		final ProjectDirectory root = roots.get(0);
 		int changes = 0;
 		for (final ProjectDirectory extra : roots.subList(1, roots.size())) {
@@ -353,6 +358,10 @@ public final class ProjectDirectories {
 				root.getChildren().addAll(moved);
 				project.getModelElements().remove(extra);
 			}
+		}
+		changes += strays.size();
+		if (apply) {
+			root.getChildren().addAll(strays);
 		}
 		if (!apply && changes > 0) {
 			return changes;

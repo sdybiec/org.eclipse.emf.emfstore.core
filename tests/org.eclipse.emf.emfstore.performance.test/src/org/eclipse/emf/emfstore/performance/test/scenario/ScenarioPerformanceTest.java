@@ -32,18 +32,25 @@ import java.util.Properties;
 import java.util.Random;
 import java.util.concurrent.Callable;
 
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithServer;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Delete;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.performance.test.scenario.LatencyProxy.Traffic;
+import org.eclipse.emf.emfstore.server.ESConflict;
+import org.eclipse.emf.emfstore.server.ESConflictSet;
+import org.eclipse.emf.emfstore.server.model.ESChangePackage;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
 import org.junit.AfterClass;
@@ -212,6 +219,12 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		rename(other[0], otherElements.subList(otherElements.size() / 2, otherElements.size()), changes);
 		measure("sync", record, sync(other[0])); //$NON-NLS-1$
 
+		local.update(new NullProgressMonitor());
+		measureMerge("merge-small", record, local, other[0], all, otherElements, changes, false); //$NON-NLS-1$
+		measureMerge("conflict-small", record, local, other[0], all, otherElements, changes, true); //$NON-NLS-1$
+		measureMerge("merge-large", record, local, other[0], all, otherElements, largeChanges, false); //$NON-NLS-1$
+		measureMerge("conflict-large", record, local, other[0], all, otherElements, largeChanges, true); //$NON-NLS-1$
+
 		rename(other[0], elementsOf(other[0]), largeChanges);
 		measure("revert-large", record, new Callable<Void>() { //$NON-NLS-1$
 			public Void call() throws Exception {
@@ -227,6 +240,57 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 
 		remote[0].delete(session, new NullProgressMonitor());
 		Delete.allLocalProjects();
+	}
+
+	/**
+	 * Measures an update of a copy that has local changes. Either each copy changes elements from its own half, or both
+	 * rename the same elements, and the updated copy keeps its own names. Afterwards both copies are in step again.
+	 */
+	private void measureMerge(String scenario, boolean record, ESLocalProject local, ESLocalProject other,
+		List<TestElement> elements, List<TestElement> otherElements, int count, boolean conflict) throws Exception {
+		final int half = elements.size() / 2;
+		if (conflict) {
+			final int same = Math.min(count, elements.size());
+			renameEach(local, elements.subList(0, same));
+			renameEach(other, otherElements.subList(0, same));
+		} else {
+			rename(local, elements.subList(0, half), count);
+			rename(other, otherElements.subList(half, elements.size()), count);
+		}
+		local.commit(new NullProgressMonitor());
+		final KeepMine callback = new KeepMine();
+		measure(scenario, record, new Callable<Void>() {
+			public Void call() throws Exception {
+				other.update(ESVersionSpec.FACTORY.createHEAD(), callback, new NullProgressMonitor());
+				return null;
+			}
+		});
+		assertEquals(scenario, conflict, callback.conflicts > 0);
+		other.commit(new NullProgressMonitor());
+		local.update(new NullProgressMonitor());
+		assertEquals(scenario, otherElements.get(0).getName(), elements.get(0).getName());
+	}
+
+	/** Resolves every conflict for the local side. */
+	private static final class KeepMine implements ESUpdateCallback {
+		private int conflicts;
+
+		public boolean inspectChanges(ESLocalProject project, List<ESChangePackage> changes,
+			ESModelElementIdToEObjectMapping idToEObjectMapping) {
+			return true;
+		}
+
+		public void noChangesOnServer() {
+			throw new IllegalStateException("Expected incoming changes"); //$NON-NLS-1$
+		}
+
+		public boolean conflictOccurred(ESConflictSet conflictSet, IProgressMonitor monitor) {
+			for (final ESConflict conflict : conflictSet.getConflicts()) {
+				conflicts++;
+				conflict.resolveConflict(conflict.getLocalOperations(), conflict.getRemoteOperations());
+			}
+			return true;
+		}
 	}
 
 	private List<TestElement> populate(final ESLocalProject project, int count) {
@@ -287,6 +351,17 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		});
 	}
 
+	private void renameEach(ESLocalProject project, final List<TestElement> elements) {
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				for (final TestElement element : elements) {
+					element.setName("renamed " + nameCounter++); //$NON-NLS-1$
+				}
+				return null;
+			}
+		});
+	}
+
 	private static Callable<Void> commit(final ESLocalProject project) {
 		return new Callable<Void>() {
 			public Void call() throws Exception {
@@ -321,7 +396,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 					return null;
 				}
 				final Method sync = ESLocalProject.class.getMethod("sync", options, //$NON-NLS-1$
-					org.eclipse.core.runtime.IProgressMonitor.class);
+					IProgressMonitor.class);
 				sync.invoke(project, options.getConstructor().newInstance(), new NullProgressMonitor());
 				return null;
 			}
