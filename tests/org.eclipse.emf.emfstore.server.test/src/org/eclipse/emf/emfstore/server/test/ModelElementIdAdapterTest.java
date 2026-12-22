@@ -27,6 +27,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ModelElementIdAdapter;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
 import org.eclipse.emf.emfstore.test.model.TestElement;
@@ -206,5 +207,45 @@ public class ModelElementIdAdapterTest {
 				System.setProperty(ModelElementIdAdapter.VERIFY_PROPERTY, previous);
 			}
 		}
+	}
+
+	@Test
+	public void anElementPutBackInTheSameCommandGetsItsIdAgain() {
+		final Project project = projectWithTree();
+		final TestElement parent = (TestElement) project.getModelElements().get(0);
+		final TestElement child = parent.getContainedElements().get(0);
+		final String id = project.getModelElementId(child).getId();
+
+		parent.getContainedElements().remove(child);
+		assertEquals(id, ((ProjectImpl) project).getDeletedModelElementId(child).getId());
+		parent.getContainedElements().add(child);
+
+		assertEquals(id, project.getModelElementId(child).getId());
+		assertTrue(((ProjectImpl) project).getAllocatedIdToEObjectMapping().isEmpty());
+	}
+
+	@Test
+	public void afterTheCommandAnElementPutBackGetsANewIdUnlessAnUndoPutsItBack() {
+		final Project project = projectWithTree();
+		final TestElement parent = (TestElement) project.getModelElements().get(0);
+		final TestElement child = parent.getContainedElements().get(0);
+		final String id = project.getModelElementId(child).getId();
+
+		parent.getContainedElements().remove(child);
+		((ProjectImpl) project).clearAllocatedCaches();
+		assertTrue(((ProjectImpl) project).getAllocatedEObjectToIdMapping().isEmpty());
+		IdEObjectCollectionImpl.beginRestoring();
+		try {
+			parent.getContainedElements().add(child);
+		} finally {
+			IdEObjectCollectionImpl.endRestoring();
+		}
+		assertEquals(id, project.getModelElementId(child).getId());
+
+		parent.getContainedElements().remove(child);
+		((ProjectImpl) project).clearAllocatedCaches();
+		parent.getContainedElements().add(child);
+		assertFalse(id.equals(project.getModelElementId(child).getId()));
+		assertHeldIdsMatch(project);
 	}
 }

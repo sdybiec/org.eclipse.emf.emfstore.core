@@ -39,8 +39,53 @@ public final class ModelElementIdAdapter extends AdapterImpl {
 
 	private String id;
 
+	// the collection that holds this element's id while the element is not in it, and in which of its commands
+	private Object holder;
+	private long holdGeneration;
+
 	private ModelElementIdAdapter(String id) {
 		this.id = id;
+	}
+
+	/**
+	 * Marks the id an element holds as held for it by a collection the element is not in, until the collection's
+	 * generation changes.
+	 *
+	 * @param element the element, which must hold an id
+	 * @param holder the collection
+	 * @param generation the collection's current generation
+	 */
+	public static void hold(EObject element, Object holder, long generation) {
+		final ModelElementIdAdapter adapter = find(element);
+		if (adapter != null) {
+			adapter.holder = holder;
+			adapter.holdGeneration = generation;
+		}
+	}
+
+	/**
+	 * Returns whether a collection holds the element's id for it in the given generation.
+	 *
+	 * @param element the element
+	 * @param holder the collection
+	 * @param generation the collection's current generation
+	 * @return whether the id is held
+	 */
+	public static boolean isHeld(EObject element, Object holder, long generation) {
+		final ModelElementIdAdapter adapter = find(element);
+		return adapter != null && adapter.holder == holder && adapter.holdGeneration == generation;
+	}
+
+	/**
+	 * Stops holding an element's id.
+	 *
+	 * @param element the element
+	 */
+	public static void release(EObject element) {
+		final ModelElementIdAdapter adapter = find(element);
+		if (adapter != null) {
+			adapter.holder = null;
+		}
 	}
 
 	/**
