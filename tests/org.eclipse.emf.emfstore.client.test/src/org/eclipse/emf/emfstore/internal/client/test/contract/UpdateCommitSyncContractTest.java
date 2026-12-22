@@ -23,6 +23,7 @@ import java.util.concurrent.Callable;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESSyncOptions;
 import org.eclipse.emf.emfstore.client.ESSyncResult;
@@ -39,6 +40,7 @@ import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
+import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
@@ -50,6 +52,7 @@ import org.eclipse.emf.emfstore.server.model.ESChangePackage;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.emf.emfstore.test.model.TestElement;
+import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -269,6 +272,49 @@ public class UpdateCommitSyncContractTest extends ESTestWithTwoClients {
 
 		assertEquals(base, version(alice()));
 		assertEquals(0, alice().getInternalProject().getModelElements().size());
+	}
+
+	/**
+	 * Decided for the redesign: an element another user deleted stays deleted, unless this client changed that
+	 * element itself. Here both users deleted the child: bob with its parent, alice on her own. Alice changed the
+	 * parent, so "mine wins" may keep it, but must not bring back the child. This simple case holds today;
+	 * {@code TortureTest.anElementBothClientsDeletedStaysDeleted} is a longer one that does not.
+	 */
+	@Test
+	public void anElementBothUsersDeletedStaysDeletedWhenItsParentIsKept() throws ESException {
+		final TestElement parent = alice().addElement("P"); //$NON-NLS-1$
+		final TestElement child = TestmodelFactory.eINSTANCE.createTestElement();
+		alice().edit(new Callable<Void>() {
+			public Void call() {
+				child.setName("C"); //$NON-NLS-1$
+				parent.getContainedElements().add(child);
+				return null;
+			}
+		});
+		alice().commit();
+		bob().update();
+		final ModelElementId parentId = alice().idOf(parent);
+		final ModelElementId childId = alice().idOf(child);
+		alice().edit(new Callable<Void>() {
+			public Void call() {
+				EcoreUtil.delete(child, true);
+				return null;
+			}
+		});
+		bob().delete(bob().find(parent, alice()));
+		bob().commit();
+		alice().edit(new Callable<Void>() {
+			public Void call() {
+				parent.setNonContained_NTo1(parent);
+				return null;
+			}
+		});
+
+		update(alice(), Resolution.MINE);
+
+		assertTrue("alice changed P, so mine wins keeps it", alice().getInternalProject().contains(parentId)); //$NON-NLS-1$
+		assertFalse("the child both users deleted came back", //$NON-NLS-1$
+			alice().getInternalProject().contains(childId));
 	}
 
 	/* ===== sync ===== */

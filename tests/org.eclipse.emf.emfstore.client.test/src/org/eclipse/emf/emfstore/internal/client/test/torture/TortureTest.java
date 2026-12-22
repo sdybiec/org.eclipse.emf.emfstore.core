@@ -569,6 +569,39 @@ public class TortureTest extends ESTestWithSharedProject {
 			new Action(0, Kind.UPDATE, null, null, null));
 	}
 
+	/**
+	 * Decided for the redesign: an element another user deleted stays deleted, unless this client changed that
+	 * element itself. Here client 0 deletes e6, and client 1 deletes its parent e3. Client 0 changes e3, so "mine
+	 * wins" may keep e3; today it also brings back e6, which both clients deleted. Found by the reference model.
+	 */
+	@Ignore("an element both clients deleted comes back; the redesign must keep it deleted")
+	@Test
+	public void anElementBothClientsDeletedStaysDeleted() throws Exception {
+		final String previous = System.setProperty(PREFIX + "reference", "fail"); //$NON-NLS-1$ //$NON-NLS-2$
+		try {
+			assertScriptPasses(2,
+				new Action(1, Kind.CREATE, "e3", null, "containedElements2", true), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(1, Kind.CREATE, "e6", "e3", "containedElements", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				new Action(0, Kind.CONVERGE, null, null, null),
+				new Action(0, Kind.CREATE, "e26", "e3", "containedElement"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				new Action(1, Kind.CREATE, "e29", null, "containedElements2", true), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(0, Kind.CONVERGE, null, null, null),
+				new Action(0, Kind.DELETE, "e6", null, "0"), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(0, Kind.SYNC, null, null, FAULT_CHANGING_LISTENER),
+				new Action(1, Kind.DELETE, "e3", null, "1"), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(0, Kind.MOVE, "e29", "e26", "containedElements"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				new Action(1, Kind.SYNC, null, null, null),
+				new Action(0, Kind.SET_N_TO_1, "e3", "e3", null), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(0, Kind.SYNC, null, null, null));
+		} finally {
+			if (previous == null) {
+				System.clearProperty(PREFIX + "reference"); //$NON-NLS-1$
+			} else {
+				System.setProperty(PREFIX + "reference", previous); //$NON-NLS-1$
+			}
+		}
+	}
+
 	/** As above, at every point of a sync that brings in another client's change. */
 	@Test
 	public void aCrashDuringASyncLeavesTheFilesConsistent() throws Exception {
