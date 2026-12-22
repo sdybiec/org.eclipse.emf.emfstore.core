@@ -602,6 +602,37 @@ public class TortureTest extends ESTestWithSharedProject {
 		}
 	}
 
+	/**
+	 * Decided for the redesign: a new element from another client goes where its creator put it, when that container
+	 * still exists and has room. Here client 1 creates e24 inside e19, and client 2 changed e19's parent e12. When
+	 * client 2 syncs, e19 exists and its slot is empty, but today e24 lands at the project root. Found by the
+	 * reference model.
+	 */
+	@Ignore("a new element lands at the root; the redesign must put it in its container")
+	@Test
+	public void aNewElementFromAnotherClientGoesIntoItsContainer() throws Exception {
+		final String previous = System.setProperty(PREFIX + "reference", "fail"); //$NON-NLS-1$ //$NON-NLS-2$
+		try {
+			assertScriptPasses(3,
+				new Action(1, Kind.CREATE, "e11", null, "containedElements2"), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(1, Kind.CREATE, "e12", "e11", "containedElements2", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				new Action(1, Kind.CREATE, "e13", "e11", "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				new Action(1, Kind.CREATE, "e19", "e12", "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				new Action(0, Kind.CONVERGE, null, null, null),
+				new Action(2, Kind.DELETE, "e13", null, "1", true), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(1, Kind.CREATE, "e24", "e19", "containedElement", true), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				new Action(2, Kind.SET_REFERENCE, "e12", "e11", null), //$NON-NLS-1$ //$NON-NLS-2$
+				new Action(0, Kind.REMOVE_FROM_CONTAINER, "e12", null, null, true), //$NON-NLS-1$
+				new Action(0, Kind.CONVERGE, null, null, null));
+		} finally {
+			if (previous == null) {
+				System.clearProperty(PREFIX + "reference"); //$NON-NLS-1$
+			} else {
+				System.setProperty(PREFIX + "reference", previous); //$NON-NLS-1$
+			}
+		}
+	}
+
 	/** As above, at every point of a sync that brings in another client's change. */
 	@Test
 	public void aCrashDuringASyncLeavesTheFilesConsistent() throws Exception {

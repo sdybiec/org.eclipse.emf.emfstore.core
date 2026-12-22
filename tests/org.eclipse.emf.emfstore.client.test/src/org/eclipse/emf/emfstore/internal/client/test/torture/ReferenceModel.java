@@ -424,9 +424,8 @@ final class ReferenceModel {
 			if (mineChanged.contains(property) || !involved) {
 				return false;
 			}
-			// an incoming element whose placement was rejected stays where its creation put it: the top level
-			final boolean orphan = mine == null && CONTAINER.equals(property) && ROOT.equals(value);
-			if (!orphan && (mine == null || !value.equals(mine.get(property)))) {
+			// a new element from another client has no local value: it must go where its creator put it
+			if (mine == null || !value.equals(mine.get(property))) {
 				return false;
 			}
 		}
