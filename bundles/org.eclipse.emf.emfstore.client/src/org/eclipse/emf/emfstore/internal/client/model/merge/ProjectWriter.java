@@ -49,8 +49,8 @@ final class ProjectWriter {
 	private final Map<String, EClass> classes;
 	private final SlotState from;
 	private final SlotState to;
-	/** The elements in the project, by id. */
-	private final Map<String, EObject> objects;
+	/** The elements created, by id. */
+	private final Map<String, EObject> createdObjects = new HashMap<String, EObject>();
 	/** The elements each element contains in the target state, by container and feature, in order. */
 	private final Map<String, Map<SlotFeature, List<Object>>> contents = //
 		new HashMap<String, Map<SlotFeature, List<Object>>>();
@@ -59,17 +59,16 @@ final class ProjectWriter {
 	 * @param project the project
 	 * @param features the features
 	 * @param classes the class of every element, by id
-	 * @param from the project's state
+	 * @param from the project's state; elements left out here and in the target state stay as they are
 	 * @param to the target state
 	 */
-	ProjectWriter(Project project, SlotFeatures features, Map<String, EClass> classes, ProjectState from,
+	ProjectWriter(Project project, SlotFeatures features, Map<String, EClass> classes, SlotState from,
 		SlotState to) {
 		this.project = project;
 		this.features = features;
 		this.classes = classes;
-		this.from = from.state();
+		this.from = from;
 		this.to = to;
-		objects = new HashMap<String, EObject>(from.objects());
 	}
 
 	/** Changes the project. */
@@ -104,11 +103,21 @@ final class ProjectWriter {
 		}
 		// containers come first, and take their contents with them
 		for (final String id : from.elements()) {
-			final EObject element = objects.get(id);
+			final EObject element = object(id);
 			if (!to.exists(id) && project.contains(element)) {
 				EcoreUtil.remove(element);
 			}
 		}
+	}
+
+	/** Finds an element of the project, which may be one the states leave out because the merge does not change it. */
+	private EObject object(Object id) {
+		final EObject element = createdObjects.get(id);
+		return element != null ? element : project.getIdToEObjectMapping().get(id);
+	}
+
+	private boolean isPresent(Object id) {
+		return object(id) != null;
 	}
 
 	private Map<SlotFeature, List<Object>> contents(String id) {
@@ -124,7 +133,7 @@ final class ProjectWriter {
 
 	private void place(String id, EObject container, EStructuralFeature feature, EStructuralFeature store,
 		EObject predecessor) {
-		final EObject element = objects.get(id);
+		final EObject element = object(id);
 		if (element == null) {
 			final Map<EObject, ModelElementId> ids = new LinkedHashMap<EObject, ModelElementId>();
 			final EObject created = create(id, ids);
@@ -146,10 +155,10 @@ final class ProjectWriter {
 					continue;
 				}
 				final Object childId = mapEntry == null ? child : mapEntry.value();
-				place((String) childId, objects.get(id),
+				place((String) childId, object(id),
 					features.feature(mapEntry == null ? entry.getKey() : mapEntry.feature()),
 					mapEntry == null ? null : features.feature(entry.getKey()), previous);
-				previous = objects.get(childId);
+				previous = object(childId);
 			}
 		}
 	}
@@ -186,7 +195,7 @@ final class ProjectWriter {
 	/** Creates an element that the project lacks, with its attributes and those of its contents that it lacks too. */
 	private EObject create(String id, Map<EObject, ModelElementId> ids) {
 		final EObject element = EcoreUtil.create(classes.get(id));
-		objects.put(id, element);
+		createdObjects.put(id, element);
 		ids.put(element, ModelUtil.createModelElementId(id));
 		for (final SlotFeature slotFeature : to.features(id)) {
 			if (slotFeature.reference()) {
@@ -218,13 +227,13 @@ final class ProjectWriter {
 				for (final Object child : entry.getValue()) {
 					if (child instanceof SlotFeature.Entry) {
 						final SlotFeature.Entry mapEntry = (SlotFeature.Entry) child;
-						if (mapEntry.isContainment() && !objects.containsKey(mapEntry.value())) {
+						if (mapEntry.isContainment() && !isPresent(mapEntry.value())) {
 							create((String) mapEntry.value(), ids);
 							((FeatureMap) element.eGet(feature)).add(createEntry(mapEntry));
 						}
 						continue;
 					}
-					if (objects.containsKey(child)) {
+					if (isPresent(child)) {
 						continue;
 					}
 					final EObject created = create((String) child, ids);
@@ -242,7 +251,7 @@ final class ProjectWriter {
 	// ---- values ----
 
 	private void writeValues(String id) {
-		final EObject element = objects.get(id);
+		final EObject element = object(id);
 		final Set<SlotFeature> changed = new LinkedHashSet<SlotFeature>(to.features(id));
 		if (from.exists(id)) {
 			changed.addAll(from.features(id));
@@ -374,7 +383,8 @@ final class ProjectWriter {
 		if (!(target instanceof EObject) || !project.contains((EObject) target)) {
 			return false;
 		}
-		return !to.exists(project.getModelElementId((EObject) target).getId());
+		final String id = project.getModelElementId((EObject) target).getId();
+		return from.exists(id) && !to.exists(id);
 	}
 
 	private List<Object> values(String id, SlotFeature feature) {
@@ -389,13 +399,13 @@ final class ProjectWriter {
 		if (!isReference) {
 			return ProjectState.attributeValue(value);
 		}
-		return value instanceof OutsideTarget ? ((OutsideTarget) value).target() : objects.get(value);
+		return value instanceof OutsideTarget ? ((OutsideTarget) value).target() : object(value);
 	}
 
 	// ---- orders ----
 
 	private void writeOrders(String id) {
-		final EObject element = objects.get(id);
+		final EObject element = object(id);
 		for (final SlotFeature feature : to.features(id)) {
 			if (feature.kind() == SlotFeature.Kind.ENTRIES) {
 				final EStructuralFeature mapFeature = features.feature(feature);

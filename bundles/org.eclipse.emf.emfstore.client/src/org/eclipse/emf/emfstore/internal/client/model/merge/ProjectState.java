@@ -30,11 +30,15 @@ import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotState;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotState.Element;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotState.Place;
 
 /**
- * A project's elements read into a {@link SlotState}.
+ * All of a project's elements read into a {@link SlotState}. A merge reads only the elements it needs, through
+ * {@link ProjectVersions}; this is for checking it, and for tests.
  *
  * @param state the elements' places and values
  * @param objects the elements by id, containers before their contents
@@ -94,6 +98,7 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 	 */
 	static ProjectState of(Project project, SlotFeatures features) {
 		final Reader reader = new Reader(project, features);
+		reader.indexIds();
 		final List<EObject> roots = new ArrayList<EObject>();
 		for (final EObject root : project.getModelElements()) {
 			if (reader.id(root) != null) {
@@ -116,11 +121,6 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		return new ProjectState(reader.builder.build(), reader.objects, reader.unsupported);
 	}
 
-	/** Shares the data of the elements that are the same in another version. */
-	ProjectState sharedWith(ProjectState other) {
-		return new ProjectState(state.sharedWith(other.state), objects, unsupported);
-	}
-
 	/**
 	 * @param value a value from a state
 	 * @return the attribute value it stands for
@@ -133,28 +133,109 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		return value == null ? NULL : value.getClass().isArray() ? new ArrayValue(value) : value;
 	}
 
-	/** Reads one project. */
-	private static final class Reader {
+	/** Reads one project, which must not change meanwhile. */
+	static final class Reader {
 		private final Project project;
 		private final SlotFeatures features;
 		private final Map<String, EObject> objects = new LinkedHashMap<String, EObject>();
 		/** The ids of the project's elements. Asking the project for each one takes several times as long. */
 		private final Map<EObject, String> ids = new IdentityHashMap<EObject, String>();
+		/** The features that contain the elements of the containers asked for so far. */
+		private final Map<EObject, Map<EObject, SlotFeature>> places = //
+			new IdentityHashMap<EObject, Map<EObject, SlotFeature>>();
 		private final SlotState.Builder builder = new SlotState.Builder();
 		private String unsupported;
 
 		Reader(Project project, SlotFeatures features) {
 			this.project = project;
 			this.features = features;
+		}
+
+		/** Prepares for reading most of the project. */
+		void indexIds() {
 			for (final Map.Entry<String, EObject> entry : project.getIdToEObjectMapping().entrySet()) {
 				ids.put(entry.getValue(), entry.getKey());
 			}
+		}
+
+		/**
+		 * Reads one element.
+		 *
+		 * @param id its id
+		 * @return the element, or {@code null} if the project does not have it
+		 */
+		Element read(String id) {
+			final EObject element = project.getIdToEObjectMapping().get(id);
+			final Place place = element == null ? null : place(element);
+			if (place == null) {
+				return null;
+			}
+			builder.place(id, place);
+			addValues(id, element);
+			for (final SlotFeatures.Entry entry : features.entries(element.eClass())) {
+				if (entry.slotFeature().kind() == SlotFeature.Kind.CONTAINS_MANY && element.eIsSet(entry.feature())) {
+					final List<Object> children = new ArrayList<Object>();
+					for (final Object child : (Collection<?>) element.eGet(entry.feature())) {
+						final String childId = id((EObject) child);
+						if (childId != null) {
+							children.add(childId);
+						}
+					}
+					builder.list(id, entry.slotFeature(), children);
+				}
+			}
+			return builder.get(id);
+		}
+
+		private Place place(EObject element) {
+			final EObject container = element.eContainer();
+			if (container == null || container == project) {
+				return container == null ? null : Place.ROOT;
+			}
+			Map<EObject, SlotFeature> children = places.get(container);
+			if (children == null) {
+				children = new IdentityHashMap<EObject, SlotFeature>();
+				addChildren(container, children);
+				places.put(container, children);
+			}
+			final String containerId = id(container);
+			final SlotFeature feature = children.get(element);
+			return containerId == null || feature == null ? null : new Place(containerId, feature);
+		}
+
+		private void addChildren(EObject container, Map<EObject, SlotFeature> children) {
+			for (final SlotFeatures.Entry entry : features.entries(container.eClass())) {
+				final SlotFeature feature = entry.slotFeature();
+				if (feature.kind() == SlotFeature.Kind.CONTAINS_MANY && container.eIsSet(entry.feature())) {
+					for (final Object child : (Collection<?>) container.eGet(entry.feature())) {
+						children.put((EObject) child, feature);
+					}
+				} else if (feature.kind() == SlotFeature.Kind.CONTAINS_ONE
+					&& container.eGet(entry.feature()) != null) {
+					children.put((EObject) container.eGet(entry.feature()), feature);
+				} else if (feature.kind() == SlotFeature.Kind.ENTRIES && container.eIsSet(entry.feature())) {
+					for (final FeatureMap.Entry mapEntry : (FeatureMap) container.eGet(entry.feature())) {
+						if (FeatureMaps.isContainment(mapEntry) && mapEntry.getValue() != null) {
+							children.put((EObject) mapEntry.getValue(),
+								features.entry(feature, mapEntry.getEStructuralFeature()));
+						}
+					}
+				}
+			}
+		}
+
+		/** @return a feature with a value that the merge does not support in an element read, or {@code null} */
+		String unsupported() {
+			return unsupported;
 		}
 
 		String id(EObject element) {
 			final String known = ids.get(element);
 			if (known != null) {
 				return known;
+			}
+			if (project instanceof IdEObjectCollectionImpl) {
+				return ((IdEObjectCollectionImpl) project).getCachedId(element);
 			}
 			final ModelElementId id = project.contains(element) ? project.getModelElementId(element) : null;
 			return id == null ? null : id.getId();

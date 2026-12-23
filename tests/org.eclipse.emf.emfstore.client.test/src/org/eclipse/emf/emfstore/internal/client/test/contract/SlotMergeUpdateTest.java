@@ -258,6 +258,34 @@ public class SlotMergeUpdateTest extends ESTestWithTwoClients {
 		converge();
 	}
 
+	/** The container's own properties do not change, so the merge reads its other contents only when it has to. */
+	@Test
+	public void aContainerWithRoomForOneKeepsItsOtherContents() throws ESException {
+		final TestElement container = shared("container"); //$NON-NLS-1$
+		final TestElement kept = child(container, "kept"); //$NON-NLS-1$
+		final TestElement x = alice().addElement("x"); //$NON-NLS-1$
+		final TestElement y = alice().addElement("y"); //$NON-NLS-1$
+		share();
+		change(bob(), new Runnable() {
+			public void run() {
+				his(container).setContainedElement(his(x));
+			}
+		});
+		bob().commit();
+		change(alice(), new Runnable() {
+			public void run() {
+				container.setContainedElement(y);
+			}
+		});
+
+		alice().update(ConflictPolicy.MINE_WINS);
+
+		assertSame(y, container.getContainedElement());
+		assertNull(x.eContainer() instanceof TestElement ? x.eContainer() : null);
+		assertEquals(Arrays.asList(kept), container.getContainedElements());
+		converge();
+	}
+
 	@Test
 	public void aNewElementKeepsItsContentsReferencesAndId() throws ESException {
 		final TestElement a = shared("A"); //$NON-NLS-1$

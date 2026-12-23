@@ -40,12 +40,12 @@ public final class SlotMergeRounds {
 	public record Question(SlotConflict conflict, SlotConflict affected) {
 	}
 
-	private final SlotState base;
-	private final SlotState mine;
 	private final Collection<? extends Set<Slot>> myGroups;
 	private final Collection<? extends Set<Slot>> theirGroups;
 	private final SlotMerge.OrderMode orderMode;
 	private final Map<SlotConflict, Side> choices = new HashMap<SlotConflict, Side>();
+	private SlotState base;
+	private SlotState mine;
 	private SlotState theirs;
 	private SlotMerge.Result result;
 
@@ -145,12 +145,15 @@ public final class SlotMergeRounds {
 	}
 
 	/**
-	 * Merges again with another version of theirs and the choices made. My side wins a conflict that only this version
-	 * has.
+	 * Merges again with other versions and the choices made. My side wins a conflict that only these versions have.
 	 *
-	 * @param otherTheirs the version to use instead
+	 * @param otherBase the version both sides started from
+	 * @param otherMine this client's version
+	 * @param otherTheirs the server's version
 	 */
-	public void replaceTheirs(SlotState otherTheirs) {
+	public void replace(SlotState otherBase, SlotState otherMine, SlotState otherTheirs) {
+		base = otherBase;
+		mine = otherMine;
 		theirs = otherTheirs;
 		result = merge(Side.MINE, new ArrayList<SlotConflict>());
 	}

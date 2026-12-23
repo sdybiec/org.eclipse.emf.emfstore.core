@@ -19,7 +19,6 @@ import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.emf.ecore.EClass;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -31,7 +30,6 @@ import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict.Side;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMergeRounds;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMergeRounds.Question;
-import org.eclipse.emf.emfstore.internal.server.merge.SlotState;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
@@ -50,9 +48,8 @@ public final class ProjectMerge {
 	private final Map<String, EClass> classes = new HashMap<String, EClass>();
 	private final OperationSlots slots = new OperationSlots(features, classes);
 	private final Map<String, AbstractOperation> addedOperations = new LinkedHashMap<String, AbstractOperation>();
-	private ProjectState mine;
-	private ProjectState base;
-	private ProjectState theirs;
+	private ProjectVersions versions;
+	private FullMergeCheck check;
 	private List<Set<Slot>> myGroups;
 	private SlotMergeRounds rounds;
 	private SlotConflictSet open;
@@ -75,8 +72,10 @@ public final class ProjectMerge {
 	 * @param project the project with the local changes
 	 */
 	public void read(Project project) {
-		mine = state(project);
+		versions = new ProjectVersions(project, features, classes);
+		check = FullMergeCheck.isEnabled() ? new FullMergeCheck(project) : null;
 		final Project copy = ModelUtil.clone(project);
+		ChangeWatch watch = new ChangeWatch(copy);
 		final ESCloseableIterable<AbstractOperation> reversed = localChanges.reversedOperations();
 		try {
 			for (final AbstractOperation operation : reversed.iterable()) {
@@ -85,35 +84,30 @@ public final class ProjectMerge {
 		} finally {
 			reversed.close();
 		}
-		base = state(copy).sharedWith(mine);
+		versions.readBase(copy, watch.stop());
+		if (check != null) {
+			check.readBase(copy);
+		}
+		watch = new ChangeWatch(copy);
 		for (final AbstractChangePackage changePackage : incomingChanges) {
 			changePackage.apply(copy);
 		}
-		theirs = state(copy).sharedWith(base);
+		versions.readTheirs(copy, watch.stop());
+		if (check != null) {
+			check.readTheirs(copy, versions);
+		}
 		myGroups = groups(slots, Collections.singletonList(localChanges));
-		rounds = new SlotMergeRounds(base.state(), mine.state(), theirs.state(), myGroups,
+		rounds = new SlotMergeRounds(versions.base(), versions.mine(), versions.theirs(), myGroups,
 			groups(slots, incomingChanges), orderMode);
 	}
 
-	private ProjectState state(Project project) {
-		final ProjectState state = ProjectState.of(project, features);
-		for (final Map.Entry<String, EObject> entry : state.objects().entrySet()) {
-			classes.put(entry.getKey(), entry.getValue().eClass());
-		}
-		return state;
-	}
-
 	/**
-	 * @return a feature with a value in one of the versions that this merge does not support: a feature map, or a
-	 *         reference that may have duplicates; {@code null} if there is none
+	 * @return a feature with a value in an element that either side changed that this merge does not support: a
+	 *         feature map entry that cannot be merged on its own, or a reference that may have duplicates;
+	 *         {@code null} if there is none
 	 */
 	public String getUnsupported() {
-		for (final ProjectState state : new ProjectState[] { mine, base, theirs }) {
-			if (state.unsupported() != null) {
-				return state.unsupported();
-			}
-		}
-		return null;
+		return versions.unsupported();
 	}
 
 	/**
@@ -125,11 +119,26 @@ public final class ProjectMerge {
 	 */
 	public ChangeConflictSet merge(ModelElementIdToEObjectMapping idToEObjectMapping) {
 		final List<Question> questions = rounds.merge();
+		if (check != null) {
+			check.merge(localChanges, incomingChanges, orderMode, questions);
+		}
 		if (questions.isEmpty()) {
+			includeAllIfMoved();
+			if (check != null) {
+				check.checkResult(rounds.getResult().state());
+			}
 			return null;
 		}
 		open = new SlotConflictSet(questions, slots, localChanges, incomingChanges, idToEObjectMapping);
 		return open.toConflictSet();
+	}
+
+	/** An element that the merge puts at the top level can leave a container that neither side changed. */
+	private void includeAllIfMoved() {
+		if (!versions.isAll() && !rounds.getResult().movedToRoot().isEmpty()) {
+			versions.includeAll();
+			rounds.replace(versions.base(), versions.mine(), versions.theirs());
+		}
 	}
 
 	/**
@@ -145,7 +154,11 @@ public final class ProjectMerge {
 				return false;
 			}
 			final Set<AbstractOperation> accepted = entry.getKey().getAcceptedLocalOperations();
-			rounds.choose(entry.getValue(), accepted.isEmpty() ? Side.THEIRS : Side.MINE);
+			final Side side = accepted.isEmpty() ? Side.THEIRS : Side.MINE;
+			rounds.choose(entry.getValue(), side);
+			if (check != null) {
+				check.choose(entry.getValue(), side);
+			}
 			for (final AbstractOperation operation : accepted) {
 				if (!open.getLocalIdentifiers().contains(operation.getIdentifier())) {
 					addedOperations.put(operation.getIdentifier(), operation);
@@ -157,22 +170,23 @@ public final class ProjectMerge {
 
 	/**
 	 * Takes the version with the incoming changes from the project itself. It normally is the one worked out before; if
-	 * something else changed the project meanwhile, the versions are merged again with the choices made.
+	 * something else changed the elements to merge meanwhile, the versions are merged again with the choices made.
 	 *
 	 * @param project the project with the incoming changes and without the local ones
 	 * @return how the project differs from what the merge expected, or {@code null}
 	 */
 	public String readTheirs(Project project) {
-		final SlotState expected = theirs.state();
-		theirs = state(project).sharedWith(theirs);
-		final String difference = theirs.state().differenceTo(expected);
+		final String difference = versions.replaceTheirs(project);
 		if (difference != null) {
-			rounds.replaceTheirs(theirs.state());
+			// the versions to check against are out of date
+			check = null;
+			rounds.replace(versions.base(), versions.mine(), versions.theirs());
+			includeAllIfMoved();
 		}
 		return difference;
 	}
 
-	private static List<Set<Slot>> groups(OperationSlots slots, List<AbstractChangePackage> changePackages) {
+	static List<Set<Slot>> groups(OperationSlots slots, List<AbstractChangePackage> changePackages) {
 		final List<Set<Slot>> groups = new ArrayList<Set<Slot>>();
 		for (final AbstractChangePackage changePackage : changePackages) {
 			final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
@@ -191,7 +205,7 @@ public final class ProjectMerge {
 	 * @param project the project
 	 */
 	public void write(Project project) {
-		new ProjectWriter(project, features, classes, theirs, rounds.getResult().state()).write();
+		new ProjectWriter(project, features, classes, versions.theirs(), rounds.getResult().state()).write();
 	}
 
 	/**
@@ -227,12 +241,16 @@ public final class ProjectMerge {
 	}
 
 	/**
-	 * Compares the project with the merged version, unless resolving the conflicts added operations.
+	 * Compares the merged elements in the project with the merged version, unless resolving the conflicts added operations.
 	 *
 	 * @param project the project
 	 * @return the first difference, or {@code null}
 	 */
 	public String verify(Project project) {
-		return addedOperations.isEmpty() ? state(project).state().differenceTo(rounds.getResult().state()) : null;
+		if (!addedOperations.isEmpty()) {
+			return null;
+		}
+		return check != null ? check.verify(project)
+			: versions.read(project).differenceTo(rounds.getResult().state());
 	}
 }

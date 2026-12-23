@@ -37,7 +37,7 @@ public final class SlotState {
 	}
 
 	/** An element's place and feature values. A feature without a value, or with an empty list, is left out. */
-	record Element(Place place, Map<SlotFeature, Object> values, Map<SlotFeature, List<Object>> lists) {
+	public record Element(Place place, Map<SlotFeature, Object> values, Map<SlotFeature, List<Object>> lists) {
 
 		List<Object> list(SlotFeature feature) {
 			final List<Object> list = lists.get(feature);
@@ -149,22 +149,6 @@ public final class SlotState {
 		return elements.get(id);
 	}
 
-	/**
-	 * Shares the data of the elements that are the same in another version, which saves memory and makes the versions
-	 * faster to compare.
-	 *
-	 * @param other another version
-	 * @return this version
-	 */
-	public SlotState sharedWith(SlotState other) {
-		final Map<String, Element> shared = new LinkedHashMap<String, Element>(elements.size() * 2);
-		for (final Map.Entry<String, Element> entry : elements.entrySet()) {
-			final Element element = other.elements.get(entry.getKey());
-			shared.put(entry.getKey(), entry.getValue().equals(element) ? element : entry.getValue());
-		}
-		return new SlotState(shared, roots);
-	}
-
 	@Override
 	public boolean equals(Object other) {
 		return other instanceof SlotState && elements.equals(((SlotState) other).elements)
@@ -257,20 +241,46 @@ public final class SlotState {
 			return this;
 		}
 
-		/** Adds an element without adding it to its container's list. */
-		Builder place(String id, Place place) {
+		/**
+		 * Adds an element without adding it to its container's list.
+		 *
+		 * @param id its id
+		 * @param place its place
+		 * @return this
+		 */
+		public Builder place(String id, Place place) {
 			elements.put(id, new Element(place, new LinkedHashMap<SlotFeature, Object>(),
 				new LinkedHashMap<SlotFeature, List<Object>>()));
 			return this;
 		}
 
-		/** Adds an element as it is in another version. */
-		Builder element(String id, Element element) {
+		/**
+		 * @param id an element added before
+		 * @return the element, which further calls for it still change
+		 */
+		public Element get(String id) {
+			return elements.get(id);
+		}
+
+		/**
+		 * Adds an element as it is in another version, without adding it to its container's list or the top level.
+		 *
+		 * @param id its id
+		 * @param element the element, shared with the other version
+		 * @return this
+		 */
+		public Builder element(String id, Element element) {
 			elements.put(id, element);
 			return this;
 		}
 
-		Builder roots(Collection<?> members) {
+		/**
+		 * Sets the elements at the top level.
+		 *
+		 * @param members their ids
+		 * @return this
+		 */
+		public Builder roots(Collection<?> members) {
 			roots.clear();
 			roots.addAll(members);
 			return this;

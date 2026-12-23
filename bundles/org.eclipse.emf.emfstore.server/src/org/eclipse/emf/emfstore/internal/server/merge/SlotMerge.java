@@ -851,7 +851,8 @@ public final class SlotMerge {
 		}
 
 		private void follow(String holder, SlotFeature feature, Object follower) {
-			if (reused.contains(holder)) {
+			if (reused.contains(holder) || !existing.contains(holder)) {
+				// its lists do not change; if it is not in the state, neither side changed it
 				return;
 			}
 			Map<SlotFeature, Set<Object>> lists = followers.get(holder);
