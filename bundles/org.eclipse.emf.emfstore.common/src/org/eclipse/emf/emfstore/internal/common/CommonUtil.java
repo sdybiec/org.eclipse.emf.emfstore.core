@@ -268,7 +268,7 @@ public final class CommonUtil {
 			return result;
 		}
 		for (final EReference containmentReference : eObject.eClass().getEAllContainments()) {
-			if (!containmentReference.isTransient()) {
+			if (FeatureMaps.isSaved(containmentReference)) {
 				final Object contentObject = eObject.eGet(containmentReference, true);
 				if (containmentReference.isMany()) {
 					@SuppressWarnings("unchecked")
@@ -297,7 +297,7 @@ public final class CommonUtil {
 			return result;
 		}
 		for (final EReference reference : object.eClass().getEAllReferences()) {
-			if (!reference.isTransient() && !reference.isContainment()) {
+			if (!reference.isContainment() && FeatureMaps.isSaved(reference)) {
 				final Object referenceObject = object.eGet(reference, true);
 				if (reference.isMany()) {
 					final EList<? extends EObject> referencesList = (EList<? extends EObject>) referenceObject;

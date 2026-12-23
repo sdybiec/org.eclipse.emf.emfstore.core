@@ -16,6 +16,7 @@ import java.util.Locale;
 import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EFactory;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.xmi.impl.XMIHelperImpl;
 
@@ -90,6 +91,18 @@ public class EMFStoreResourceHelper extends XMIHelperImpl {
 			return expected;
 		}
 		return reference;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Reads what {@link FeatureMapResource} writes for text in a feature map.
+	 */
+	@Override
+	public void setValue(EObject object, EStructuralFeature feature, Object value, int position) {
+		if (!FeatureMapResource.addEntry(object, feature, value)) {
+			super.setValue(object, feature, value, position);
+		}
 	}
 
 	private String format(Float value) {

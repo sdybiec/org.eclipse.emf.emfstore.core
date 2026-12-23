@@ -29,6 +29,7 @@ import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.xmi.impl.XMLResourceImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ModelElementIdAdapter;
@@ -181,9 +182,9 @@ public final class ProjectInvariants {
 
 		// 5. references point into the project, and opposites agree
 		for (final EObject element : contained.keySet()) {
-			for (final EReference reference : element.eClass().getEAllReferences()) {
-				if (reference.isContainment() || reference.isContainer() || reference.isDerived()
-					|| reference.isTransient()) {
+			for (final EReference reference : FeatureMaps.getReferences(element)) {
+				if (reference.isContainment() || reference.isContainer()
+					|| (reference.isDerived() || reference.isTransient()) && FeatureMaps.getStore(element, reference) == null) {
 					continue;
 				}
 				for (final EObject target : values(element, reference)) {
@@ -330,7 +331,7 @@ public final class ProjectInvariants {
 		final TreeIterator<EObject> contents = root.eAllContents();
 		while (contents.hasNext()) {
 			final EObject next = contents.next();
-			if (next.eContainingFeature() != null && next.eContainingFeature().isTransient()) {
+			if (!FeatureMaps.isSavedInContainer(next)) {
 				contents.prune();
 				continue;
 			}

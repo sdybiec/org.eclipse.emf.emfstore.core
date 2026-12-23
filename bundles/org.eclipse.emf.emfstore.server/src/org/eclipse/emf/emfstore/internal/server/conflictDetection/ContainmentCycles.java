@@ -28,6 +28,8 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Abst
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ContainmentType;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiReferenceOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiReferenceSetOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ReferenceOperation;
@@ -189,7 +191,18 @@ public final class ContainmentCycles {
 
 	private static void collectReference(ReferenceOperation operation, List<Change> changes) {
 		final String element = id(operation.getModelElementId());
-		if (operation.getContainmentType() == ContainmentType.CONTAINMENT) {
+		if (operation instanceof FeatureMapOperation) {
+			for (final FeatureMapValue value : ((FeatureMapOperation) operation).getOldValues()) {
+				if (value.isContainment()) {
+					addChange(changes, value.getElementId(), element, false);
+				}
+			}
+			for (final FeatureMapValue value : ((FeatureMapOperation) operation).getNewValues()) {
+				if (value.isContainment()) {
+					addChange(changes, value.getElementId(), element, true);
+				}
+			}
+		} else if (operation.getContainmentType() == ContainmentType.CONTAINMENT) {
 			if (operation instanceof SingleReferenceOperation) {
 				final SingleReferenceOperation single = (SingleReferenceOperation) operation;
 				addChange(changes, id(single.getOldValue()), element, false);

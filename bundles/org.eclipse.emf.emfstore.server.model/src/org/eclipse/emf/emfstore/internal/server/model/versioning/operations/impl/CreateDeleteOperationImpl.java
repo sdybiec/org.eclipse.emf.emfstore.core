@@ -35,6 +35,8 @@ import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsPackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ReferenceOperation;
@@ -556,6 +558,14 @@ public class CreateDeleteOperationImpl extends AbstractOperationImpl implements 
 		}
 
 		final ReferenceOperation lastReferenceOperation = referenceOperations.get(referenceOperations.size() - 1);
+		if (lastReferenceOperation instanceof FeatureMapOperation) {
+			for (final FeatureMapValue value : ((FeatureMapOperation) lastReferenceOperation).getOldValues()) {
+				if (value.isContainment() && value.getElementId().equals(getModelElementId().getId())) {
+					return lastReferenceOperation.getModelElementId();
+				}
+			}
+			return null;
+		}
 
 		try {
 			final EStructuralFeature feature = lastReferenceOperation.getFeature(project);

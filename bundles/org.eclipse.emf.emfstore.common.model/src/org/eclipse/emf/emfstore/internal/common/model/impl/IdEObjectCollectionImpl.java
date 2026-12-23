@@ -40,6 +40,7 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionElement;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdGenerator;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
@@ -929,7 +930,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			final TreeIterator<EObject> contents = root.eAllContents();
 			while (contents.hasNext()) {
 				final EObject element = contents.next();
-				if (element.eContainingFeature().isTransient()) {
+				if (!FeatureMaps.isSavedInContainer(element)) {
 					contents.prune();
 					continue;
 				}
@@ -954,7 +955,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		final TreeIterator<EObject> contents = root.eAllContents();
 		while (contents.hasNext()) {
 			final EObject element = contents.next();
-			if (element.eContainingFeature().isTransient()) {
+			if (!FeatureMaps.isSavedInContainer(element)) {
 				contents.prune();
 				continue;
 			}

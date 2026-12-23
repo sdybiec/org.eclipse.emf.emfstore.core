@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -29,6 +30,7 @@ import org.eclipse.emf.common.command.CommandWrapper;
 import org.eclipse.emf.common.command.CompoundCommand;
 import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EObject;
@@ -38,6 +40,7 @@ import org.eclipse.emf.ecore.EStructuralFeature.Setting;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
+import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.emfstore.client.ESAtomicCommand;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver;
@@ -54,6 +57,7 @@ import org.eclipse.emf.emfstore.internal.client.model.changeTracking.notificatio
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.MissingCommandException;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -65,6 +69,8 @@ import org.eclipse.emf.emfstore.internal.common.model.util.SettingWithReferenced
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiReferenceOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ReferenceOperation;
@@ -338,9 +344,44 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		return settings;
 	}
 
+	/** Collects the references of one feature map in one operation, whose entries have their positions in the map. */
+	private void addToFeatureMapOperation(EObject owner, EAttribute map, EReference reference, EObject referenced,
+		Map<Setting, FeatureMapOperation> featureMapOperations, List<ReferenceOperation> result) {
+		FeatureMapOperation operation = null;
+		for (final Map.Entry<Setting, FeatureMapOperation> entry : featureMapOperations.entrySet()) {
+			if (entry.getKey().getEObject() == owner && entry.getKey().getEStructuralFeature() == map) {
+				operation = entry.getValue();
+			}
+		}
+		final Setting setting = ((InternalEObject) owner).eSetting(map);
+		if (operation == null) {
+			operation = NotificationToOperationConverter.createFeatureMapOperation(collection, owner, map);
+			featureMapOperations.put(setting, operation);
+			result.add(operation);
+		}
+		final FeatureMap entries = (FeatureMap) owner.eGet(map);
+		for (int i = 0; i < entries.size(); i++) {
+			if (entries.getEStructuralFeature(i) == reference && entries.getValue(i) == referenced
+				&& !hasIndex(operation.getNewValues(), i)) {
+				NotificationToOperationConverter.addValue(collection, operation, operation.getNewValues(), owner, i,
+					entries.get(i));
+			}
+		}
+	}
+
+	private static boolean hasIndex(List<FeatureMapValue> values, int index) {
+		for (final FeatureMapValue value : values) {
+			if (value.getIndex() == index) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private List<ReferenceOperation> generateCrossReferenceOperations(
 		Collection<SettingWithReferencedElement> crossReferences) {
 		final List<ReferenceOperation> result = new ArrayList<ReferenceOperation>();
+		final Map<Setting, FeatureMapOperation> featureMapOperations = new LinkedHashMap<Setting, FeatureMapOperation>();
 
 		for (final SettingWithReferencedElement setting : crossReferences) {
 			final EObject referencedElement = setting.getReferencedElement();
@@ -353,6 +394,12 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 
 			final EObject eObject = setting.getSetting().getEObject();
 			final EReference reference = (EReference) setting.getSetting().getEStructuralFeature();
+
+			final EAttribute map = FeatureMaps.getStore(eObject, reference);
+			if (map != null) {
+				addToFeatureMapOperation(eObject, map, reference, referencedElement, featureMapOperations, result);
+				continue;
+			}
 
 			if (setting.getSetting().getEStructuralFeature().isMany()) {
 				final int position = ((List<?>) eObject.eGet(reference)).indexOf(referencedElement);
@@ -438,7 +485,7 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 			final AbstractOperation op = converter.convert(n);
 			if (op != null) {
 				ops.add(op);
-			} else {
+			} else if (!FeatureMaps.isFeatureMap(n.getFeature())) {
 				// we should never get here, this would indicate a
 				// consistency error,
 				// n.isValid() should have been false
@@ -662,7 +709,7 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 
 		// delete all non containment cross references to other elements
 		for (final EObject modelElement : allEObjects) {
-			for (final EReference reference : modelElement.eClass().getEAllReferences()) {
+			for (final EReference reference : FeatureMaps.getReferences(modelElement)) {
 
 				if (!EClass.class.isInstance(reference.getEType())) {
 					continue;
@@ -928,6 +975,8 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		} else if (referenceOperation instanceof SingleReferenceOperation) {
 			final SingleReferenceOperation singleReferenceOperation = (SingleReferenceOperation) referenceOperation;
 			return singleReferenceOperation.getOldValue() != null && singleReferenceOperation.getNewValue() == null;
+		} else if (referenceOperation instanceof FeatureMapOperation) {
+			return ((FeatureMapOperation) referenceOperation).getNewValues().isEmpty();
 		}
 		return false;
 	}

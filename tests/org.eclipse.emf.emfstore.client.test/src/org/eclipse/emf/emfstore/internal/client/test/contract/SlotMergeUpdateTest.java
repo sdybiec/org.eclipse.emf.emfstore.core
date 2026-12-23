@@ -26,8 +26,10 @@ import java.util.concurrent.Callable;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.Notifier;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMapUtil;
 import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.emfstore.client.ESAtomicCommand;
@@ -63,6 +65,7 @@ import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
+import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -298,9 +301,7 @@ public class SlotMergeUpdateTest extends ESTestWithTwoClients {
 	}
 
 	@Test
-	public void aFeatureMapWithEntriesMergesByOperation() throws ESException {
-		System.clearProperty(VERIFY);
-		// EMFStore cannot record a change to a feature map, only an element that comes with one
+	public void aFeatureMapWithEntriesMergesByProperty() throws ESException {
 		final TestElement a = TestmodelFactory.eINSTANCE.createTestElement();
 		a.getFeatureMapEntries().add(FeatureMapUtil.createEntry(
 			TestmodelPackage.Literals.TEST_ELEMENT__FEATURE_MAP_REFERENCES1,
@@ -311,16 +312,48 @@ public class SlotMergeUpdateTest extends ESTestWithTwoClients {
 			}
 		});
 		share();
-		bob().rename(his(a), "bob's"); //$NON-NLS-1$
+		change(bob(), new Runnable() {
+			public void run() {
+				his(a).setName("bob's"); //$NON-NLS-1$
+				his(a).setDescription("bob's"); //$NON-NLS-1$
+			}
+		});
 		bob().commit();
 		alice().rename(a, "alice's"); //$NON-NLS-1$
 
 		alice().update(ConflictPolicy.MINE_WINS);
 
 		assertEquals("alice's", a.getName()); //$NON-NLS-1$
-		assertNull(a.getDescription());
+		assertEquals("bob's", a.getDescription()); //$NON-NLS-1$
 		assertEquals(1, a.getFeatureMapEntries().size());
 		converge();
+	}
+
+	@Ignore("Known: references that a deleted element's contents had to others are cut after the command, so undo misses them")
+	@Test
+	public void undoingADeleteKeepsWhatTheContentsReferredTo() throws ESException {
+		final TestElement target = shared("target"); //$NON-NLS-1$
+		final TestElement a = shared("A"); //$NON-NLS-1$
+		final TestElement inside = child(a, "inside"); //$NON-NLS-1$
+		change(alice(), new Runnable() {
+			public void run() {
+				inside.getReferences().add(target);
+				inside.setReference(target);
+			}
+		});
+		share();
+		final CommandStack stack = ESWorkspaceProviderImpl.getInstance().getEditingDomain().getCommandStack();
+		stack.execute(new ChangeCommand(alice().getInternalProject()) {
+			@Override
+			protected void doExecute() {
+				EcoreUtil.delete(a, true);
+			}
+		});
+		stack.undo();
+
+		assertSame(a, inside.eContainer());
+		assertSame(target, inside.getReference());
+		assertEquals(Arrays.asList(target), inside.getReferences());
 	}
 
 	@Test

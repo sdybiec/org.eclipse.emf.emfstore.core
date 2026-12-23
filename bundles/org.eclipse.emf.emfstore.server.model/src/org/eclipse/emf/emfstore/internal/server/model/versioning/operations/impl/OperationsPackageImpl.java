@@ -37,6 +37,8 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Attr
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ContainmentType;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ModelElementGroup;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeMoveOperation;
@@ -180,6 +182,20 @@ public class OperationsPackageImpl extends EPackageImpl implements OperationsPac
 	 * @generated
 	 */
 	private EClass eObjectToModelElementIdMapEClass = null;
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	private EClass featureMapOperationEClass = null;
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	private EClass featureMapValueEClass = null;
 
 	/**
 	 * <!-- begin-user-doc --> <!-- end-user-doc -->
@@ -873,6 +889,87 @@ public class OperationsPackageImpl extends EPackageImpl implements OperationsPac
 	 *
 	 * @generated
 	 */
+	public EClass getFeatureMapOperation() {
+		return featureMapOperationEClass;
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public EReference getFeatureMapOperation_OldValues() {
+		return (EReference) featureMapOperationEClass.getEStructuralFeatures().get(0);
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public EReference getFeatureMapOperation_NewValues() {
+		return (EReference) featureMapOperationEClass.getEStructuralFeatures().get(1);
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public EClass getFeatureMapValue() {
+		return featureMapValueEClass;
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public EAttribute getFeatureMapValue_Index() {
+		return (EAttribute) featureMapValueEClass.getEStructuralFeatures().get(0);
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public EAttribute getFeatureMapValue_EntryFeature() {
+		return (EAttribute) featureMapValueEClass.getEStructuralFeatures().get(1);
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public EAttribute getFeatureMapValue_Value() {
+		return (EAttribute) featureMapValueEClass.getEStructuralFeatures().get(2);
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public EAttribute getFeatureMapValue_ElementId() {
+		return (EAttribute) featureMapValueEClass.getEStructuralFeatures().get(3);
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public EAttribute getFeatureMapValue_Containment() {
+		return (EAttribute) featureMapValueEClass.getEStructuralFeatures().get(4);
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
 	public EEnum getContainmentType() {
 		return containmentTypeEEnum;
 	}
@@ -998,6 +1095,17 @@ public class OperationsPackageImpl extends EPackageImpl implements OperationsPac
 		createEReference(eObjectToModelElementIdMapEClass, EOBJECT_TO_MODEL_ELEMENT_ID_MAP__KEY);
 		createEReference(eObjectToModelElementIdMapEClass, EOBJECT_TO_MODEL_ELEMENT_ID_MAP__VALUE);
 
+		featureMapOperationEClass = createEClass(FEATURE_MAP_OPERATION);
+		createEReference(featureMapOperationEClass, FEATURE_MAP_OPERATION__OLD_VALUES);
+		createEReference(featureMapOperationEClass, FEATURE_MAP_OPERATION__NEW_VALUES);
+
+		featureMapValueEClass = createEClass(FEATURE_MAP_VALUE);
+		createEAttribute(featureMapValueEClass, FEATURE_MAP_VALUE__INDEX);
+		createEAttribute(featureMapValueEClass, FEATURE_MAP_VALUE__ENTRY_FEATURE);
+		createEAttribute(featureMapValueEClass, FEATURE_MAP_VALUE__VALUE);
+		createEAttribute(featureMapValueEClass, FEATURE_MAP_VALUE__ELEMENT_ID);
+		createEAttribute(featureMapValueEClass, FEATURE_MAP_VALUE__CONTAINMENT);
+
 		// Create enums
 		containmentTypeEEnum = createEEnum(CONTAINMENT_TYPE);
 		unsetTypeEEnum = createEEnum(UNSET_TYPE);
@@ -1056,6 +1164,7 @@ public class OperationsPackageImpl extends EPackageImpl implements OperationsPac
 		multiReferenceMoveOperationEClass.getESuperTypes().add(getFeatureOperation());
 		referenceOperationEClass.getESuperTypes().add(getFeatureOperation());
 		operationIdEClass.getESuperTypes().add(theModelPackage.getUniqueIdentifier());
+		featureMapOperationEClass.getESuperTypes().add(getReferenceOperation());
 
 		// Initialize classes and features; add operations and parameters
 		initEClass(abstractOperationEClass, AbstractOperation.class, "AbstractOperation", IS_ABSTRACT, !IS_INTERFACE, //$NON-NLS-1$
@@ -1242,6 +1351,33 @@ public class OperationsPackageImpl extends EPackageImpl implements OperationsPac
 		initEReference(getEObjectToModelElementIdMap_Value(), theModelPackage.getModelElementId(), null, "value", null, //$NON-NLS-1$
 			0, 1, Map.Entry.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, IS_RESOLVE_PROXIES,
 			!IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+
+		initEClass(featureMapOperationEClass, FeatureMapOperation.class, "FeatureMapOperation", !IS_ABSTRACT, //$NON-NLS-1$
+			!IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
+		initEReference(getFeatureMapOperation_OldValues(), getFeatureMapValue(), null, "oldValues", null, 0, -1, //$NON-NLS-1$
+			FeatureMapOperation.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES,
+			!IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEReference(getFeatureMapOperation_NewValues(), getFeatureMapValue(), null, "newValues", null, 0, -1, //$NON-NLS-1$
+			FeatureMapOperation.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES,
+			!IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+
+		initEClass(featureMapValueEClass, FeatureMapValue.class, "FeatureMapValue", !IS_ABSTRACT, !IS_INTERFACE, //$NON-NLS-1$
+			IS_GENERATED_INSTANCE_CLASS);
+		initEAttribute(getFeatureMapValue_Index(), ecorePackage.getEInt(), "index", null, 0, 1, //$NON-NLS-1$
+			FeatureMapValue.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE,
+			!IS_DERIVED, IS_ORDERED);
+		initEAttribute(getFeatureMapValue_EntryFeature(), ecorePackage.getEString(), "entryFeature", null, 0, 1, //$NON-NLS-1$
+			FeatureMapValue.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE,
+			!IS_DERIVED, IS_ORDERED);
+		initEAttribute(getFeatureMapValue_Value(), ecorePackage.getEString(), "value", null, 0, 1, //$NON-NLS-1$
+			FeatureMapValue.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE,
+			!IS_DERIVED, IS_ORDERED);
+		initEAttribute(getFeatureMapValue_ElementId(), ecorePackage.getEString(), "elementId", null, 0, 1, //$NON-NLS-1$
+			FeatureMapValue.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE,
+			!IS_DERIVED, IS_ORDERED);
+		initEAttribute(getFeatureMapValue_Containment(), ecorePackage.getEBoolean(), "containment", null, 0, 1, //$NON-NLS-1$
+			FeatureMapValue.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE,
+			!IS_DERIVED, IS_ORDERED);
 
 		// Initialize enums and add enum literals
 		initEEnum(containmentTypeEEnum, ContainmentType.class, "ContainmentType"); //$NON-NLS-1$

@@ -14,11 +14,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.util.FeatureMapUtil;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
 
@@ -35,6 +38,9 @@ final class SlotFeatures {
 	private final Map<EClass, List<Entry>> entries = new HashMap<EClass, List<Entry>>();
 	private final Map<EStructuralFeature, SlotFeature> slotFeatures = new HashMap<EStructuralFeature, SlotFeature>();
 	private final Map<SlotFeature, EStructuralFeature> features = new HashMap<SlotFeature, EStructuralFeature>();
+	private final Map<SlotFeature, Map<EStructuralFeature, SlotFeature>> entryFeatures = //
+		new HashMap<SlotFeature, Map<EStructuralFeature, SlotFeature>>();
+	private final Map<SlotFeature.Entry, Integer> lastOccurrences = new HashMap<SlotFeature.Entry, Integer>();
 	private final Map<EClass, List<SlotFeature>> byClass = new HashMap<EClass, List<SlotFeature>>();
 	private final Map<String, EStructuralFeature> names = new HashMap<String, EStructuralFeature>();
 	private final Map<EClass, List<EStructuralFeature>> unsupported = //
@@ -59,8 +65,7 @@ final class SlotFeatures {
 	}
 
 	private static boolean isSupported(EStructuralFeature feature) {
-		return feature instanceof EAttribute ? !FeatureMapUtil.isFeatureMap(feature)
-			: !feature.isMany() || feature.isUnique();
+		return feature instanceof EAttribute || !feature.isMany() || feature.isUnique();
 	}
 
 	/**
@@ -135,6 +140,79 @@ final class SlotFeatures {
 			&& !(feature instanceof EReference && ((EReference) feature).isContainer());
 	}
 
+	/**
+	 * Finds the feature of an entry of a feature map.
+	 *
+	 * @param map the feature map
+	 * @param feature the feature the entry is for
+	 * @return the feature within the map
+	 */
+	SlotFeature entry(SlotFeature map, EStructuralFeature feature) {
+		Map<EStructuralFeature, SlotFeature> ofMap = entryFeatures.get(map);
+		if (ofMap == null) {
+			ofMap = new HashMap<EStructuralFeature, SlotFeature>();
+			entryFeatures.put(map, ofMap);
+		}
+		SlotFeature result = ofMap.get(feature);
+		if (result == null) {
+			result = SlotFeature.entry(name(feature), feature instanceof EReference,
+				feature instanceof EReference && ((EReference) feature).isContainment(), map);
+			ofMap.put(feature, result);
+			features.put(result, feature);
+		}
+		return result;
+	}
+
+	/**
+	 * Whether an entry of a feature map can be merged on its own. One that the map can only have once, or that has
+	 * another end elsewhere, cannot.
+	 */
+	static boolean isSupportedEntry(EObject owner, EStructuralFeature feature) {
+		if (!FeatureMapUtil.isMany(owner, feature)) {
+			return false;
+		}
+		final EReference opposite = feature instanceof EReference ? ((EReference) feature).getEOpposite() : null;
+		return opposite == null || opposite.isContainer();
+	}
+
+	/**
+	 * Lists the entries of a feature map, numbering the equal ones.
+	 *
+	 * @param owner the element with the map
+	 * @param map the feature map
+	 * @param slotFeature the map
+	 * @param toValue turns the content of an entry into the value to compare
+	 * @return the entries, in order
+	 */
+	List<Object> mapEntries(EObject owner, EStructuralFeature map, SlotFeature slotFeature,
+		BiFunction<EStructuralFeature, Object, Object> toValue) {
+		final List<Object> result = new ArrayList<Object>();
+		final Map<SlotFeature.Entry, Integer> numbers = new HashMap<SlotFeature.Entry, Integer>();
+		for (final FeatureMap.Entry entry : (FeatureMap) owner.eGet(map)) {
+			final EStructuralFeature feature = entry.getEStructuralFeature();
+			final SlotFeature.Entry first = new SlotFeature.Entry(entry(slotFeature, feature),
+				toValue.apply(feature, entry.getValue()), 0);
+			final int number = numbers.containsKey(first) ? numbers.get(first).intValue() + 1 : 0;
+			numbers.put(first, Integer.valueOf(number));
+			result.add(new SlotFeature.Entry(first.feature(), first.value(), number));
+			if (number > 0 && number > lastOccurrence(first)) {
+				lastOccurrences.put(first, Integer.valueOf(number));
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Returns the highest number any map gives to entries that are equal to one.
+	 *
+	 * @param first an entry with number 0
+	 * @return the number
+	 */
+	int lastOccurrence(SlotFeature.Entry first) {
+		final Integer last = lastOccurrences.get(first);
+		return last == null ? 0 : last.intValue();
+	}
+
 	private static EReference savedOpposite(EReference reference) {
 		final EReference opposite = reference.getEOpposite();
 		return opposite != null && isSaved(opposite) && isSupported(opposite) ? opposite : null;
@@ -142,6 +220,9 @@ final class SlotFeatures {
 
 	private SlotFeature create(EStructuralFeature feature) {
 		final String name = name(feature);
+		if (FeatureMapUtil.isFeatureMap(feature)) {
+			return SlotFeature.entries(name);
+		}
 		if (feature instanceof EAttribute) {
 			return !feature.isMany() ? SlotFeature.attribute(name)
 				: feature.isUnique() ? SlotFeature.attributes(name) : SlotFeature.list(name);

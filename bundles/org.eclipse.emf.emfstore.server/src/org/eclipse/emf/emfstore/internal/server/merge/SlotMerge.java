@@ -13,6 +13,7 @@ package org.eclipse.emf.emfstore.internal.server.merge;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -189,11 +190,11 @@ public final class SlotMerge {
 			}
 			return;
 		}
-		if (feature.kind() == SlotFeature.Kind.MEMBERS) {
+		if (hasMembers(feature)) {
 			final Set<Object> were = new LinkedHashSet<Object>(before);
 			final Set<Object> are = new LinkedHashSet<Object>(after);
 			for (final Object member : union(were, are)) {
-				if (were.contains(member) != are.contains(member)
+				if (!isPlaced(member) && were.contains(member) != are.contains(member)
 					&& !(were.contains(member) && isDeletedTarget(side, feature, member))) {
 					add(side, Slot.member(id, feature, member));
 				}
@@ -210,8 +211,27 @@ public final class SlotMerge {
 	}
 
 	/** Whether a reference went away only because the same side deleted its target. */
-	private boolean isDeletedTarget(Side side, SlotFeature feature, Object target) {
-		return feature.reference() && base.exists(target) && !state(side).exists(target);
+	private boolean isDeletedTarget(Side side, SlotFeature feature, Object value) {
+		final Object target = target(value);
+		return isReference(feature, value) && base.exists(target) && !state(side).exists(target);
+	}
+
+	private static boolean hasMembers(SlotFeature feature) {
+		return feature.kind() == SlotFeature.Kind.MEMBERS || feature.kind() == SlotFeature.Kind.ENTRIES;
+	}
+
+	/** Whether a member of a list is there because of the place of a contained element. */
+	private static boolean isPlaced(Object member) {
+		return member instanceof SlotFeature.Entry && ((SlotFeature.Entry) member).isContainment();
+	}
+
+	private static boolean isReference(SlotFeature feature, Object value) {
+		return value instanceof SlotFeature.Entry ? ((SlotFeature.Entry) value).feature().reference()
+			: feature.reference();
+	}
+
+	private static Object target(Object value) {
+		return value instanceof SlotFeature.Entry ? ((SlotFeature.Entry) value).value() : value;
 	}
 
 	private boolean isCreatedBy(Side side, String id) {
@@ -777,7 +797,9 @@ public final class SlotMerge {
 				if (place.container() == null) {
 					roots.add(id);
 				} else if (place.feature().kind() == SlotFeature.Kind.CONTAINS_MANY) {
-					follow(place.container(), place.feature(), id);
+					final SlotFeature map = place.feature().map();
+					follow(place.container(), map == null ? place.feature() : map,
+						map == null ? id : new SlotFeature.Entry(place.feature(), id, 0));
 				}
 				if (reused.contains(id)) {
 					followOpposites(id);
@@ -787,11 +809,26 @@ public final class SlotMerge {
 			}
 			for (final Map.Entry<String, Map<SlotFeature, Set<Object>>> entry : followers.entrySet()) {
 				for (final Map.Entry<SlotFeature, Set<Object>> list : entry.getValue().entrySet()) {
+					final List<Object> ordered = ordered(Slot.order(entry.getKey(), list.getKey()), list.getValue());
 					result.list(entry.getKey(), list.getKey(),
-						ordered(Slot.order(entry.getKey(), list.getKey()), list.getValue()));
+						list.getKey().kind() == SlotFeature.Kind.ENTRIES ? numbered(ordered) : ordered);
 				}
 			}
 			return result.roots(ordered(Slot.order(null, null), roots)).build();
+		}
+
+		/** Numbers equal entries by their position again: an earlier one may have gone, or their order changed. */
+		private List<Object> numbered(List<Object> entries) {
+			final List<Object> result = new ArrayList<Object>();
+			final Map<SlotFeature.Entry, Integer> numbers = new HashMap<SlotFeature.Entry, Integer>();
+			for (final Object member : entries) {
+				final SlotFeature.Entry entry = (SlotFeature.Entry) member;
+				final SlotFeature.Entry first = new SlotFeature.Entry(entry.feature(), entry.value(), 0);
+				final int number = numbers.containsKey(first) ? numbers.get(first).intValue() + 1 : 0;
+				numbers.put(first, Integer.valueOf(number));
+				result.add(new SlotFeature.Entry(entry.feature(), entry.value(), number));
+			}
+			return result;
 		}
 
 		private void followOpposites(String id) {
@@ -813,7 +850,7 @@ public final class SlotMerge {
 			}
 		}
 
-		private void follow(String holder, SlotFeature feature, String follower) {
+		private void follow(String holder, SlotFeature feature, Object follower) {
 			if (reused.contains(holder)) {
 				return;
 			}
@@ -845,6 +882,11 @@ public final class SlotMerge {
 					result.list(id, feature, (source == null ? base : state(source)).list(id, feature));
 				} else if (feature.kind() == SlotFeature.Kind.MEMBERS) {
 					result.list(id, feature, ordered(Slot.order(id, feature), members(id, feature)));
+				} else if (feature.kind() == SlotFeature.Kind.ENTRIES) {
+					// the contained elements join them
+					for (final Object entry : members(id, feature)) {
+						follow(id, feature, entry);
+					}
 				}
 			}
 		}
@@ -853,9 +895,10 @@ public final class SlotMerge {
 		 * Whether a value stays: not if it is a reference to an element that does not exist. That is news only if a
 		 * side's own value is lost; the base's value went away with the deletion of its target.
 		 */
-		private boolean isKept(Slot slot, SlotFeature feature, Object value, boolean isNews) {
+		private boolean isKept(Slot slot, SlotFeature feature, Object member, boolean isNews) {
+			final Object value = target(member);
 			// a reference to something outside the project is not an id, and nothing here can delete its target
-			if (feature.reference() && value instanceof String) {
+			if (isReference(feature, member) && value instanceof String) {
 				if (!existing.contains(value)) {
 					if (isNews) {
 						removed.add(slot);
@@ -881,7 +924,7 @@ public final class SlotMerge {
 					final Slot slot = Slot.member(id, feature, member);
 					final Side source = only != null ? only : source(slot);
 					final SlotState decided = source == null ? base : state(source);
-					if (!members.contains(member) && decided.list(id, feature).contains(member)
+					if (!members.contains(member) && !isPlaced(member) && decided.list(id, feature).contains(member)
 						&& isKept(slot, feature, member, source != null)) {
 						members.add(member);
 					}
@@ -911,10 +954,10 @@ public final class SlotMerge {
 			}
 			insert(order, order(base, slot), members);
 			// moved here by the merge: in no version's list
-			final Set<String> rest = new TreeSet<String>();
+			final Set<Object> rest = new TreeSet<Object>(Comparator.comparing(Object::toString));
 			for (final Object member : members) {
 				if (!order.contains(member)) {
-					rest.add((String) member);
+					rest.add(member);
 				}
 			}
 			order.addAll(rest);

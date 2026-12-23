@@ -20,12 +20,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 
+import org.eclipse.emf.common.util.BasicEList;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.FeatureMap;
+import org.eclipse.emf.ecore.util.FeatureMapUtil;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectState.OutsideTarget;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -74,6 +79,8 @@ final class ProjectWriter {
 			for (final SlotFeature feature : to.features(id)) {
 				if (feature.kind() == SlotFeature.Kind.CONTAINS_MANY) {
 					contents(id).put(feature, to.list(id, feature));
+				} else if (feature.kind() == SlotFeature.Kind.ENTRIES) {
+					contents(id).put(feature, to.list(id, feature));
 				}
 			}
 			if (place.container() != null && place.feature().kind() == SlotFeature.Kind.CONTAINS_ONE) {
@@ -83,7 +90,7 @@ final class ProjectWriter {
 		// From the top down: a container is where it belongs before its contents are put there, so no element is ever
 		// put inside itself.
 		for (final Object root : to.roots()) {
-			place((String) root, null, null, null);
+			place((String) root, null, null, null, null);
 		}
 		for (final String id : to.elements()) {
 			if (!to.isSame(id, from)) {
@@ -115,16 +122,17 @@ final class ProjectWriter {
 
 	// ---- places ----
 
-	private void place(String id, EObject container, EStructuralFeature feature, EObject predecessor) {
+	private void place(String id, EObject container, EStructuralFeature feature, EStructuralFeature store,
+		EObject predecessor) {
 		final EObject element = objects.get(id);
 		if (element == null) {
 			final Map<EObject, ModelElementId> ids = new LinkedHashMap<EObject, ModelElementId>();
 			final EObject created = create(id, ids);
 			project.allocateModelElementIds(ids);
-			put(created, container, feature, predecessor);
+			put(created, container, feature, store, predecessor);
 		} else if (container == null ? element.eContainer() != project
 			: element.eContainer() != container || element.eContainingFeature() != feature) {
-			put(element, container, feature, predecessor);
+			put(element, container, feature, store, predecessor);
 		}
 		final Map<SlotFeature, List<Object>> children = contents.get(id);
 		if (children == null) {
@@ -133,15 +141,36 @@ final class ProjectWriter {
 		for (final Map.Entry<SlotFeature, List<Object>> entry : children.entrySet()) {
 			EObject previous = null;
 			for (final Object child : entry.getValue()) {
-				place((String) child, objects.get(id), features.feature(entry.getKey()), previous);
-				previous = objects.get(child);
+				final SlotFeature.Entry mapEntry = child instanceof SlotFeature.Entry ? (SlotFeature.Entry) child : null;
+				if (mapEntry != null && !mapEntry.isContainment()) {
+					continue;
+				}
+				final Object childId = mapEntry == null ? child : mapEntry.value();
+				place((String) childId, objects.get(id),
+					features.feature(mapEntry == null ? entry.getKey() : mapEntry.feature()),
+					mapEntry == null ? null : features.feature(entry.getKey()), previous);
+				previous = objects.get(childId);
 			}
 		}
 	}
 
-	private void put(EObject element, EObject container, EStructuralFeature feature, EObject predecessor) {
+	private void put(EObject element, EObject container, EStructuralFeature feature, EStructuralFeature store,
+		EObject predecessor) {
 		if (container == null) {
 			project.getModelElements().add(element);
+		} else if (store != null) {
+			if (element.eContainer() == container) {
+				// it changes its feature, maybe within the same map
+				project.getModelElements().add(element);
+			}
+			final FeatureMap map = (FeatureMap) container.eGet(store);
+			int index = 0;
+			for (int i = 0; i < map.size(); i++) {
+				if (predecessor != null && map.getValue(i) == predecessor) {
+					index = i + 1;
+				}
+			}
+			map.add(index, FeatureMapUtil.createEntry(feature, element));
 		} else if (feature.isMany()) {
 			insert(list(container, feature), element, predecessor);
 		} else {
@@ -163,6 +192,16 @@ final class ProjectWriter {
 			if (slotFeature.reference()) {
 				continue;
 			}
+			if (slotFeature.kind() == SlotFeature.Kind.ENTRIES) {
+				final FeatureMap map = (FeatureMap) element.eGet(features.feature(slotFeature));
+				for (final Object member : to.list(id, slotFeature)) {
+					final SlotFeature.Entry entry = (SlotFeature.Entry) member;
+					if (!entry.feature().reference()) {
+						map.add(createEntry(entry));
+					}
+				}
+				continue;
+			}
 			final EStructuralFeature feature = features.feature(slotFeature);
 			if (slotFeature.kind() == SlotFeature.Kind.VALUE) {
 				element.eSet(feature, ProjectState.attributeValue(to.value(id, slotFeature)));
@@ -177,6 +216,14 @@ final class ProjectWriter {
 			for (final Map.Entry<SlotFeature, List<Object>> entry : children.entrySet()) {
 				final EStructuralFeature feature = features.feature(entry.getKey());
 				for (final Object child : entry.getValue()) {
+					if (child instanceof SlotFeature.Entry) {
+						final SlotFeature.Entry mapEntry = (SlotFeature.Entry) child;
+						if (mapEntry.isContainment() && !objects.containsKey(mapEntry.value())) {
+							create((String) mapEntry.value(), ids);
+							((FeatureMap) element.eGet(feature)).add(createEntry(mapEntry));
+						}
+						continue;
+					}
 					if (objects.containsKey(child)) {
 						continue;
 					}
@@ -221,6 +268,9 @@ final class ProjectWriter {
 				break;
 			case LIST:
 				writeList(list(element, feature), values(id, slotFeature));
+				break;
+			case ENTRIES:
+				writeEntries(element, feature, slotFeature, to.list(id, slotFeature));
 				break;
 			default:
 				// contents are in place, and opposites follow the references
@@ -277,6 +327,49 @@ final class ProjectWriter {
 	}
 
 	/** The references to an element that is deleted at the end go away, and are recorded, with its deletion. */
+	/** Removes and adds entries; those that contain elements are in place. */
+	private void writeEntries(EObject element, EStructuralFeature feature, SlotFeature slotFeature,
+		List<Object> entries) {
+		final FeatureMap map = (FeatureMap) element.eGet(feature);
+		final List<Object> current = entries(element, feature, slotFeature);
+		final Set<Object> wanted = new HashSet<Object>(entries);
+		for (int i = current.size() - 1; i >= 0; i--) {
+			if (!((SlotFeature.Entry) current.get(i)).isContainment() && !wanted.contains(current.get(i))
+				&& !isToBeDeleted(map.getValue(i))) {
+				map.remove(i);
+				current.remove(i);
+			}
+		}
+		Object predecessor = null;
+		for (final Object member : entries) {
+			final SlotFeature.Entry entry = (SlotFeature.Entry) member;
+			if (!entry.isContainment() && !current.contains(entry)) {
+				final int index = predecessor == null ? 0 : current.indexOf(predecessor) + 1;
+				map.add(index, createEntry(entry));
+				current.add(index, entry);
+			}
+			predecessor = entry;
+		}
+	}
+
+	private List<Object> entries(EObject element, EStructuralFeature feature, SlotFeature slotFeature) {
+		return features.mapEntries(element, feature, slotFeature, new BiFunction<EStructuralFeature, Object, Object>() {
+			public Object apply(EStructuralFeature entryFeature, Object value) {
+				if (!(entryFeature instanceof EReference) || value == null) {
+					return ProjectState.fromAttribute(value);
+				}
+				final EObject target = (EObject) value;
+				final ModelElementId id = project.contains(target) ? project.getModelElementId(target) : null;
+				return id == null ? new OutsideTarget(target) : id.getId();
+			}
+		});
+	}
+
+	private FeatureMap.Entry createEntry(SlotFeature.Entry entry) {
+		return FeatureMapUtil.createEntry(features.feature(entry.feature()),
+			value(entry.value(), entry.feature().reference()));
+	}
+
 	private boolean isToBeDeleted(Object target) {
 		if (!(target instanceof EObject) || !project.contains((EObject) target)) {
 			return false;
@@ -304,13 +397,34 @@ final class ProjectWriter {
 	private void writeOrders(String id) {
 		final EObject element = objects.get(id);
 		for (final SlotFeature feature : to.features(id)) {
-			if (feature.kind() != SlotFeature.Kind.VALUE && feature.kind() != SlotFeature.Kind.LIST) {
+			if (feature.kind() == SlotFeature.Kind.ENTRIES) {
+				final EStructuralFeature mapFeature = features.feature(feature);
+				arrange(new Entries((FeatureMap) element.eGet(mapFeature), entries(element, mapFeature, feature)),
+					to.list(id, feature));
+			} else if (feature.kind() != SlotFeature.Kind.VALUE && feature.kind() != SlotFeature.Kind.LIST) {
 				arrange(list(element, features.feature(feature)), values(id, feature));
 			}
 		}
 	}
 
 	/** Puts the members of a list in order with the fewest moves. Other members stay where they are. */
+	/** The entries of a feature map in the form the merge knows them. Moving one moves the one in the map. */
+	private static final class Entries extends BasicEList<Object> {
+		private static final long serialVersionUID = 1L;
+		private final transient FeatureMap map;
+
+		Entries(FeatureMap map, List<Object> entries) {
+			super(entries);
+			this.map = map;
+		}
+
+		@Override
+		public Object move(int targetIndex, int sourceIndex) {
+			map.move(targetIndex, sourceIndex);
+			return super.move(targetIndex, sourceIndex);
+		}
+	}
+
 	static void arrange(EList<Object> list, List<Object> order) {
 		final Map<Object, Integer> positions = new HashMap<Object, Integer>();
 		for (int i = 0; i < list.size(); i++) {

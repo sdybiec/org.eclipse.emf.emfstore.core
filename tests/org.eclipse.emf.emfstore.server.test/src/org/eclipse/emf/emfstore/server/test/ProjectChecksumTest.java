@@ -121,9 +121,8 @@ public class ProjectChecksumTest {
 		assertComputedDirectly();
 	}
 
-	/** EMFStore gives elements contained through a feature map no ids. */
 	@Test
-	public void elementsContainedInAFeatureMapTakeACopy() throws SerializationException {
+	public void elementsContainedInAFeatureMapAreComputedDirectly() throws SerializationException {
 		final TestElement element = element("feature maps"); //$NON-NLS-1$
 		for (int i = 0; i < 3; i++) {
 			element.getFeatureMapEntries().add(FeatureMapUtil.createEntry(
@@ -132,7 +131,7 @@ public class ProjectChecksumTest {
 				TestmodelPackage.Literals.TEST_ELEMENT__FEATURE_MAP_REFERENCES2, element("second " + i))); //$NON-NLS-1$
 		}
 		project.addModelElement(element);
-		assertComputedWithCopy();
+		assertComputedDirectly();
 	}
 
 	@Test

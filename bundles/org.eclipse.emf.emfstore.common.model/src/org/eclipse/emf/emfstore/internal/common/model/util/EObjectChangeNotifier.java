@@ -21,7 +21,10 @@ import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.notify.Notifier;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EContentAdapter;
+import org.eclipse.emf.ecore.util.FeatureMap;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.impl.NotifiableIdEObjectCollectionImpl;
 
@@ -195,6 +198,10 @@ public class EObjectChangeNotifier extends EContentAdapter {
 		}
 
 		super.notifyChanged(notification);
+		if (!notification.isTouch() && FeatureMaps.isFeatureMap(feature)
+			&& !((EStructuralFeature) feature).isTransient()) {
+			handleFeatureMap(notification);
+		}
 
 		// detect if the notification is about a reference to an object outside of the collection => notify
 		// project
@@ -310,6 +317,34 @@ public class EObjectChangeNotifier extends EContentAdapter {
 	/**
 	 * @param notification
 	 */
+	/**
+	 * Elements in a feature map are contained and referenced by features that are transient, whose notifications are
+	 * left out, so the map's own notification adds and removes them.
+	 */
+	private void handleFeatureMap(Notification notification) {
+		if (notification.getEventType() == Notification.MOVE) {
+			return;
+		}
+		for (final FeatureMap.Entry entry : FeatureMaps.entriesIn(notification.getOldValue())) {
+			if (FeatureMaps.isContainment(entry) && entry.getValue() != null) {
+				final EReference opposite = ((EReference) entry.getEStructuralFeature()).getEOpposite();
+				if (opposite == null || opposite.isTransient()) {
+					removeAdapter((Notifier) entry.getValue());
+				}
+			}
+		}
+		for (final FeatureMap.Entry entry : FeatureMaps.entriesIn(notification.getNewValue())) {
+			if (!(entry.getEStructuralFeature() instanceof EReference) || entry.getValue() == null) {
+				continue;
+			}
+			if (FeatureMaps.isContainment(entry)) {
+				addAdapter((Notifier) entry.getValue());
+			} else if (!((EReference) entry.getEStructuralFeature()).isContainer()) {
+				handleSingleReference((EObject) entry.getValue());
+			}
+		}
+	}
+
 	private void handleContainer(Notification notification, EReference eReference) {
 		if (notification.getEventType() == Notification.SET) {
 			final Object newValue = notification.getNewValue();

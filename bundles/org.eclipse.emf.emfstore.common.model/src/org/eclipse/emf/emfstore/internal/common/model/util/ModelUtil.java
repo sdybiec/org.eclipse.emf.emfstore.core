@@ -63,6 +63,8 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPointException;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESPriorityComparator;
 import org.eclipse.emf.emfstore.common.model.ESSingletonIdResolver;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
 import org.eclipse.emf.emfstore.internal.common.model.AssociationClassElement;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
@@ -988,6 +990,7 @@ public final class ModelUtil {
 	public static void saveEObjectToResource(List<? extends EObject> eObjects, URI resourceURI,
 		Map<Object, Object> options) throws IOException {
 		final ResourceSet resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.createResource(resourceURI);
 		final EList<EObject> contents = resource.getContents();
 
@@ -1226,7 +1229,7 @@ public final class ModelUtil {
 					continue;
 				}
 
-				if (!containee.eContainingFeature().isTransient() || includeTransientContainments) {
+				if (includeTransientContainments || FeatureMaps.isSavedInContainer(containee)) {
 					final Set<EObject> elements = getAllContainedModelElements(containee, includeTransientContainments,
 						ignoreSingletonDatatypes);
 					result.add(containee);
@@ -1274,8 +1277,8 @@ public final class ModelUtil {
 		final List<EObject> result = new ArrayList<EObject>();
 		while (it.hasNext()) {
 			final EObject containee = it.next();
-			if (containee.eContainingFeature() != null && !containee.eContainingFeature().isTransient()
-				|| includeTransientContainments) {
+			if (includeTransientContainments
+				|| containee.eContainingFeature() != null && FeatureMaps.isSavedInContainer(containee)) {
 				result.add(containee);
 			}
 		}
@@ -1365,7 +1368,7 @@ public final class ModelUtil {
 
 		for (final EObject currentElement : modelElements) {
 
-			for (final EReference reference : currentElement.eClass().getEAllReferences()) {
+			for (final EReference reference : FeatureMaps.getReferences(currentElement)) {
 				final EClassifier eType = reference.getEType();
 				// sanity checks
 				if (reference.isContainer() || reference.isContainment() || !reference.isChangeable()

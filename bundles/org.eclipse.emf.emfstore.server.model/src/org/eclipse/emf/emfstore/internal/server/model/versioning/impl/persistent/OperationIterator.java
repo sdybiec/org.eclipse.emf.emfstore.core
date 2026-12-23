@@ -74,10 +74,9 @@ public class OperationIterator implements Iterator<AbstractOperation> {
 		try {
 			operation = operationEmitter.tryEmit();
 		} catch (final IOException ex) {
-			// TODO
-			// replace operations file
-			ex.printStackTrace();
-			operation = Optional.absent();
+			// stopping here as if the file had ended would silently drop this operation and all after it
+			close();
+			throw new IllegalStateException("Cannot read the operation file " + operationsFilePath, ex); //$NON-NLS-1$
 		}
 		if (!operation.isPresent()) {
 			close();

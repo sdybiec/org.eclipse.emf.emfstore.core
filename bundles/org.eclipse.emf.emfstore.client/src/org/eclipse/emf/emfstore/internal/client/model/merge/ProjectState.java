@@ -19,11 +19,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiFunction;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.FeatureMap;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
@@ -173,6 +177,13 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 					if (child != null) {
 						addContained((EObject) child, id, feature);
 					}
+				} else if (feature.kind() == SlotFeature.Kind.ENTRIES && element.eIsSet(entry.feature())) {
+					for (final FeatureMap.Entry mapEntry : (FeatureMap) element.eGet(entry.feature())) {
+						if (FeatureMaps.isContainment(mapEntry) && mapEntry.getValue() != null) {
+							addContained((EObject) mapEntry.getValue(), id,
+								features.entry(feature, mapEntry.getEStructuralFeature()));
+						}
+					}
 				}
 			}
 		}
@@ -222,10 +233,30 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 					}
 					builder.list(id, slotFeature, members);
 					break;
+				case ENTRIES:
+					if (element.eIsSet(feature)) {
+						addEntries(id, element, slotFeature, feature);
+					}
+					break;
 				default:
 					break;
 				}
 			}
+		}
+
+		private void addEntries(String id, EObject element, SlotFeature slotFeature, EStructuralFeature map) {
+			for (final FeatureMap.Entry entry : (FeatureMap) element.eGet(map)) {
+				if (!SlotFeatures.isSupportedEntry(element, entry.getEStructuralFeature())) {
+					unsupported = element.eClass().getName() + "." + entry.getEStructuralFeature().getName(); //$NON-NLS-1$
+				}
+			}
+			builder.list(id, slotFeature, features.mapEntries(element, map, slotFeature,
+				new BiFunction<EStructuralFeature, Object, Object>() {
+					public Object apply(EStructuralFeature feature, Object value) {
+						return feature instanceof EReference && value != null ? fromReference((EObject) value)
+							: fromAttribute(value);
+					}
+				}));
 		}
 
 		private Object fromReference(EObject target) {

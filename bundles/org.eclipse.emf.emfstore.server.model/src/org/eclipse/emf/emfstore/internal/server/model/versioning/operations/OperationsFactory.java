@@ -148,6 +148,24 @@ public interface OperationsFactory extends EFactory {
 	ModelElementGroup createModelElementGroup();
 
 	/**
+	 * Returns a new object of class '<em>FeatureMapOperation</em>'.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return a new object of class '<em>FeatureMapOperation</em>'.
+	 * @generated
+	 */
+	FeatureMapOperation createFeatureMapOperation();
+
+	/**
+	 * Returns a new object of class '<em>FeatureMapValue</em>'.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return a new object of class '<em>FeatureMapValue</em>'.
+	 * @generated
+	 */
+	FeatureMapValue createFeatureMapValue();
+
+	/**
 	 * Returns the package supported by this factory.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->

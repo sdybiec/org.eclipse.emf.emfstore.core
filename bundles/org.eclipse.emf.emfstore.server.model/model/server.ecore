@@ -305,6 +305,19 @@
         <eLiterals name="IS_UNSET" value="1"/>
         <eLiterals name="WAS_UNSET" value="2"/>
       </eClassifiers>
+      <eClassifiers xsi:type="ecore:EClass" name="FeatureMapOperation" eSuperTypes="#//versioning/operations/ReferenceOperation">
+        <eStructuralFeatures xsi:type="ecore:EReference" name="oldValues" upperBound="-1"
+            eType="#//versioning/operations/FeatureMapValue" containment="true" resolveProxies="false"/>
+        <eStructuralFeatures xsi:type="ecore:EReference" name="newValues" upperBound="-1"
+            eType="#//versioning/operations/FeatureMapValue" containment="true" resolveProxies="false"/>
+      </eClassifiers>
+      <eClassifiers xsi:type="ecore:EClass" name="FeatureMapValue">
+        <eStructuralFeatures xsi:type="ecore:EAttribute" name="index" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+        <eStructuralFeatures xsi:type="ecore:EAttribute" name="entryFeature" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+        <eStructuralFeatures xsi:type="ecore:EAttribute" name="value" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+        <eStructuralFeatures xsi:type="ecore:EAttribute" name="elementId" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+        <eStructuralFeatures xsi:type="ecore:EAttribute" name="containment" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
+      </eClassifiers>
       <eSubpackages name="semantic" nsURI="http://eclipse.org/emf/emfstore/server/model/versioning/operations/semantic"
           nsPrefix="org.eclipse.emf.emfstore.internal.server.model.versioning.operations.semantic">
         <eClassifiers xsi:type="ecore:EClass" name="SemanticCompositeOperation" abstract="true"

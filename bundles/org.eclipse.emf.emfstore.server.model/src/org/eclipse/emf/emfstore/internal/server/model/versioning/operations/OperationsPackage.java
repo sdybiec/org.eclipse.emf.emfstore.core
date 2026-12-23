@@ -1564,6 +1564,186 @@ public interface OperationsPackage extends EPackage {
 	int EOBJECT_TO_MODEL_ELEMENT_ID_MAP_FEATURE_COUNT = 2;
 
 	/**
+	 * The meta object id for the '{@link FeatureMapOperation <em>Feature Map Operation</em>}' class.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION = 17;
+
+	/**
+	 * The feature id for the '<em><b>identifier</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__IDENTIFIER = REFERENCE_OPERATION__IDENTIFIER;
+
+	/**
+	 * The feature id for the '<em><b>modelElementId</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__MODEL_ELEMENT_ID = REFERENCE_OPERATION__MODEL_ELEMENT_ID;
+
+	/**
+	 * The feature id for the '<em><b>accepted</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__ACCEPTED = REFERENCE_OPERATION__ACCEPTED;
+
+	/**
+	 * The feature id for the '<em><b>clientDate</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__CLIENT_DATE = REFERENCE_OPERATION__CLIENT_DATE;
+
+	/**
+	 * The feature id for the '<em><b>featureName</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__FEATURE_NAME = REFERENCE_OPERATION__FEATURE_NAME;
+
+	/**
+	 * The feature id for the '<em><b>unset</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__UNSET = REFERENCE_OPERATION__UNSET;
+
+	/**
+	 * The feature id for the '<em><b>bidirectional</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__BIDIRECTIONAL = REFERENCE_OPERATION__BIDIRECTIONAL;
+
+	/**
+	 * The feature id for the '<em><b>oppositeFeatureName</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__OPPOSITE_FEATURE_NAME = REFERENCE_OPERATION__OPPOSITE_FEATURE_NAME;
+
+	/**
+	 * The feature id for the '<em><b>containmentType</b></em>' feature.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__CONTAINMENT_TYPE = REFERENCE_OPERATION__CONTAINMENT_TYPE;
+
+	/**
+	 * The feature id for the '<em><b>Old Values</b></em>' containment reference list.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__OLD_VALUES = REFERENCE_OPERATION_FEATURE_COUNT + 0;
+
+	/**
+	 * The feature id for the '<em><b>New Values</b></em>' containment reference list.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION__NEW_VALUES = REFERENCE_OPERATION_FEATURE_COUNT + 1;
+
+	/**
+	 * The number of structural features of the '<em>Feature Map Operation</em>' class.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_OPERATION_FEATURE_COUNT = REFERENCE_OPERATION_FEATURE_COUNT + 2;
+
+	/**
+	 * The meta object id for the '{@link FeatureMapValue <em>Feature Map Value</em>}' class.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_VALUE = 18;
+
+	/**
+	 * The feature id for the '<em><b>Index</b></em>' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_VALUE__INDEX = 0;
+
+	/**
+	 * The feature id for the '<em><b>EntryFeature</b></em>' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_VALUE__ENTRY_FEATURE = 1;
+
+	/**
+	 * The feature id for the '<em><b>Value</b></em>' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_VALUE__VALUE = 2;
+
+	/**
+	 * The feature id for the '<em><b>ElementId</b></em>' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_VALUE__ELEMENT_ID = 3;
+
+	/**
+	 * The feature id for the '<em><b>Containment</b></em>' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_VALUE__CONTAINMENT = 4;
+
+	/**
+	 * The number of structural features of the '<em>Feature Map Value</em>' class.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int FEATURE_MAP_VALUE_FEATURE_COUNT = 5;
+
+	/**
 	 * The meta object id for the '
 	 * {@link org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ContainmentType
 	 * <em>Containment Type</em>}' enum.
@@ -1574,7 +1754,7 @@ public interface OperationsPackage extends EPackage {
 	 * @see org.eclipse.emf.emfstore.internal.server.model.versioning.operations.impl.OperationsPackageImpl#getContainmentType()
 	 * @generated
 	 */
-	int CONTAINMENT_TYPE = 17;
+	int CONTAINMENT_TYPE = 19;
 
 	/**
 	 * The meta object id for the '{@link org.eclipse.emf.emfstore.internal.server.model.versioning.operations.UnsetType
@@ -1586,7 +1766,7 @@ public interface OperationsPackage extends EPackage {
 	 * @see org.eclipse.emf.emfstore.internal.server.model.versioning.operations.impl.OperationsPackageImpl#getUnsetType()
 	 * @generated
 	 */
-	int UNSET_TYPE = 18;
+	int UNSET_TYPE = 20;
 
 	/**
 	 * Returns the meta object for class '
@@ -2389,6 +2569,87 @@ public interface OperationsPackage extends EPackage {
 	EReference getEObjectToModelElementIdMap_Value();
 
 	/**
+	 * Returns the meta object for class '{@link FeatureMapOperation}'.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the class.
+	 * @generated
+	 */
+	EClass getFeatureMapOperation();
+
+	/**
+	 * Returns the meta object for the feature '<em>OldValues</em>' of {@link FeatureMapOperation}.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the feature.
+	 * @generated
+	 */
+	EReference getFeatureMapOperation_OldValues();
+
+	/**
+	 * Returns the meta object for the feature '<em>NewValues</em>' of {@link FeatureMapOperation}.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the feature.
+	 * @generated
+	 */
+	EReference getFeatureMapOperation_NewValues();
+
+	/**
+	 * Returns the meta object for class '{@link FeatureMapValue}'.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the class.
+	 * @generated
+	 */
+	EClass getFeatureMapValue();
+
+	/**
+	 * Returns the meta object for the feature '<em>Index</em>' of {@link FeatureMapValue}.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the feature.
+	 * @generated
+	 */
+	EAttribute getFeatureMapValue_Index();
+
+	/**
+	 * Returns the meta object for the feature '<em>EntryFeature</em>' of {@link FeatureMapValue}.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the feature.
+	 * @generated
+	 */
+	EAttribute getFeatureMapValue_EntryFeature();
+
+	/**
+	 * Returns the meta object for the feature '<em>Value</em>' of {@link FeatureMapValue}.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the feature.
+	 * @generated
+	 */
+	EAttribute getFeatureMapValue_Value();
+
+	/**
+	 * Returns the meta object for the feature '<em>ElementId</em>' of {@link FeatureMapValue}.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the feature.
+	 * @generated
+	 */
+	EAttribute getFeatureMapValue_ElementId();
+
+	/**
+	 * Returns the meta object for the feature '<em>Containment</em>' of {@link FeatureMapValue}.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the feature.
+	 * @generated
+	 */
+	EAttribute getFeatureMapValue_Containment();
+
+	/**
 	 * Returns the meta object for enum '
 	 * {@link org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ContainmentType
 	 * <em>Containment Type</em>}'. <!-- begin-user-doc --> <!-- end-user-doc
@@ -3029,6 +3290,78 @@ public interface OperationsPackage extends EPackage {
 		 * @generated
 		 */
 		EReference EOBJECT_TO_MODEL_ELEMENT_ID_MAP__VALUE = eINSTANCE.getEObjectToModelElementIdMap_Value();
+
+		/**
+		 * The meta object literal for the '{@link FeatureMapOperation}' class.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EClass FEATURE_MAP_OPERATION = eINSTANCE.getFeatureMapOperation();
+
+		/**
+		 * The meta object literal for the '<em><b>OldValues</b></em>' feature.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EReference FEATURE_MAP_OPERATION__OLD_VALUES = eINSTANCE.getFeatureMapOperation_OldValues();
+
+		/**
+		 * The meta object literal for the '<em><b>NewValues</b></em>' feature.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EReference FEATURE_MAP_OPERATION__NEW_VALUES = eINSTANCE.getFeatureMapOperation_NewValues();
+
+		/**
+		 * The meta object literal for the '{@link FeatureMapValue}' class.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EClass FEATURE_MAP_VALUE = eINSTANCE.getFeatureMapValue();
+
+		/**
+		 * The meta object literal for the '<em><b>Index</b></em>' feature.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EAttribute FEATURE_MAP_VALUE__INDEX = eINSTANCE.getFeatureMapValue_Index();
+
+		/**
+		 * The meta object literal for the '<em><b>EntryFeature</b></em>' feature.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EAttribute FEATURE_MAP_VALUE__ENTRY_FEATURE = eINSTANCE.getFeatureMapValue_EntryFeature();
+
+		/**
+		 * The meta object literal for the '<em><b>Value</b></em>' feature.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EAttribute FEATURE_MAP_VALUE__VALUE = eINSTANCE.getFeatureMapValue_Value();
+
+		/**
+		 * The meta object literal for the '<em><b>ElementId</b></em>' feature.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EAttribute FEATURE_MAP_VALUE__ELEMENT_ID = eINSTANCE.getFeatureMapValue_ElementId();
+
+		/**
+		 * The meta object literal for the '<em><b>Containment</b></em>' feature.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EAttribute FEATURE_MAP_VALUE__CONTAINMENT = eINSTANCE.getFeatureMapValue_Containment();
 
 		/**
 		 * The meta object literal for the '

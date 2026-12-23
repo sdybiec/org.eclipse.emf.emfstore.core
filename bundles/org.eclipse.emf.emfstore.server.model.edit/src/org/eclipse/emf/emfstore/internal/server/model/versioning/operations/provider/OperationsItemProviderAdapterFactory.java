@@ -448,6 +448,48 @@ public class OperationsItemProviderAdapterFactory extends OperationsAdapterFacto
 	}
 
 	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	protected FeatureMapOperationItemProvider featureMapOperationItemProvider;
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	@Override
+	public Adapter createFeatureMapOperationAdapter() {
+		if (featureMapOperationItemProvider == null) {
+			featureMapOperationItemProvider = new FeatureMapOperationItemProvider(this);
+		}
+
+		return featureMapOperationItemProvider;
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	protected FeatureMapValueItemProvider featureMapValueItemProvider;
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	@Override
+	public Adapter createFeatureMapValueAdapter() {
+		if (featureMapValueItemProvider == null) {
+			featureMapValueItemProvider = new FeatureMapValueItemProvider(this);
+		}
+
+		return featureMapValueItemProvider;
+	}
+
+	/**
 	 * This returns the root adapter factory that contains this factory. <!--
 	 * begin-user-doc --> <!-- end-user-doc -->
 	 *
@@ -588,6 +630,12 @@ public class OperationsItemProviderAdapterFactory extends OperationsAdapterFacto
 		}
 		if (eObjectToModelElementIdMapItemProvider != null) {
 			eObjectToModelElementIdMapItemProvider.dispose();
+		}
+		if (featureMapOperationItemProvider != null) {
+			featureMapOperationItemProvider.dispose();
+		}
+		if (featureMapValueItemProvider != null) {
+			featureMapValueItemProvider.dispose();
 		}
 	}
 

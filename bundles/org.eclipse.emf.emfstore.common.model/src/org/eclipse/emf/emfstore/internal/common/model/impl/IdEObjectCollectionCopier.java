@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 
@@ -54,7 +55,7 @@ public class IdEObjectCollectionCopier extends Copier {
 			return copiedProject;
 		}
 
-		if (eObject.eContainingFeature() != null && eObject.eContainingFeature().isTransient()) {
+		if (!FeatureMaps.isSavedInContainer(eObject)) {
 			return copiedEObject;
 		}
 

@@ -45,6 +45,7 @@ import org.eclipse.emf.common.notify.impl.NotificationImpl;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature.Setting;
 import org.eclipse.emf.ecore.change.ChangeDescription;
 import org.eclipse.emf.ecore.change.util.ChangeRecorder;
@@ -101,6 +102,8 @@ import org.eclipse.emf.emfstore.internal.client.observers.DeleteProjectSpaceObse
 import org.eclipse.emf.emfstore.internal.client.properties.PropertyManager;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.ExtensionRegistry;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdentifiableElementImpl;
@@ -1068,6 +1071,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public void importLocalChanges(String fileName) throws IOException {
 
 		final ResourceSetImpl resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.getResource(URI.createFileURI(fileName), true);
 		final EList<EObject> directContents = resource.getContents();
 		// sanity check
@@ -1263,7 +1267,14 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		}
 
 		if (useCrossReferenceAdapter) {
-			crossReferenceAdapter = new ECrossReferenceAdapter();
+			crossReferenceAdapter = new ECrossReferenceAdapter() {
+				@Override
+				protected boolean isIncluded(EReference reference) {
+					// a reference kept in a feature map is derived from it, but nothing else leads to its target
+					return super.isIncluded(reference)
+						|| reference.getEOpposite() == null && FeatureMaps.getStore(reference) != null;
+				}
+			};
 			getProject().eAdapters().add(crossReferenceAdapter);
 		}
 	}

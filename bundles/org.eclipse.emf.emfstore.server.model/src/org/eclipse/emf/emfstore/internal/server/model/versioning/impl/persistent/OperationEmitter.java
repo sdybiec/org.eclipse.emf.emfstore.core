@@ -29,15 +29,18 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EFactory;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.XMLParserPool;
 import org.eclipse.emf.ecore.xmi.XMLResource;
+import org.eclipse.emf.ecore.xmi.impl.XMILoadImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMLHelperImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMLLoadImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMLParserPoolImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMLResourceImpl;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
@@ -118,7 +121,8 @@ public class OperationEmitter implements Closeable {
 		if (object instanceof AbstractOperation) {
 			return Optional.of((AbstractOperation) object);
 		}
-		return Optional.absent();
+		// stopping here as if the file had ended would silently drop this operation and all after it
+		throw new IOException("The operation file contains something that is not an operation: " + object); //$NON-NLS-1$
 	}
 
 	private List<String> readForward() throws IOException {
@@ -170,7 +174,15 @@ public class OperationEmitter implements Closeable {
 		final ResourceSet resourceSet = new ResourceSetImpl();
 		final Resource resource = resourceSet.createResource(VIRTUAL_URI);
 		((XMLResourceImpl) resource).setIntrinsicIDToEObjectMap(Maps.<String, EObject> newLinkedHashMap());
-		final XMLLoadImpl load = new XMLLoadImpl(new XMLHelperImpl() {
+		// the XMI reader also reads links, which entries of feature maps are written as
+		final XMLLoadImpl load = new XMILoadImpl(new XMLHelperImpl() {
+			@Override
+			public void setValue(EObject object, EStructuralFeature feature, Object value, int position) {
+				if (!FeatureMapResource.addEntry(object, feature, value)) {
+					super.setValue(object, feature, value, position);
+				}
+			}
+
 			@Override
 			protected Object createFromString(EFactory eFactory, EDataType eDataType, String value) {
 				// operations can come from other clients: decode Java-serialized values through the filter

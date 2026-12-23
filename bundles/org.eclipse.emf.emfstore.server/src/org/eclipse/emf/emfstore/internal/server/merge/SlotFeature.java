@@ -19,7 +19,28 @@ package org.eclipse.emf.emfstore.internal.server.merge;
  * @param exclusive whether at most one element may have a given value, as for a one-to-one opposite reference
  * @param opposite for {@link Kind#OPPOSITE_MANY}, the name of the feature that holds the references; else {@code null}
  */
-public record SlotFeature(String name, Kind kind, boolean reference, boolean exclusive, String opposite) {
+public record SlotFeature(String name, Kind kind, boolean reference, boolean exclusive, String opposite,
+	SlotFeature map) {
+
+	/**
+	 * One entry of a feature map, which is a member of the map's list.
+	 *
+	 * @param feature the feature the entry is for, created with {@link SlotFeature#entry(String, boolean, boolean, SlotFeature)}
+	 * @param value the attribute value, or the id of the element
+	 * @param occurrence how many equal entries come before it in the map
+	 */
+	public record Entry(SlotFeature feature, Object value, int occurrence) {
+
+		/** @return whether the entry contains its element, so that the element's place decides about the entry */
+		public boolean isContainment() {
+			return feature.kind() == Kind.CONTAINS_MANY;
+		}
+
+		@Override
+		public String toString() {
+			return feature + ":" + value + (occurrence == 0 ? "" : "#" + occurrence); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		}
+	}
 
 	/** How a feature's value splits into slots. */
 	public enum Kind {
@@ -34,7 +55,12 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 		/** Holds contained elements; their places are the slots, and there is one for the order. */
 		CONTAINS_MANY,
 		/** The other end of a reference; that reference has the slots, and there is one here for the order. */
-		OPPOSITE_MANY
+		OPPOSITE_MANY,
+		/**
+		 * A feature map: one slot per {@link Entry} that is not a containment and one for the order of all entries. The
+		 * places of contained elements are the slots of the others.
+		 */
+		ENTRIES
 	}
 
 	/**
@@ -42,7 +68,7 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 * @return a single-valued attribute
 	 */
 	public static SlotFeature attribute(String name) {
-		return new SlotFeature(name, Kind.VALUE, false, false, null);
+		return new SlotFeature(name, Kind.VALUE, false, false, null, null);
 	}
 
 	/**
@@ -50,7 +76,7 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 * @return a single-valued reference that is not a containment
 	 */
 	public static SlotFeature reference(String name) {
-		return new SlotFeature(name, Kind.VALUE, true, false, null);
+		return new SlotFeature(name, Kind.VALUE, true, false, null, null);
 	}
 
 	/**
@@ -58,15 +84,15 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 * @return the primary side of a one-to-one reference
 	 */
 	public static SlotFeature exclusiveReference(String name) {
-		return new SlotFeature(name, Kind.VALUE, true, true, null);
+		return new SlotFeature(name, Kind.VALUE, true, true, null, null);
 	}
 
 	/**
 	 * @param name the feature's name
-	 * @return a multi-valued unique attribute, or a feature map with its entries as members
+	 * @return a multi-valued unique attribute
 	 */
 	public static SlotFeature attributes(String name) {
-		return new SlotFeature(name, Kind.MEMBERS, false, false, null);
+		return new SlotFeature(name, Kind.MEMBERS, false, false, null, null);
 	}
 
 	/**
@@ -74,7 +100,7 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 * @return a multi-valued reference that is not a containment
 	 */
 	public static SlotFeature references(String name) {
-		return new SlotFeature(name, Kind.MEMBERS, true, false, null);
+		return new SlotFeature(name, Kind.MEMBERS, true, false, null, null);
 	}
 
 	/**
@@ -82,7 +108,7 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 * @return a multi-valued attribute that may have duplicates
 	 */
 	public static SlotFeature list(String name) {
-		return new SlotFeature(name, Kind.LIST, false, false, null);
+		return new SlotFeature(name, Kind.LIST, false, false, null, null);
 	}
 
 	/**
@@ -90,7 +116,26 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 * @return a containment with room for one element
 	 */
 	public static SlotFeature containsOne(String name) {
-		return new SlotFeature(name, Kind.CONTAINS_ONE, true, false, null);
+		return new SlotFeature(name, Kind.CONTAINS_ONE, true, false, null, null);
+	}
+
+	/**
+	 * @param name the feature's name
+	 * @return a feature map
+	 */
+	public static SlotFeature entries(String name) {
+		return new SlotFeature(name, Kind.ENTRIES, false, false, null, null);
+	}
+
+	/**
+	 * @param name the feature's name
+	 * @param reference whether the entries hold elements
+	 * @param containment whether they contain them
+	 * @param map the feature map
+	 * @return a feature with many values that are entries of a feature map
+	 */
+	public static SlotFeature entry(String name, boolean reference, boolean containment, SlotFeature map) {
+		return new SlotFeature(name, containment ? Kind.CONTAINS_MANY : Kind.MEMBERS, reference, false, null, map);
 	}
 
 	/**
@@ -98,7 +143,7 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 * @return a containment with room for many elements
 	 */
 	public static SlotFeature containsMany(String name) {
-		return new SlotFeature(name, Kind.CONTAINS_MANY, true, false, null);
+		return new SlotFeature(name, Kind.CONTAINS_MANY, true, false, null, null);
 	}
 
 	/**
@@ -107,7 +152,7 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 * @return the multi-valued other end of a reference
 	 */
 	public static SlotFeature oppositeMany(String name, String opposite) {
-		return new SlotFeature(name, Kind.OPPOSITE_MANY, true, false, opposite);
+		return new SlotFeature(name, Kind.OPPOSITE_MANY, true, false, opposite, null);
 	}
 
 	@Override

@@ -211,12 +211,13 @@ public final class SlotState {
 			place(id, new Place(container, feature));
 			if (feature.kind() == SlotFeature.Kind.CONTAINS_MANY) {
 				final Map<SlotFeature, List<Object>> lists = elements.get(container).lists();
-				List<Object> siblings = lists.get(feature);
+				final SlotFeature list = feature.map() == null ? feature : feature.map();
+				List<Object> siblings = lists.get(list);
 				if (siblings == null) {
 					siblings = new ArrayList<Object>();
-					lists.put(feature, siblings);
+					lists.put(list, siblings);
 				}
-				siblings.add(id);
+				siblings.add(feature.map() == null ? id : new SlotFeature.Entry(feature, id, 0));
 			}
 			return this;
 		}

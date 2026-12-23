@@ -16,9 +16,14 @@ import java.util.Date;
 import java.util.List;
 
 import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
@@ -27,6 +32,8 @@ import org.eclipse.emf.emfstore.internal.common.model.util.NotificationInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ContainmentType;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeMoveOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeOperation;
@@ -71,6 +78,10 @@ public final class NotificationToOperationConverter {
 
 		if (n.isTouch() || n.isTransient() || !n.isValid()) {
 			return null;
+		}
+
+		if (FeatureMaps.isFeatureMap(n.getFeature())) {
+			return handleFeatureMap(n);
 		}
 
 		switch (n.getEventType()) {
@@ -123,6 +134,98 @@ public final class NotificationToOperationConverter {
 	}
 
 	// END COMPLEX CODE
+
+	private AbstractOperation handleFeatureMap(NotificationInfo n) {
+		final EObject owner = n.getNotifierModelElement();
+		final FeatureMapOperation operation = createFeatureMapOperation(project, owner, n.getAttribute());
+		final int position = Math.max(n.getPosition(), 0);
+		if (n.isMoveEvent()) {
+			final FeatureMap.Entry entry = (FeatureMap.Entry) n.getNewValue();
+			addValue(project, operation, operation.getOldValues(), owner, (Integer) n.getOldValue(), entry);
+			addValue(project, operation, operation.getNewValues(), owner, position, entry);
+		} else {
+			int index = 0;
+			for (final FeatureMap.Entry entry : FeatureMaps.entriesIn(n.getOldValue())) {
+				addValue(project, operation, operation.getOldValues(), owner,
+					n.getNewValue() instanceof int[] ? ((int[]) n.getNewValue())[index] : position + index, entry);
+				index++;
+			}
+			index = 0;
+			for (final FeatureMap.Entry entry : FeatureMaps.entriesIn(n.getNewValue())) {
+				addValue(project, operation, operation.getNewValues(), owner, position + index, entry);
+				index++;
+			}
+		}
+		// references to elements outside of the project are not tracked
+		return operation.getOldValues().isEmpty() && operation.getNewValues().isEmpty() ? null : operation;
+	}
+
+	/**
+	 * Creates an operation for a change to a feature map, without any values yet.
+	 *
+	 * @param collection the collection the element is in
+	 * @param owner the element with the feature map
+	 * @param map the feature map
+	 * @return the operation
+	 */
+	public static FeatureMapOperation createFeatureMapOperation(IdEObjectCollectionImpl collection, EObject owner,
+		EAttribute map) {
+		final FeatureMapOperation operation = OperationsFactory.eINSTANCE.createFeatureMapOperation();
+		setCommonValues(collection, operation, owner);
+		operation.setFeatureName(map.getName());
+		return operation;
+	}
+
+	/**
+	 * Adds an entry to the old or the new values of an operation, in order of index. An entry that refers to an element
+	 * outside of the project is left out.
+	 *
+	 * @param collection the collection the owner is in
+	 * @param operation the operation
+	 * @param values its old or its new values
+	 * @param owner the element with the feature map
+	 * @param index the position of the entry
+	 * @param entry the entry
+	 */
+	public static void addValue(IdEObjectCollectionImpl collection, FeatureMapOperation operation,
+		List<FeatureMapValue> values, EObject owner, int index, FeatureMap.Entry entry) {
+		final EStructuralFeature feature = entry.getEStructuralFeature();
+		final FeatureMapValue value = OperationsFactory.eINSTANCE.createFeatureMapValue();
+		value.setIndex(index);
+		value.setEntryFeature(FeatureMaps.nameOf(owner.eClass(), feature));
+		if (feature instanceof EAttribute) {
+			value.setValue(entry.getValue() == null ? null
+				: EcoreUtil.convertToString(((EAttribute) feature).getEAttributeType(), entry.getValue()));
+		} else {
+			final EObject element = (EObject) entry.getValue();
+			ModelElementId id = collection.getModelElementId(element);
+			if (id == null) {
+				id = collection.getDeletedModelElementId(element);
+			}
+			if (id == null) {
+				if (element != null && ModelUtil.getProject(element) == collection) {
+					throw new IllegalStateException(
+						Messages.NotificationToOperationConverter_Element_Has_No_ID + element);
+				}
+				return;
+			}
+			value.setElementId(id.getId());
+			final EReference reference = (EReference) feature;
+			if (reference.isContainment()) {
+				value.setContainment(true);
+				operation.setContainmentType(ContainmentType.CONTAINMENT);
+			}
+			if (reference.getEOpposite() != null) {
+				operation.setBidirectional(true);
+				operation.setOppositeFeatureName(reference.getEOpposite().getName());
+			}
+		}
+		int place = values.size();
+		while (place > 0 && values.get(place - 1).getIndex() > index) {
+			place--;
+		}
+		values.add(place, value);
+	}
 
 	@SuppressWarnings("unchecked")
 	private AbstractOperation handleMultiAttribute(NotificationInfo n) {

@@ -22,12 +22,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.FeatureMap;
+import org.eclipse.emf.ecore.xmi.XMLHelper;
 import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.XMLHelperImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMLSaveImpl;
+import org.eclipse.emf.ecore.xml.type.XMLTypePackage;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
@@ -114,7 +122,7 @@ public final class OperationFileWriter implements Closeable {
 		resource.getContents().add(operation);
 
 		out.write(bytes(XmlTags.OPERATIONS_START_TAG + XmlTags.NEWLINE));
-		final XMLSaveImpl save = new XMLSaveImpl(new XMLHelperImpl((XMLResource) resource));
+		final XMLSaveImpl save = new Save(new XMLHelperImpl((XMLResource) resource));
 		save.save((XMLResource) resource, new FilterOutputStream(out) {
 			@Override
 			public void write(byte[] bytes, int offset, int length) throws IOException {
@@ -139,5 +147,35 @@ public final class OperationFileWriter implements Closeable {
 
 	private static byte[] bytes(String s) {
 		return s.getBytes(StandardCharsets.UTF_8);
+	}
+
+	/** Writes feature maps as {@link FeatureMapResource} does, in the format of this file, which is not XMI. */
+	private static final class Save extends XMLSaveImpl {
+
+		Save(XMLHelper helper) {
+			super(helper);
+		}
+
+		@Override
+		protected boolean saveElementFeatureMap(EObject owner, EStructuralFeature map) {
+			final FeatureMap entries = (FeatureMap) helper.getValue(owner, map);
+			for (final FeatureMap.Entry entry : entries) {
+				final EStructuralFeature feature = entry.getEStructuralFeature();
+				if (FeatureMapResource.isText(owner, entry)) {
+					doc.saveDataValueElement(helper.getQName(map),
+						getDatatypeValue(FeatureMapResource.toText(owner, entry),
+							XMLTypePackage.Literals.XML_TYPE_DOCUMENT_ROOT__CDATA, false));
+				} else if (entry.getValue() == null) {
+					saveNil(owner, feature);
+				} else if (!(feature instanceof EReference)) {
+					saveElement(owner, entry.getValue(), feature);
+				} else if (((EReference) feature).isContainment()) {
+					saveElement((InternalEObject) entry.getValue(), feature);
+				} else {
+					saveHref((EObject) entry.getValue(), feature);
+				}
+			}
+			return !entries.isEmpty();
+		}
 	}
 }

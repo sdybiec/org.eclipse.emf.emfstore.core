@@ -17,9 +17,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.merge.Slot;
@@ -28,6 +31,8 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Abst
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeMoveOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeOperation;
@@ -111,7 +116,9 @@ final class OperationSlots {
 			return;
 		}
 		final SlotFeature slotFeature = features.of(feature);
-		if (feature instanceof EReference) {
+		if (operation instanceof FeatureMapOperation) {
+			addEntries((FeatureMapOperation) operation, id, eClass, slotFeature, slots);
+		} else if (feature instanceof EReference) {
 			addReference(operation, id, (EReference) feature, slotFeature, slots);
 		} else if (slotFeature == null) {
 			return;
@@ -122,6 +129,34 @@ final class OperationSlots {
 		} else {
 			for (final Object value : attributeValues(operation)) {
 				slots.add(Slot.member(id, slotFeature, ProjectState.fromAttribute(value)));
+			}
+		}
+	}
+
+	private void addEntries(FeatureMapOperation operation, String id, EClass eClass, SlotFeature map, Set<Slot> slots) {
+		if (map == null) {
+			return;
+		}
+		if (operation.isMove()) {
+			slots.add(Slot.order(id, map));
+			return;
+		}
+		final List<FeatureMapValue> values = new ArrayList<FeatureMapValue>(operation.getOldValues());
+		values.addAll(operation.getNewValues());
+		for (final FeatureMapValue value : values) {
+			final EStructuralFeature feature = FeatureMaps.featureOf(eClass, value.getEntryFeature());
+			if (value.isContainment()) {
+				slots.add(Slot.place(value.getElementId()));
+			} else if (feature != null) {
+				final Object content = value.getElementId() != null ? value.getElementId()
+					: ProjectState.fromAttribute(value.getValue() == null ? null
+						: EcoreUtil.createFromString(((EAttribute) feature).getEAttributeType(), value.getValue()));
+				final SlotFeature entryFeature = features.entry(map, feature);
+				final int last = features.lastOccurrence(new SlotFeature.Entry(entryFeature, content, 0));
+				for (int i = 0; i <= last; i++) {
+					// the operation does not say which of several equal entries it changes
+					slots.add(Slot.member(id, map, new SlotFeature.Entry(entryFeature, content, i)));
+				}
 			}
 		}
 	}

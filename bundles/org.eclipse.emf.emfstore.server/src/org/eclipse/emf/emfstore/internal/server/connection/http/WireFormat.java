@@ -61,7 +61,7 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.XMLHelper;
 import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIHelperImpl;
-import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
@@ -768,7 +768,7 @@ public final class WireFormat {
 	 */
 	private static void writeEObjectXmi(DataOutputStream out, EObject value) throws IOException {
 		final EObject source = value;
-		final XMIResource resource = new XMIResourceImpl(ModelUtil.VIRTUAL_URI);
+		final XMIResource resource = new FeatureMapResource(ModelUtil.VIRTUAL_URI);
 		new ResourceSetImpl().getResources().add(resource);
 		final EObject copy = ModelUtil.clone(source);
 		resource.getContents().add(copy);
@@ -798,10 +798,17 @@ public final class WireFormat {
 
 	private static EObject readEObjectXmi(DataInputStream in) throws IOException {
 		final ChunkedInputStream frames = new ChunkedInputStream(in);
-		final XMIResource resource = new XMIResourceImpl(ModelUtil.VIRTUAL_URI) {
+		final XMIResource resource = new FeatureMapResource(ModelUtil.VIRTUAL_URI) {
 			@Override
 			protected XMLHelper createXMLHelper() {
 				return new XMIHelperImpl(this) {
+					@Override
+					public void setValue(EObject object, EStructuralFeature feature, Object value, int position) {
+						if (!addEntry(object, feature, value)) {
+							super.setValue(object, feature, value, position);
+						}
+					}
+
 					@Override
 					protected Object createFromString(EFactory eFactory, EDataType eDataType, String value) {
 						if (SerializationFilter.isSerialized(eDataType, value)) {

@@ -22,6 +22,8 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Abst
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ModelElementGroup;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeMoveOperation;
@@ -361,6 +363,34 @@ public class OperationsSwitch<T> {
 			}
 			return result;
 		}
+		case OperationsPackage.FEATURE_MAP_OPERATION: {
+			final FeatureMapOperation featureMapOperation = (FeatureMapOperation) theEObject;
+			T result = caseFeatureMapOperation(featureMapOperation);
+			if (result == null) {
+				result = caseReferenceOperation(featureMapOperation);
+			}
+			if (result == null) {
+				result = caseFeatureOperation(featureMapOperation);
+			}
+			if (result == null) {
+				result = caseAbstractOperation(featureMapOperation);
+			}
+			if (result == null) {
+				result = caseIdentifiableElement(featureMapOperation);
+			}
+			if (result == null) {
+				result = defaultCase(theEObject);
+			}
+			return result;
+		}
+		case OperationsPackage.FEATURE_MAP_VALUE: {
+			final FeatureMapValue featureMapValue = (FeatureMapValue) theEObject;
+			T result = caseFeatureMapValue(featureMapValue);
+			if (result == null) {
+				result = defaultCase(theEObject);
+			}
+			return result;
+		}
 		default:
 			return defaultCase(theEObject);
 		}
@@ -651,6 +681,30 @@ public class OperationsSwitch<T> {
 	 * @generated
 	 */
 	public T caseIdentifiableElement(IdentifiableElement object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>FeatureMapOperation</em>'.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @param object the target of the switch.
+	 * @return the result, or {@code null} to go on.
+	 * @generated
+	 */
+	public T caseFeatureMapOperation(FeatureMapOperation object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>FeatureMapValue</em>'.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @param object the target of the switch.
+	 * @return the result, or {@code null} to go on.
+	 * @generated
+	 */
+	public T caseFeatureMapValue(FeatureMapValue object) {
 		return null;
 	}
 

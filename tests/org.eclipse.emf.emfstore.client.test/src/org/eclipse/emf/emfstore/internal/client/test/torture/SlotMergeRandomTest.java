@@ -34,6 +34,7 @@ import org.eclipse.emf.emfstore.internal.server.merge.Slot;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict.Side;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature.Entry;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge.OrderMode;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge.Result;
@@ -68,6 +69,12 @@ public class SlotMergeRandomTest {
 	private static final SlotFeature STRINGS = SlotFeature.list("strings");
 	private static final SlotFeature MANY = SlotFeature.containsMany("containedElements");
 	private static final SlotFeature ONE = SlotFeature.containsOne("containedElement");
+
+	private static final SlotFeature MAP = SlotFeature.entries("map");
+	private static final SlotFeature FIRST_KEY = SlotFeature.entry("firstKey", true, true, MAP);
+	private static final SlotFeature SECOND_KEY = SlotFeature.entry("secondKey", true, true, MAP);
+	private static final SlotFeature KEY_REFERENCE = SlotFeature.entry("keyReference", true, false, MAP);
+	private static final SlotFeature TEXT = SlotFeature.entry("text", false, false, MAP);
 
 	/** A model that can be changed at random and always is sound. */
 	private static final class Sketch {
@@ -107,10 +114,22 @@ public class SlotMergeRandomTest {
 					builder.value(id, value.getKey(), value.getValue());
 				}
 				for (final Map.Entry<SlotFeature, List<Object>> list : lists.get(id).entrySet()) {
-					builder.list(id, list.getKey(), list.getValue());
+					builder.list(id, list.getKey(), list.getKey() == MAP ? numbered(list.getValue()) : list.getValue());
 				}
 			}
 			return builder.build();
+		}
+
+		private static List<Object> numbered(List<Object> entries) {
+			final List<Object> result = new ArrayList<Object>();
+			for (final Object entry : entries) {
+				Entry numbered = (Entry) entry;
+				while (result.contains(numbered)) {
+					numbered = new Entry(numbered.feature(), numbered.value(), numbered.occurrence() + 1);
+				}
+				result.add(numbered);
+			}
+			return result;
 		}
 
 		private void add(SlotState.Builder builder, String id) {
@@ -124,7 +143,8 @@ public class SlotMergeRandomTest {
 				add(builder, (String) child);
 			}
 			for (final String child : new ArrayList<String>(places.keySet())) {
-				if (new Place(id, ONE).equals(places.get(child))) {
+				if (new Place(id, ONE).equals(places.get(child)) || new Place(id, FIRST_KEY).equals(places.get(child))
+					|| new Place(id, SECOND_KEY).equals(places.get(child))) {
 					add(builder, child);
 				}
 			}
@@ -154,7 +174,7 @@ public class SlotMergeRandomTest {
 
 		void change(String prefix) {
 			final String id = any();
-			final int kind = random.nextInt(14);
+			final int kind = random.nextInt(17);
 			if (id == null || kind < 2) {
 				create(prefix + created++, id);
 			} else if (kind == 2) {
@@ -188,6 +208,17 @@ public class SlotMergeRandomTest {
 				toggle(list(id, TAGS), "t" + random.nextInt(4));
 			} else if (kind == 12) {
 				list(id, STRINGS).add("s" + random.nextInt(2));
+			} else if (kind == 13) {
+				toggle(list(id, MAP), new Entry(KEY_REFERENCE, any(), 0));
+			} else if (kind == 14) {
+				final Entry text = new Entry(TEXT, "x" + random.nextInt(2), 0);
+				if (random.nextInt(3) == 0) {
+					list(id, MAP).remove(text);
+				} else {
+					list(id, MAP).add(random.nextInt(list(id, MAP).size() + 1), text);
+				}
+			} else if (kind == 15) {
+				Collections.shuffle(list(id, MAP), random);
 			} else {
 				Collections.shuffle(random.nextInt(3) == 0 ? roots : list(id, random.nextBoolean() ? MANY : REFERENCES),
 					random);
@@ -212,9 +243,10 @@ public class SlotMergeRandomTest {
 
 		private void put(String id, String container) {
 			final Place old = places.get(id);
-			(old.container() == null ? roots : list(old.container(), old.feature())).remove(id);
+			(old.container() == null ? roots : siblings(old)).remove(member(id, old));
 			final Place place = random.nextInt(8) == 0 ? Place.ROOT
-				: new Place(container, random.nextInt(3) == 0 ? ONE : MANY);
+				: new Place(container, Arrays.asList(ONE, ONE, MANY, MANY, MANY, FIRST_KEY, SECOND_KEY)
+					.get(random.nextInt(7)));
 			if (place.feature() == ONE) {
 				for (final String other : new ArrayList<String>(places.keySet())) {
 					if (places.get(other).equals(place) && !other.equals(id)) {
@@ -225,9 +257,17 @@ public class SlotMergeRandomTest {
 			}
 			places.put(id, place);
 			if (place.feature() != ONE) {
-				final List<Object> siblings = place.container() == null ? roots : list(container, MANY);
-				siblings.add(random.nextInt(siblings.size() + 1), id);
+				final List<Object> siblings = place.container() == null ? roots : siblings(place);
+				siblings.add(random.nextInt(siblings.size() + 1), member(id, place));
 			}
+		}
+
+		private List<Object> siblings(Place place) {
+			return list(place.container(), place.feature().map() == null ? place.feature() : MAP);
+		}
+
+		private Object member(String id, Place place) {
+			return place.feature() == null || place.feature().map() == null ? id : new Entry(place.feature(), id, 0);
 		}
 
 		private void setNTo1(String id, String target) {
@@ -260,6 +300,7 @@ public class SlotMergeRandomTest {
 				}
 				for (final List<Object> list : lists.get(other).values()) {
 					list.removeAll(gone);
+					list.removeIf(member -> member instanceof Entry && gone.contains(((Entry) member).value()));
 				}
 			}
 		}
@@ -339,6 +380,22 @@ public class SlotMergeRandomTest {
 		}
 		assertSameMembers("top level", contents.remove(Place.ROOT), state.roots());
 		for (final String id : state.elements()) {
+			final Set<Object> entries = new HashSet<Object>();
+			for (final Object member : state.list(id, MAP)) {
+				final Entry entry = (Entry) member;
+				assertTrue(id + " has " + entry + " twice", entries.add(entry));
+				assertTrue(id + " has " + entry + " but none before it", entry.occurrence() == 0
+					|| entries.contains(new Entry(entry.feature(), entry.value(), entry.occurrence() - 1)));
+				assertTrue(id + " points to missing " + entry,
+					entry.feature() == TEXT || state.exists(entry.value()));
+				if (entry.isContainment()) {
+					final Set<Object> contained = contents.get(new Place(id, entry.feature()));
+					assertTrue(entry + " is elsewhere", contained != null && contained.remove(entry.value()));
+					if (contained.isEmpty()) {
+						contents.remove(new Place(id, entry.feature()));
+					}
+				}
+			}
 			assertSameMembers(id + " contains", contents.remove(new Place(id, MANY)), state.list(id, MANY));
 			final Set<Object> one = contents.remove(new Place(id, ONE));
 			assertTrue(id + " has two elements in a place for one: " + one, one == null || one.size() == 1);
@@ -449,7 +506,8 @@ public class SlotMergeRandomTest {
 			for (final String id : all(base, state)) {
 				if (random.nextInt(3) == 0) {
 					group.addAll(Arrays.asList(Slot.existence(id), Slot.place(id), Slot.value(id, NAME),
-						Slot.value(id, REFERENCE), Slot.value(id, PARTNER), Slot.order(id, MANY)));
+						Slot.value(id, REFERENCE), Slot.value(id, PARTNER), Slot.order(id, MANY), Slot.order(id, MAP),
+						Slot.member(id, MAP, new Entry(TEXT, "x0", 0))));
 				}
 			}
 			groups.add(group);
@@ -468,7 +526,7 @@ public class SlotMergeRandomTest {
 				for (final SlotFeature feature : Arrays.asList(DESCRIPTION, NAME, REFERENCE, N_TO_1, PARTNER)) {
 					assertEquals(id + "." + feature.name(), one.value(id, feature), other.value(id, feature));
 				}
-				for (final SlotFeature feature : Arrays.asList(REFERENCES, TAGS)) {
+				for (final SlotFeature feature : Arrays.asList(REFERENCES, TAGS, MAP)) {
 					assertEquals(id + "." + feature.name(), new HashSet<Object>(one.list(id, feature)),
 						new HashSet<Object>(other.list(id, feature)));
 				}
@@ -587,6 +645,11 @@ public class SlotMergeRandomTest {
 			for (final Object target : state.list(id, REFERENCES)) {
 				targets.add((String) target);
 			}
+			for (final Object entry : state.list(id, MAP)) {
+				if (((Entry) entry).feature() == KEY_REFERENCE) {
+					targets.add((String) ((Entry) entry).value());
+				}
+			}
 			links.put(id, targets);
 		}
 		return new ReferenceModel(elements, links);
@@ -615,12 +678,19 @@ public class SlotMergeRandomTest {
 			references.removeIf(target -> !state.exists(target));
 			final List<Object> children = new ArrayList<Object>(base.list(id, MANY));
 			children.retainAll(state.list(id, MANY));
+			// contained entries that come or go are changes to the elements, but a new order is a change here
+			final List<Object> entries = new ArrayList<Object>(base.list(id, MAP));
+			entries.removeIf(entry -> ((Entry) entry).isContainment() && !state.list(id, MAP).contains(entry)
+				|| ((Entry) entry).feature() == KEY_REFERENCE && !state.exists(((Entry) entry).value()));
+			final List<Object> entriesNow = new ArrayList<Object>(state.list(id, MAP));
+			entriesNow.removeIf(entry -> ((Entry) entry).isContainment() && !base.list(id, MAP).contains(entry));
 			final List<Object> childrenNow = new ArrayList<Object>(state.list(id, MANY));
 			childrenNow.retainAll(base.list(id, MANY));
 			if (!Objects.equals(base.value(id, NAME), state.value(id, NAME))
 				|| !Objects.equals(left(base, state, id, N_TO_1), state.value(id, N_TO_1))
 				|| !Objects.equals(left(base, state, id, PARTNER), state.value(id, PARTNER))
 				|| !references.equals(state.list(id, REFERENCES)) || !children.equals(childrenNow)
+				|| !entries.equals(entriesNow)
 				|| !base.list(id, TAGS).equals(state.list(id, TAGS))
 				|| !base.list(id, STRINGS).equals(state.list(id, STRINGS))) {
 				properties.add(ReferenceModel.OTHER);

@@ -26,11 +26,12 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.xmi.XMLResource;
-import org.eclipse.emf.ecore.xmi.impl.XMISaveImpl;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
 import org.eclipse.emf.emfstore.internal.common.EMFStoreResource;
 import org.eclipse.emf.emfstore.internal.common.EMFStoreResourceHelper;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
 import org.eclipse.emf.emfstore.internal.common.model.ModelPackage;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
@@ -138,9 +139,11 @@ final class ProjectChecksum {
 	}
 
 	/** Writes the project although it is not in the resource written to. */
-	private static final class Save extends XMISaveImpl {
+	private static final class Save extends FeatureMapResource.Save {
 		private final IdEObjectCollectionImpl project;
 		private final boolean sort;
+		// the references that entries of feature maps are for, which are written as links
+		private final Set<EStructuralFeature> entryReferences = new HashSet<EStructuralFeature>();
 		private final Set<EClass> checkedClasses = new HashSet<EClass>();
 
 		Save(Helper helper, IdEObjectCollectionImpl project, boolean sort) {
@@ -200,9 +203,23 @@ final class ProjectChecksum {
 		}
 
 		@Override
+		protected boolean saveElementFeatureMap(EObject owner, EStructuralFeature map) {
+			for (final FeatureMap.Entry entry : (FeatureMap) owner.eGet(map)) {
+				if (entry.getEStructuralFeature() instanceof EReference
+					&& !((EReference) entry.getEStructuralFeature()).isContainment()) {
+					entryReferences.add(entry.getEStructuralFeature());
+				}
+			}
+			return super.saveElementFeatureMap(owner, map);
+		}
+
+		@Override
 		protected void saveHref(EObject remote, EStructuralFeature feature) {
-			// a proxy or an element in a resource of its own
-			throw new CopyNeededException();
+			if (!entryReferences.contains(feature)) {
+				// a proxy or an element in a resource of its own
+				throw new CopyNeededException();
+			}
+			super.saveHref(remote, feature);
 		}
 	}
 }
