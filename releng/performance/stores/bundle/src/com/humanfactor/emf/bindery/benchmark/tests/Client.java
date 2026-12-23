@@ -277,7 +277,8 @@ public final class Client implements IApplication {
 	 * Vellum engine reports both as SAVE_FAILED from sync.
 	 */
 	private static boolean lostRace(EDocumentException e) {
-		if (e.getError() == EDocumentError.OUT_OF_DATE) {
+		// by name: Bindery had no BUSY when it used EMFStore 1.9.0
+		if (e.getError() == EDocumentError.OUT_OF_DATE || e.getError().name().equals("BUSY")) {
 			return true;
 		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
