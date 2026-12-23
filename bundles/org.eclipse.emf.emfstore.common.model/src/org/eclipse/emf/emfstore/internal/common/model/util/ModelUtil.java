@@ -15,6 +15,7 @@ package org.eclipse.emf.emfstore.internal.common.model.util;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.eclipse.core.runtime.IStatus;
@@ -54,6 +56,7 @@ import org.eclipse.emf.ecore.resource.URIConverter;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.emfstore.common.ESResourceSetProvider;
@@ -923,7 +926,10 @@ public final class ModelUtil {
 			final TreeIterator<EObject> it = project.eAllContents();
 			while (it.hasNext()) {
 				final EObject obj = it.next();
-				final String id = xmiResource.getID(obj);
+				String id = xmiResource.getID(obj);
+				if (id == null && FeatureMaps.isSavedInContainer(obj)) {
+					id = deriveUnsavedId(obj, eObjectToIdMap.get(obj.eContainer()));
+				}
 				if (id != null) {
 					eObjectToIdMap.put(obj, id);
 					idToEObjectMap.put(id, obj);
@@ -938,6 +944,40 @@ public final class ModelUtil {
 		}
 
 		return (T) eObject;
+	}
+
+	/**
+	 * Returns the id of an element that was saved without one. EMFStore 1.x didn't save the ids of elements in feature
+	 * maps and below them. With a new id at each load, the server and its clients would know such an element by different
+	 * ids, and its changes would not reach the others. So the id follows from the container's id and the position in it,
+	 * which are the same everywhere. The next save keeps it.
+	 *
+	 * @param element
+	 *            the element
+	 * @param containerId
+	 *            the id of its container, or <code>null</code> if that has none
+	 * @return the id, or <code>null</code> if the container has none
+	 */
+	public static String deriveUnsavedId(EObject element, String containerId) {
+		if (containerId == null) {
+			return null;
+		}
+		final EObject container = element.eContainer();
+		final EStructuralFeature feature = element.eContainingFeature();
+		final EStructuralFeature store = FeatureMaps.getStore(container, feature);
+		int index = 0;
+		if (store != null) {
+			for (final FeatureMap.Entry entry : (FeatureMap) container.eGet(store)) {
+				if (entry.getValue() == element) {
+					break;
+				}
+				index++;
+			}
+		} else if (feature.isMany()) {
+			index = ((List<?>) container.eGet(feature)).indexOf(element);
+		}
+		final String position = containerId + '/' + (store == null ? feature : store).getName() + '.' + index;
+		return '_' + UUID.nameUUIDFromBytes(position.getBytes(StandardCharsets.UTF_8)).toString();
 	}
 
 	/**

@@ -31,6 +31,7 @@ import org.eclipse.emf.ecore.util.EcoreEMap;
 import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
+import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
@@ -118,7 +119,7 @@ public class CreateDeleteOperationImpl extends AbstractOperationImpl implements 
 			for (int i = 0; i < allContainedModelElements.size(); i++) {
 				final EObject child = allContainedModelElements.get(i);
 				final EObject copiedChild = copiedAllContainedModelElements.get(i);
-				final ModelElementId childId = ModelUtil.clone(getEObjectToIdMap().get(child));
+				final ModelElementId childId = getIdOf(child);
 
 				if (childId.equals(clone.getModelElementId())) {
 					clone.setModelElement(copiedChild);
@@ -132,6 +133,20 @@ public class CreateDeleteOperationImpl extends AbstractOperationImpl implements 
 
 			applySubOperations(collection);
 		}
+	}
+
+	/* a copy of the id; EMFStore 1.x recorded none for elements in feature maps */
+	private ModelElementId getIdOf(EObject element) {
+		final ModelElementId recorded = getEObjectToIdMap().get(element);
+		if (recorded != null) {
+			return ModelUtil.clone(recorded);
+		}
+		if (element == getModelElement()) {
+			return ModelUtil.clone(getModelElementId());
+		}
+		final ModelElementId id = ModelFactory.eINSTANCE.createModelElementId();
+		id.setId(ModelUtil.deriveUnsavedId(element, getIdOf(element.eContainer()).getId()));
+		return id;
 	}
 
 	private void applySubOperations(IdEObjectCollection collection) {
@@ -161,7 +176,7 @@ public class CreateDeleteOperationImpl extends AbstractOperationImpl implements 
 		for (int i = 0; i < allContainedModelElements.size(); i++) {
 			final EObject child = allContainedModelElements.get(i);
 			final EObject copiedChild = copiedAllContainedModelElements.get(i);
-			final ModelElementId childId = ModelUtil.clone(getEObjectToIdMap().get(child));
+			final ModelElementId childId = getIdOf(child);
 			((CreateDeleteOperationImpl) createDeleteOperation).getEObjectToIdMap().put(copiedChild, childId);
 		}
 

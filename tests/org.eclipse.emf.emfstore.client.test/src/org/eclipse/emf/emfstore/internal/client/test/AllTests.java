@@ -32,6 +32,7 @@ import org.eclipse.emf.emfstore.internal.client.test.sync.ServerCallsWithoutWrit
 import org.eclipse.emf.emfstore.internal.client.test.sync.SyncLeaseTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.TwoClientsTest;
 import org.eclipse.emf.emfstore.internal.client.test.workspace.AllWorkspaceTests;
+import org.eclipse.emf.emfstore.internal.client.test.migration.Emfstore1DataTest;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
 
@@ -48,6 +49,7 @@ import org.junit.runners.Suite;
 	AllWorkspaceTests.class,
 	SessionManagerTest.class,
 	TwoClientsTest.class,
+	Emfstore1DataTest.class,
 	CommitWhileEditingTest.class,
 	ServerCallsWithoutWriteLockTest.class,
 	ForeignChangeGuardTest.class,

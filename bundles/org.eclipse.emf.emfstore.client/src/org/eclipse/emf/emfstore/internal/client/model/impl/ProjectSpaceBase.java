@@ -1121,11 +1121,13 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		} else if (localChangePackage.eIsProxy()) {
 			setChangePackage(createChangePackage(localChangePackageUri, false));
 		} else {
-			if (!Configuration.getClientBehavior().useInMemoryChangePackage()) {
-				final FileBasedChangePackage changePackage = (FileBasedChangePackage) getLocalChangePackage();
+			// the kind that was saved, which can differ from the one the client is now configured to use
+			if (localChangePackage instanceof FileBasedChangePackage) {
+				final FileBasedChangePackage changePackage = (FileBasedChangePackage) localChangePackage;
 				if (changePackage.eResource() == eResource()) {
 					migrateFileBasedChangePackageIntoDedicatedResource(localChangePackageUri, changePackage);
 				} else {
+					useOwnOperationsFile(changePackage, localChangePackageUri);
 					// TODO: move to FileBasedChangePackage
 					try {
 						FileUtils.copyFile(
@@ -1155,6 +1157,18 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 		startChangeRecording();
 		cleanCutElements();
+	}
+
+	/*
+	 * The path of the operations is saved as an absolute path. In a workspace that was copied, moved or restored it still
+	 * names the file of the original workspace, whose changes this one must neither show nor overwrite.
+	 */
+	private void useOwnOperationsFile(FileBasedChangePackage changePackage, URI localChangePackageUri) {
+		final String ownPath = getResourceSet().getURIConverter().normalize(localChangePackageUri).toFileString()
+			+ FileBasedChangePackageImpl.FILE_OP_INDEX;
+		if (!ownPath.equals(changePackage.getFilePath()) && new File(ownPath).exists()) {
+			changePackage.setFilePath(ownPath);
+		}
 	}
 
 	private AbstractChangePackage createChangePackage(URI localChangePackageUri, boolean initialize) {

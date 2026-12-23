@@ -350,6 +350,11 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 				if (id != null) {
 					// change generated ID if one has been found in the resource
 					modelElementId.setId(id);
+				} else {
+					final EObject container = eObject.eContainer();
+					final ModelElementId containerId = container == null || container == this ? null
+						: getModelElementId(container);
+					return getIdForUnsavedId(eObject, containerId == null ? null : containerId.getId());
 				}
 
 				ModelElementIdAdapter.setId(eObject, modelElementId.getId());
@@ -504,10 +509,26 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 				objId.setId(id);
 				return objId;
 			}
+			final EObject container = modelElement.eContainer();
+			return getIdForUnsavedId(modelElement,
+				container == null || container == this ? null : ModelElementIdAdapter.getId(container));
 		}
 
 		// create new ID
 		return getNewModelElementID(modelElement);
+	}
+
+	private ModelElementId getIdForUnsavedId(EObject modelElement, String containerId) {
+		final ModelElementId modelElementId = getNewModelElementID(modelElement);
+		if (containerId != null && modelElementIdGenerator == null) {
+			final String id = ModelUtil.deriveUnsavedId(modelElement, containerId);
+			final EObject holder = idToEObjectMap.get(id);
+			if (holder == null || holder == modelElement) {
+				modelElementId.setId(id);
+			}
+		}
+		ModelElementIdAdapter.setId(modelElement, modelElementId.getId());
+		return modelElementId;
 	}
 
 	/**
