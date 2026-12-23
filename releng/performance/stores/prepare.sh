@@ -57,7 +57,7 @@ build() { # NAME BINDERY_COMMIT
 	# Keep our own copy of locally built bundles, which a later build of the fork would overwrite.
 	mkdir "$copy/bundles"
 	local config=$copy/$bundle/target/work/configuration/config.ini jar
-	grep -o '/[^,\\]*-SNAPSHOT[^,/\\]*\.jar' "$config" | grep -v "^$out/" | sort -u | while read -r jar; do
+	{ grep -o '/[^,\\]*-SNAPSHOT[^,/\\]*\.jar' "$config" | grep -v "^$out/" || true; } | sort -u | while read -r jar; do
 		cp "$jar" "$copy/bundles/"
 		sed -i "s#$jar#$copy/bundles/$(basename "$jar")#" "$config"
 	done
