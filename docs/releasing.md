@@ -1,43 +1,40 @@
 # Making a release
 
-A release is a tag. Pushing `v2.0.0` starts the workflow `.github/workflows/release.yml`, which
+The workflow `.github/workflows/release.yml` makes a release from `master`. It
 
-1. checks that the tag matches the version in the POMs
+1. checks that it can finish: the change log has a dated section for the version, the tag is new, the workflow *Build*
+   with its variant tests passed on this commit, and GitHub Pages is set up
 2. builds everything and runs the plain tests
-3. creates a GitHub release with the zipped p2 repository, the server products and SHA-256 sums
-4. publishes a p2 site on GitHub Pages that has every release so far
+3. installs the SDK from the new p2 repository, starts the new server and connects to it
+4. creates the tag and a GitHub release with the zipped p2 repository, the server products and SHA-256 sums
+5. publishes a p2 site on GitHub Pages that has every release so far
+6. repeats step 3 with the published files
+
+Nothing is public before step 4.
 
 ## Once per repository
 
 1. In the repository's settings, under *Pages*, choose *GitHub Actions* as the source.
-2. Under *Environments > github-pages*, add a deployment rule for tags with the pattern `v*`. By default only the default
-   branch may deploy.
-3. Under *Advanced Security*, turn on *Private vulnerability reporting*, which `SECURITY.md` refers to.
-
-If the job `site` of a release fails because of the first two, correct them and choose *Re-run failed jobs*. The GitHub
-release is already there and stays as it is.
+2. Under *Advanced Security*, turn on *Private vulnerability reporting*, which `SECURITY.md` refers to.
 
 ## Each release
 
-1. Make sure the last build of the branch is green, including the variant tests.
-2. Set the version, for example `releng/release/set-version.py 2.0.1`. It changes every POM, manifest, feature and
-   product. Run the build afterwards.
-3. Give the version's heading in `CHANGELOG.md` a date. Its section becomes the release's text.
-4. Commit, then tag and push:
+1. Set the version, for example `releng/release/set-version.py 2.0.1`. It changes every POM, manifest, feature and
+   product.
+2. Give the version's heading in `CHANGELOG.md` a date, as in `## 2.0.1 (2027-01-31)`. Its section becomes the
+   release's text.
+3. Merge that into `master` and wait for the workflow *Build*.
+4. Start the workflow: *Actions > Release > Run workflow* on `master`, with *publish* ticked.
+5. Set the next version, and start a new section in the change log.
 
-   ```bash
-   git tag v2.0.1
-   ```
+Without *publish*, the workflow is a rehearsal on any branch: it does steps 2 and 3 and uploads the files it would have
+published. If the job `site` or `check` fails, correct the cause and choose *Re-run failed jobs*. The GitHub release is
+already there and stays as it is.
 
-   ```bash
-   git push origin v2.0.1
-   ```
+Pushing the tag yourself, for example `v2.0.1`, starts the same workflow. For that, *Environments > github-pages* also
+needs a deployment rule for tags with the pattern `v*`, because by default only the default branch may deploy.
 
-5. Install the server product and the SDK feature from the new site once.
-6. Set the next version, and start a new section in the change log.
-
-To try the workflow without publishing, start it by hand (*Actions > Release > Run workflow*). It then only uploads the
-files it would have published.
+To check a release by hand, run `releng/release/check.sh`. It describes its arguments.
 
 ## The p2 site
 

@@ -1,11 +1,17 @@
-# Publishes a release when a tag such as v2.0.0 is pushed. Started by hand, it only builds and uploads the files.
-# docs/releasing.md describes the steps around it.
+# Releases the version in the POMs. Started by hand with "publish" on master, it creates the tag itself; without
+# "publish" it is a rehearsal that builds and checks everything and publishes nothing. A pushed tag such as v2.0.0 also
+# publishes. docs/releasing.md describes the steps around it.
 name: Release
 
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Create the tag on this commit and publish (master only). Otherwise only rehearse.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,10 +20,17 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read
+      pages: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -38,6 +51,23 @@ jobs:
             exit 1
           fi
           releng/release/notes.py "$version" > notes.md
+
+      # Everything that would stop the release halfway is checked before the tag exists.
+      - name: Check that it can be published
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            [ "$GITHUB_REF" = refs/heads/master ] || fail "Releases are made from master, not from $GITHUB_REF_NAME"
+            ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null || fail "$TAG exists already"
+          fi
+          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+          [ "$green" -gt 0 ] || fail "The workflow Build, with the variant tests, hasn't passed on $GITHUB_SHA"
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type) || source=none
+          [ "$source" = workflow ] || fail "Choose GitHub Actions as the source under Settings > Pages"
 
       - name: Download Maven, retrying network failures
         run: for i in 1 2 3 4; do ./mvnw -B -v && break; sleep $((i * 15)); done
@@ -62,6 +92,13 @@ jobs:
           sha256sum -- * > SHA256SUMS
           ls -l
 
+      - name: Install from the p2 repository and start the server
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          releng/release/site.py "$RUNNER_TEMP/site" "release/emfstore-p2-$VERSION.zip"
+          releng/release/check.sh "file:$RUNNER_TEMP/site" release/emfstore-server-"$VERSION"-linux*.tar.gz "$VERSION"
+
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -72,13 +109,14 @@ jobs:
 
   publish:
     needs: build
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -87,8 +125,17 @@ jobs:
           name: release
           path: files
 
+      - name: Create the tag
+        run: |
+          if ! git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "v$VERSION" -m "EMFStore $VERSION" "$GITHUB_SHA"
+            git push origin "refs/tags/v$VERSION"
+          fi
+
       - name: Create the GitHub release
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "EMFStore ${GITHUB_REF_NAME#v}" --notes-file files/release-notes.md files/release/*
+        run: gh release create "v$VERSION" --verify-tag --title "EMFStore $VERSION" --notes-file files/release-notes.md files/release/*
 
   # A job of its own, so that it can be repeated alone when the settings of GitHub Pages refuse the deployment.
   site:
@@ -101,6 +148,8 @@ jobs:
       id-token: write
     environment:
       name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    outputs:
       url: ${{ steps.pages.outputs.page_url }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -121,3 +170,25 @@ jobs:
 
       - uses: actions/deploy-pages@v4
         id: pages
+
+  # What users get, from where they get it.
+  check:
+    needs: [build, site]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install from the published site and start the published server
+        run: |
+          gh release download "v$VERSION" --dir files
+          (cd files && sha256sum --check SHA256SUMS)
+          releng/release/check.sh "${{ needs.site.outputs.url }}releases/$VERSION/" files/emfstore-server-"$VERSION"-linux*.tar.gz "$VERSION"
