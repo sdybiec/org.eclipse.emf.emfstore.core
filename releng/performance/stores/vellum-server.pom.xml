@@ -1,0 +1,14 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>bench</groupId><artifactId>vellum-server-runtime</artifactId><version>1</version><packaging>pom</packaging>
+  <!-- What Vellum's repository-dist puts in lib/, for the version Bindery uses. -->
+  <dependencies>
+    <dependency><groupId>com.humanfactor.emf</groupId><artifactId>repository-server</artifactId><version>1.3.0</version></dependency>
+    <dependency><groupId>com.humanfactor.emf</groupId><artifactId>repository-h2</artifactId><version>1.3.0</version></dependency>
+    <dependency><groupId>org.eclipse.jetty.ee10</groupId><artifactId>jetty-ee10-servlet</artifactId><version>12.0.41</version></dependency>
+    <dependency><groupId>org.eclipse.jetty.http2</groupId><artifactId>jetty-http2-server</artifactId><version>12.0.41</version></dependency>
+    <dependency><groupId>org.eclipse.jetty</groupId><artifactId>jetty-alpn-server</artifactId><version>12.0.41</version></dependency>
+    <dependency><groupId>org.eclipse.jetty</groupId><artifactId>jetty-alpn-java-server</artifactId><version>12.0.41</version></dependency>
+    <dependency><groupId>org.eclipse.jetty.ee10.websocket</groupId><artifactId>jetty-ee10-websocket-jetty-server</artifactId><version>12.0.41</version></dependency>
+  </dependencies>
+</project>

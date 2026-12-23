@@ -17,9 +17,9 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -48,7 +48,7 @@ public final class LatencyProxy implements AutoCloseable {
 	private final Link up;
 	private final Link down;
 	private final ServerSocket serverSocket;
-	private final List<Socket> sockets = new ArrayList<Socket>();
+	private final Set<Socket> sockets = new HashSet<Socket>();
 	private final AtomicLong bytesUp = new AtomicLong();
 	private final AtomicLong bytesDown = new AtomicLong();
 	private final AtomicLong roundTrips = new AtomicLong();
@@ -109,7 +109,13 @@ public final class LatencyProxy implements AutoCloseable {
 			try {
 				final Socket client = serverSocket.accept();
 				final Socket server = new Socket();
-				server.connect(new InetSocketAddress(targetHost, targetPort));
+				try {
+					server.connect(new InetSocketAddress(targetHost, targetPort));
+				} catch (final IOException ex) {
+					closeQuietly(server);
+					closeQuietly(client);
+					throw ex;
+				}
 				client.setTcpNoDelay(true);
 				server.setTcpNoDelay(true);
 				synchronized (sockets) {
@@ -117,7 +123,7 @@ public final class LatencyProxy implements AutoCloseable {
 					sockets.add(server);
 				}
 				connections.incrementAndGet();
-				final Connection connection = new Connection();
+				final Connection connection = new Connection(client, server);
 				pump(client, server, up, bytesUp, connection, true);
 				pump(server, client, down, bytesDown, connection, false);
 			} catch (final IOException ex) {
@@ -177,6 +183,10 @@ public final class LatencyProxy implements AutoCloseable {
 					closeQuietly(from);
 				} catch (final InterruptedException ex) {
 					Thread.currentThread().interrupt();
+				} finally {
+					if (connection.finished()) {
+						release(connection);
+					}
 				}
 			}
 		}, "LatencyProxy-write"); //$NON-NLS-1$
@@ -197,6 +207,16 @@ public final class LatencyProxy implements AutoCloseable {
 				closeQuietly(socket);
 			}
 			sockets.clear();
+		}
+	}
+
+	/** Closes a connection whose both directions have ended, or a client that opens many would use up the files. */
+	private void release(Connection connection) {
+		closeQuietly(connection.client);
+		closeQuietly(connection.server);
+		synchronized (sockets) {
+			sockets.remove(connection.client);
+			sockets.remove(connection.server);
 		}
 	}
 
@@ -240,7 +260,21 @@ public final class LatencyProxy implements AutoCloseable {
 	 * Tracks which side of a connection sent last.
 	 */
 	private static final class Connection {
+		private final Socket client;
+		private final Socket server;
 		private Boolean lastFromClient;
+		private int finished;
+
+		Connection(Socket client, Socket server) {
+			this.client = client;
+			this.server = server;
+		}
+
+		/** One direction has ended. Returns whether it was the last. */
+		synchronized boolean finished() {
+			finished++;
+			return finished == 2;
+		}
 
 		/**
 		 * @return whether this data starts a new round trip

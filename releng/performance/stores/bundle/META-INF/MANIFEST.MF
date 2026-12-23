@@ -1,0 +1,22 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Bindery store benchmark
+Bundle-Vendor: Human Factor
+Bundle-License: EPL-2.0
+Bundle-SymbolicName: com.humanfactor.emf.bindery.benchmark.tests;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Require-Bundle: com.humanfactor.emf.bindery.core,
+ com.humanfactor.emf.bindery.engine.emfstore,
+ com.humanfactor.emf.bindery.engine.vellum,
+ org.eclipse.core.runtime,
+ org.eclipse.emf.ecore,
+ org.eclipse.emf.edit,
+ org.eclipse.emf.emfstore.client,
+ org.eclipse.emf.emfstore.server.model,
+ org.eclipse.emf.emfstore.server
+Import-Package: org.junit.jupiter.api;version="5.10.0"
+Export-Package: com.humanfactor.emf.bindery.examples.library,
+ com.humanfactor.emf.bindery.examples.library.impl,
+ com.humanfactor.emf.bindery.examples.library.util
+Automatic-Module-Name: com.humanfactor.emf.bindery.benchmark.tests
