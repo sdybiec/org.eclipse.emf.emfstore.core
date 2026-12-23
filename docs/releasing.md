@@ -9,7 +9,13 @@ A release is a tag. Pushing `v2.0.0` starts the workflow `.github/workflows/rele
 
 ## Once per repository
 
-In the repository's settings, under *Pages*, choose *GitHub Actions* as the source.
+1. In the repository's settings, under *Pages*, choose *GitHub Actions* as the source.
+2. Under *Environments > github-pages*, add a deployment rule for tags with the pattern `v*`. By default only the default
+   branch may deploy.
+3. Under *Advanced Security*, turn on *Private vulnerability reporting*, which `SECURITY.md` refers to.
+
+If the job `site` of a release fails because of the first two, correct them and choose *Re-run failed jobs*. The GitHub
+release is already there and stays as it is.
 
 ## Each release
 

@@ -1,6 +1,6 @@
 # Change log
 
-## 2.0.0 (not released yet)
+## 2.0.0 (2026-12-23)
 
 The first release of the fork. It starts from the last state of the Eclipse project, which has fixes that were never
 released after 1.9.0. Read the [migration guide](docs/migrating-from-1.x.md) before you upgrade from 1.x.

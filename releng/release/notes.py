@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Prints the section of CHANGELOG.md for a version: notes.py VERSION."""
+"""Prints the section of CHANGELOG.md for a version: notes.py VERSION.
+
+In a GitHub workflow, links to files of the repository become links to the released commit, because a release page can't
+resolve relative ones."""
+import os
 import pathlib
 import re
 import sys
@@ -10,4 +14,8 @@ text = (pathlib.Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(
 match = re.search(rf"^## {re.escape(sys.argv[1])}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
 if not match:
     sys.exit("CHANGELOG.md has no section for " + sys.argv[1])
-print(match.group(1).strip())
+notes = match.group(1).strip()
+if "GITHUB_REPOSITORY" in os.environ:
+    base = "{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/blob/{GITHUB_REF_NAME}/".format(**os.environ)
+    notes = re.sub(r"\]\((?!https?:|#)", "](" + base, notes)
+print(notes)

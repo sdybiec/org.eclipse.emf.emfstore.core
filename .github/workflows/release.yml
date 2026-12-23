@@ -77,11 +77,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -94,6 +89,23 @@ jobs:
 
       - name: Create the GitHub release
         run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "EMFStore ${GITHUB_REF_NAME#v}" --notes-file files/release-notes.md files/release/*
+
+  # A job of its own, so that it can be repeated alone when the settings of GitHub Pages refuse the deployment.
+  site:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Build the p2 site from all releases
         run: |
