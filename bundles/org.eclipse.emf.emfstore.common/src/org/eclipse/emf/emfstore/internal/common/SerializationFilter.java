@@ -12,9 +12,11 @@ package org.eclipse.emf.emfstore.internal.common;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InvalidClassException;
 import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
+import java.io.ObjectStreamClass;
 import java.util.Set;
 
 import org.eclipse.emf.ecore.EDataType;
@@ -143,7 +145,7 @@ public final class SerializationFilter implements ObjectInputFilter {
 			}
 			bytes[i] = (byte) (high << 4 | low);
 		}
-		try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes))) {
+		try (ObjectInputStream in = new ModelObjectInputStream(new ByteArrayInputStream(bytes))) {
 			in.setObjectInputFilter(create(null));
 			return in.readObject();
 		} catch (final ClassNotFoundException e) {
@@ -214,5 +216,26 @@ public final class SerializationFilter implements ObjectInputFilter {
 		}
 		// an enum constant with a body has an anonymous subclass of the enum
 		return component.isEnum() || component.getSuperclass() != null && component.getSuperclass().isEnum();
+	}
+
+	/**
+	 * Finds the classes that EMF finds. In OSGi this bundle sees only the classes of the bundles it requires, while
+	 * EMF's sees those of every bundle that depends on EMF, such as an application's model and its enums.
+	 */
+	private static final class ModelObjectInputStream extends ObjectInputStream {
+
+		ModelObjectInputStream(InputStream in) throws IOException {
+			super(in);
+		}
+
+		@Override
+		protected Class<?> resolveClass(ObjectStreamClass description) throws IOException, ClassNotFoundException {
+			try {
+				return super.resolveClass(description);
+			} catch (final ClassNotFoundException e) {
+				// not initialized: the filter decides first whether the class is allowed
+				return Class.forName(description.getName(), false, EFactory.class.getClassLoader());
+			}
+		}
 	}
 }

@@ -68,6 +68,12 @@ public class SerializationFilterTest {
 		assertNull(SerializationFilter.decode(null));
 	}
 
+	/** An enum of an application's model is in a bundle that EMFStore's bundles do not depend on. */
+	@Test
+	public void enumsOfOtherBundlesAreDecoded() throws IOException {
+		assertEquals(ModelEnum.SECOND, SerializationFilter.decode(encode(ModelEnum.SECOND)));
+	}
+
 	@Test
 	public void otherClassesAreRefused() {
 		final HashMap<String, String> map = new HashMap<String, String>();
@@ -194,5 +200,9 @@ public class SerializationFilterTest {
 			}
 		}
 		throw new AssertionError("Not refused by EMFStore's check", thrown); //$NON-NLS-1$
+	}
+
+	private enum ModelEnum {
+		FIRST, SECOND
 	}
 }
