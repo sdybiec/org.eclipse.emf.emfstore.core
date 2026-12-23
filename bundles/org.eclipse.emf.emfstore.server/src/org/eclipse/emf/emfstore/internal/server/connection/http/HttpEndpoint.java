@@ -30,6 +30,9 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  */
 public final class HttpEndpoint {
 
+	/** Enough for a login, the only call that needs no session. */
+	public static final int LOGIN_BODY_LIMIT = 64 * 1024;
+
 	/**
 	 * Checks a session before a call's arguments are read.
 	 */
@@ -45,6 +48,7 @@ public final class HttpEndpoint {
 	private final String name;
 	private final Object target;
 	private final SessionValidator validator;
+	private int maxBodyWithoutSession;
 	private final Map<String, Method> methods = new HashMap<String, Method>();
 	private final Map<String, Boolean> sessionByName = new HashMap<String, Boolean>();
 
@@ -108,6 +112,28 @@ public final class HttpEndpoint {
 
 	private static String key(String methodName, int argumentCount) {
 		return methodName + '/' + argumentCount;
+	}
+
+	/**
+	 * Limits what a caller without a session can send. It takes effect before the arguments are created, so somebody
+	 * who isn't logged in can't make the server fill its memory.
+	 *
+	 * @param maxBytes
+	 *            the size of the arguments in bytes, after decompression
+	 * @return this endpoint
+	 */
+	public HttpEndpoint limitBodyWithoutSession(int maxBytes) {
+		maxBodyWithoutSession = maxBytes;
+		return this;
+	}
+
+	/**
+	 * The most a caller without a session can send.
+	 *
+	 * @return the number of bytes, 0 for no limit
+	 */
+	int getMaxBodyWithoutSession() {
+		return maxBodyWithoutSession;
 	}
 
 	/**

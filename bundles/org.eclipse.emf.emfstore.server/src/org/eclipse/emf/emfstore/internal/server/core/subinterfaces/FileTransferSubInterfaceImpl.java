@@ -28,6 +28,7 @@ import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FilePartitionerUtil;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
 import org.eclipse.emf.emfstore.internal.server.model.FileIdentifier;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.storage.XMIServerURIConverter;
 import org.eclipse.emf.emfstore.server.auth.ESMethod;
@@ -100,7 +101,7 @@ public class FileTransferSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 * @param fileIdentifier the ID of the file to be deleted
 	 */
 	@ESMethod(MethodId.DELETEFILE)
-	public void deleteFile(ProjectId projectId, FileIdentifier fileIdentifier) {
+	public void deleteFile(ProjectId projectId, FileIdentifier fileIdentifier) throws FileTransferException {
 		synchronized (MonitorProvider.getInstance().getMonitor(FILELOAD)) {
 			final File cachedFile = getCachedFile(fileIdentifier, projectId);
 			cachedFile.delete();
@@ -160,14 +161,15 @@ public class FileTransferSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	/**
 	 * Creates the file attachment and temporary file attachment folders.
 	 */
-	private void createDirectories(ProjectId projectId) {
-		final File createFolders = new File(getProjectAttachmentTempFolder(projectId));
+	private void createDirectories(ProjectId projectId) throws FileTransferException {
+		final File createFolders = getProjectAttachmentTempFolder(projectId);
 		if (!createFolders.exists()) {
 			createFolders.mkdirs();
 		}
 	}
 
-	private File findFileInTemp(FileTransferInformation fileInfo, ProjectId projectId) throws FileNotFoundException {
+	private File findFileInTemp(FileTransferInformation fileInfo, ProjectId projectId)
+		throws FileNotFoundException, FileTransferException {
 		final File file = getTempFile(fileInfo, projectId);
 		if (file.exists()) {
 			return file;
@@ -177,7 +179,8 @@ public class FileTransferSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 			fileInfo.getFileIdentifier()));
 	}
 
-	private File findFile(FileTransferInformation fileInfo, ProjectId projectId) throws FileNotFoundException {
+	private File findFile(FileTransferInformation fileInfo, ProjectId projectId)
+		throws FileNotFoundException, FileTransferException {
 		final File file = getCachedFile(fileInfo.getFileIdentifier(), projectId);
 		if (file.exists()) {
 			return file;
@@ -187,27 +190,44 @@ public class FileTransferSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 			fileInfo.getFileIdentifier()));
 	}
 
-	private File getTempFile(FileTransferInformation fileInfo, ProjectId projectId) {
-		return new File(getProjectAttachmentTempFolder(projectId) + File.separator
-			+ constructFileName(fileInfo.getFileIdentifier()));
+	private File getTempFile(FileTransferInformation fileInfo, ProjectId projectId) throws FileTransferException {
+		return resolve(getProjectAttachmentTempFolder(projectId), fileInfo.getFileIdentifier());
 	}
 
-	private File getCachedFile(FileIdentifier fileIdentifier, ProjectId projectId) {
-		return new File(
-			getProjectAttachmentFolder(projectId) + File.separator + constructFileName(fileIdentifier));
+	private File getCachedFile(FileIdentifier fileIdentifier, ProjectId projectId) throws FileTransferException {
+		return resolve(getProjectAttachmentFolder(projectId), fileIdentifier);
 	}
 
-	private String constructFileName(FileIdentifier fileIdentifier) {
-		return fileIdentifier.getIdentifier();
+	/*
+	 * The identifier comes from the client. Without the check, a user of any project could read, replace and delete
+	 * every file the server can.
+	 */
+	private static File resolve(File folder, FileIdentifier fileIdentifier) throws FileTransferException {
+		try {
+			return FileUtil.resolveInside(folder, fileIdentifier == null ? null : fileIdentifier.getIdentifier());
+		} catch (final IOException ex) {
+			throw new FileTransferException(ex.getMessage(), ex);
+		}
 	}
 
-	private String getProjectAttachmentFolder(ProjectId projectId) {
-		return ServerConfiguration.getServerHome() + XMIServerURIConverter.FILE_PREFIX_PROJECTFOLDER
-			+ projectId.getId()
-			+ File.separator + ATTACHMENT_FOLDER;
+	/*
+	 * Only a project of this server has a folder. The caller's access was checked for the project id it sent, but a
+	 * server administrator has access to any id, also to one that names no project.
+	 */
+	private File getProjectAttachmentFolder(ProjectId projectId) throws FileTransferException {
+		synchronized (getMonitor()) {
+			for (final ProjectHistory project : getServerSpace().getProjects()) {
+				if (project.getProjectId().equals(projectId)) {
+					return new File(ServerConfiguration.getServerHome() + XMIServerURIConverter.FILE_PREFIX_PROJECTFOLDER
+						+ project.getProjectId().getId(), ATTACHMENT_FOLDER);
+				}
+			}
+		}
+		throw new FileTransferException("There is no project with the id " //$NON-NLS-1$
+			+ (projectId == null ? null : projectId.getId()));
 	}
 
-	private String getProjectAttachmentTempFolder(ProjectId projectId) {
-		return getProjectAttachmentFolder(projectId) + File.separator + TEMP_FOLDER;
+	private File getProjectAttachmentTempFolder(ProjectId projectId) throws FileTransferException {
+		return new File(getProjectAttachmentFolder(projectId), TEMP_FOLDER);
 	}
 }

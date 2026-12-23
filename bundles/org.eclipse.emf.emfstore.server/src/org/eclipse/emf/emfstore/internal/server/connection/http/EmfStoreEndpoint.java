@@ -96,8 +96,8 @@ public class EmfStoreEndpoint implements EMFStore {
 		throws AccessControlException {
 		final ESAuthenticationInformation authInfo = getAccessControl().getLoginService()
 			.logIn(username, password, clientVersionInfo.toAPI());
-		return org.eclipse.emf.emfstore.internal.server.model.impl.api.ESAuthenticationInformationImpl.class
-			.cast(authInfo).toInternalAPI();
+		return PasswordHashes.remove(org.eclipse.emf.emfstore.internal.server.model.impl.api.ESAuthenticationInformationImpl.class
+			.cast(authInfo).toInternalAPI());
 	}
 
 	/**
@@ -274,7 +274,7 @@ public class EmfStoreEndpoint implements EMFStore {
 	 * {@inheritDoc}
 	 */
 	public ACUser resolveUser(SessionId sessionId, ACOrgUnitId id) throws ESException {
-		return getEmfStore().resolveUser(sessionId, id);
+		return PasswordHashes.remove(getEmfStore().resolveUser(sessionId, id));
 	}
 
 	/**

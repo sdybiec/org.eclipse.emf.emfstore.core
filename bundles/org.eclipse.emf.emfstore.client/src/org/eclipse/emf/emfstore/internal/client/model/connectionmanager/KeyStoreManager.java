@@ -17,27 +17,28 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
-import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HexFormat;
 
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
 import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.NoSuchPaddingException;
 import javax.net.ssl.HostnameVerifier;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.TrustManagerFactory;
 
@@ -49,7 +50,6 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
-import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 
 /**
  * The KeyStoreManager manages the client's KeyStore in which the SSL
@@ -60,10 +60,6 @@ import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 
 public final class KeyStoreManager implements ESKeyStoreManager {
 
-	private static final String JAVAX_NET_SSL_TRUST_STORE_PASSWORD = "javax.net.ssl.trustStorePassword"; //$NON-NLS-1$
-	private static final String JAVAX_NET_SSL_KEY_STORE_PASSWORD = "javax.net.ssl.keyStorePassword"; //$NON-NLS-1$
-	private static final String JAVAX_NET_SSL_KEY_STORE = "javax.net.ssl.keyStore"; //$NON-NLS-1$
-	private static final String JAVAX_NET_SSL_TRUST_STORE = "javax.net.ssl.trustStore"; //$NON-NLS-1$
 	private static final String PROVIDER_CLASS = "providerClass"; //$NON-NLS-1$
 	private static final String ORG_ECLIPSE_EMF_EMFSTORE_CLIENT_DEFAULT_CONFIGURATION_PROVIDER = "org.eclipse.emf.emfstore.client.defaultConfigurationProvider"; //$NON-NLS-1$
 	/**
@@ -79,10 +75,23 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 	 */
 	public static final String DEFAULT_CERTIFICATE = "emfstore test certificate (do not use in production!)"; //$NON-NLS-1$
 
+	/** The alias of the certificate of a server that this client started itself. */
+	public static final String LOCAL_SERVER_CERTIFICATE = "local EMFStore server"; //$NON-NLS-1$
+
+	/* the certificate every client of EMFStore 1.x trusted */
+	private static final String SHIPPED_FINGERPRINT = "53:82:C4:13:75:FC:A6:0B:D2:51:7C:AE:F5:7C:56:63:65:9A:D5:24:A2:C8:48:88:A8:B6:D8:37:67:D2:09:BD"; //$NON-NLS-1$
+
 	private static KeyStoreManager instance;
 
 	private String defaultCertificate;
 	private KeyStore keyStore;
+
+	private final HostnameVerifier hostnameVerifier = new HostnameVerifier() {
+		// called only if the certificate doesn't name the host
+		public boolean verify(String hostname, SSLSession session) {
+			return isTrustedItself(session);
+		}
+	};
 
 	private KeyStoreManager() {
 		defaultCertificate = null;
@@ -124,30 +133,22 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 			if (!emfstoreDir.exists()) {
 				emfstoreDir.mkdir();
 			}
-			final InputStream inputStream = getClass().getResourceAsStream(KEYSTORENAME);
+			// It starts empty: the user, or the application, adds the certificates of the servers to trust. EMFStore 1.x
+			// started with the certificate of a key that everybody had.
 			try {
-				// configure file
-				final File clientKeyTarget = new File(Configuration.getFileInfo().getWorkspaceDirectory()
-					+ KEYSTORENAME);
-				// copy to destination
-				FileUtil.copyFile(inputStream, clientKeyTarget);
-			} catch (final IOException e) {
-				// TODO OW: exception? - now the user will be alerted to the
-				// problem as soon as he tries to connect.
-				// throw new ConnectionException("Couldn't find keystore.");
-			} finally {
-				try {
-					inputStream.close();
-				} catch (final IOException e) {
-					// TODO: ignore exception for now, as above
+				final KeyStore empty = KeyStore.getInstance("JKS"); //$NON-NLS-1$
+				empty.load(null, null);
+				try (FileOutputStream out = new FileOutputStream(getPathToKeyStore())) {
+					empty.store(out, KEYSTOREPASSWORD.toCharArray());
 				}
+			} catch (final IOException e) {
+				WorkspaceUtil.logException("Could not create the client's key store", e); //$NON-NLS-1$
+			} catch (final GeneralSecurityException e) {
+				WorkspaceUtil.logException("Could not create the client's key store", e); //$NON-NLS-1$
 			}
+		} else {
+			warnAboutShippedCertificate();
 		}
-
-		System.setProperty(JAVAX_NET_SSL_TRUST_STORE, getPathToKeyStore());
-		System.setProperty(JAVAX_NET_SSL_KEY_STORE, getPathToKeyStore());
-		System.setProperty(JAVAX_NET_SSL_KEY_STORE_PASSWORD, KEYSTOREPASSWORD);
-		System.setProperty(JAVAX_NET_SSL_TRUST_STORE_PASSWORD, KEYSTOREPASSWORD);
 	}
 
 	/**
@@ -356,24 +357,13 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 	public SSLContext getSSLContext() throws ESCertificateException {
 		try {
 			loadKeyStore();
-			final KeyManagerFactory managerFactory = KeyManagerFactory.getInstance("SunX509"); //$NON-NLS-1$
-			managerFactory.init(keyStore, KEYSTOREPASSWORD.toCharArray());
 			final TrustManagerFactory trustManagerFactory = TrustManagerFactory.getInstance("SunX509"); //$NON-NLS-1$
 			trustManagerFactory.init(keyStore);
 			final SSLContext sslContext = SSLContext.getInstance("TLS"); //$NON-NLS-1$
-			sslContext.init(managerFactory.getKeyManagers(), trustManagerFactory.getTrustManagers(), null);
-
-			HttpsURLConnection.setDefaultHostnameVerifier(new HostnameVerifier() {
-				public boolean verify(String hostname, SSLSession session) {
-					return true;
-				}
-			});
-
+			sslContext.init(null, trustManagerFactory.getTrustManagers(), null);
 			return sslContext;
 		} catch (final NoSuchAlgorithmException e) {
 			throw new ESCertificateException(Messages.KeyStoreManager_29, e);
-		} catch (final UnrecoverableKeyException e) {
-			throw new ESCertificateException("Loading certificate failed!", e); //$NON-NLS-1$
 		} catch (final KeyStoreException e) {
 			throw new ESCertificateException("Loading certificate failed!", e); //$NON-NLS-1$
 		} catch (final KeyManagementException e) {
@@ -445,6 +435,12 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 		return ""; //$NON-NLS-1$
 	}
 
+	/* whoever trusts a single certificate means that one, whatever alias the server entry names */
+	private Certificate getOnlyCertificate() throws ESCertificateException {
+		final ArrayList<String> aliases = getCertificates();
+		return aliases.size() == 1 ? getCertificate(aliases.get(0)) : null;
+	}
+
 	private Certificate getCertificateForEncryption(ServerInfo server) throws ESCertificateException {
 		Certificate publicKey;
 		if (server == null) {
@@ -454,6 +450,9 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 		}
 		if (publicKey == null) {
 			publicKey = getCertificate(getDefaultCertificate());
+			if (publicKey == null) {
+				publicKey = getOnlyCertificate();
+			}
 			if (publicKey == null) {
 				throw new ESCertificateException(Messages.KeyStoreManager_Unable_To_Get_Password);
 			}
@@ -550,5 +549,74 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Decides about a server whose certificate is trusted but doesn't name the host the client asked for. That is fine
+	 * if the user trusts this very certificate. If the user trusts an authority instead, any server with a certificate
+	 * of that authority could answer in place of the EMFStore server.
+	 *
+	 * @return the verifier; always the same object, because Java reuses connections only between calls with the same one
+	 */
+	public HostnameVerifier getHostnameVerifier() {
+		return hostnameVerifier;
+	}
+
+	private boolean isTrustedItself(SSLSession session) {
+		try {
+			loadKeyStore();
+			return keyStore.getCertificateAlias(session.getPeerCertificates()[0]) != null;
+		} catch (final SSLPeerUnverifiedException e) {
+			return false;
+		} catch (final KeyStoreException e) {
+			return false;
+		} catch (final ESCertificateException e) {
+			return false;
+		}
+	}
+
+	private void warnAboutShippedCertificate() {
+		try {
+			final Certificate certificate = getCertificate(DEFAULT_CERTIFICATE);
+			if (certificate != null && SHIPPED_FINGERPRINT.equals(HexFormat.ofDelimiter(":").withUpperCase() //$NON-NLS-1$
+				.formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded())))) { //$NON-NLS-1$
+				WorkspaceUtil.logWarning("This workspace trusts the certificate that EMFStore 1.x shipped to everybody." //$NON-NLS-1$
+					+ " Anybody can answer in place of a server with it. Give the server a key of its own, import its" //$NON-NLS-1$
+					+ " certificate, and remove \"" + DEFAULT_CERTIFICATE + "\".", null); //$NON-NLS-1$ //$NON-NLS-2$
+			}
+		} catch (final ESCertificateException e) {
+			// logged already
+			return;
+		} catch (final GeneralSecurityException e) {
+			WorkspaceUtil.logWarning("Could not check the workspace's certificates", e); //$NON-NLS-1$
+		}
+	}
+
+	/**
+	 * Trusts the certificate of a server that runs in this Java process, so that the client can connect to it.
+	 *
+	 * @param certificate
+	 *            the server's certificate
+	 * @return the alias of the certificate
+	 * @throws ESCertificateException if the certificate could not be stored
+	 */
+	public synchronized String trustLocalServer(Certificate certificate) throws ESCertificateException {
+		if (certificate == null) {
+			// the key store would accept it, and fail with every later use
+			throw new ESCertificateException(
+				"The local server has no certificate. Check the key store's alias in its configuration."); //$NON-NLS-1$
+		}
+		loadKeyStore();
+		try {
+			final String known = keyStore.getCertificateAlias(certificate);
+			if (known != null) {
+				return known;
+			}
+			keyStore.setCertificateEntry(LOCAL_SERVER_CERTIFICATE, certificate);
+		} catch (final KeyStoreException e) {
+			throw new ESCertificateException("Could not trust the local server", e); //$NON-NLS-1$
+		}
+		storeKeyStore();
+		return LOCAL_SERVER_CERTIFICATE;
 	}
 }

@@ -28,7 +28,6 @@ public final class Messages extends NLS {
 	public static String LDAPVerifier_LoginFailed;
 	public static String LDAPVerifier_SearchFailed;
 	public static String SimplePropertyFileVerifier_CouldNotLoadPasswordFile;
-	public static String SimplePropertyFileVerifier_HashMayNotBeNull;
 	public static String VersionVerifier_AcceptedVersions;
 	public static String VersionVerifier_ClientVersion;
 	public static String VersionVerifier_NoClientVersionReceived;

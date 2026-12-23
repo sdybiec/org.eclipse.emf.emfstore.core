@@ -19,6 +19,7 @@ import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -58,6 +59,8 @@ import org.eclipse.emf.emfstore.server.model.ESOrgUnit;
  * @author wesendon
  */
 public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
+
+	private static final Pattern PROJECT_ID = Pattern.compile("[A-Za-z0-9_-]+"); //$NON-NLS-1$
 
 	/**
 	 * Default constructor.
@@ -382,8 +385,9 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		sanityCheckObjects(projectHistory);
 		synchronized (getMonitor()) {
 			final ProjectHistory projectOrNull = getProjectOrNull(projectHistory.getProjectId());
-			if (projectOrNull != null) {
-				// if project with same id exists, create a new id.
+			if (projectOrNull != null || !PROJECT_ID.matcher(projectHistory.getProjectId().getId()).matches()) {
+				// Create a new id if a project with the same id exists, or if the id, which becomes part of a folder
+				// name, isn't one EMFStore made.
 				projectHistory.setProjectId(ModelFactory.eINSTANCE.createProjectId());
 			}
 			try {

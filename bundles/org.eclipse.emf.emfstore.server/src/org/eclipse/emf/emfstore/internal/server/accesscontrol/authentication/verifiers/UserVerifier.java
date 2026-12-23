@@ -67,9 +67,18 @@ public abstract class UserVerifier extends PasswordVerifier {
 		final String superUser = ServerConfiguration.getProperties()
 			.getProperty(ServerConfiguration.SUPER_USER, ServerConfiguration.SUPER_USER_DEFAULT);
 
+		// A blank password never logs anyone in. A user the administrator has given no password yet has none, and an LDAP
+		// server accepts a blank one as an anonymous login, whoever the user is.
+		if (username == null || preparedPassword.trim().isEmpty()) {
+			throw new AccessControlException();
+		}
+		final boolean ignoreCase = Boolean.parseBoolean(ServerConfiguration.getProperties().getProperty(
+			ServerConfiguration.AUTHENTICATION_MATCH_USERS_IGNORE_CASE, Boolean.FALSE.toString()));
+
 		if (verifySuperUser(username, preparedPassword)) {
 			return createAuthInfo(username);
-		} else if (!username.equals(superUser) && verifyPassword(username, preparedPassword)) {
+		} else if (!(ignoreCase ? username.equalsIgnoreCase(superUser) : username.equals(superUser))
+			&& verifyPassword(username, preparedPassword)) {
 			return createAuthInfo(username);
 		}
 

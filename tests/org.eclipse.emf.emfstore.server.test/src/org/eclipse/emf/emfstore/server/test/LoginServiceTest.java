@@ -49,11 +49,14 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 	private static final String GOOD_PASSWORD = "GoodPassword"; //$NON-NLS-1$
 	private static final String BAD_PASSWORD = "BadPassword"; //$NON-NLS-1$
 
+	/* checking a password is slow on purpose, so several checks must fit in */
+	private static final int DELAY = 2000;
+
 	private LoginService loginService;
 
 	@BeforeClass
 	public static void beforeClass() {
-		startEMFStore(Collections.singletonMap(ServerConfiguration.AUTHENTICATION_LOGIN_DELAY_FAILED_REQUESTS, "200")); //$NON-NLS-1$
+		startEMFStore(Collections.singletonMap(ServerConfiguration.AUTHENTICATION_LOGIN_DELAY_FAILED_REQUESTS, Integer.toString(DELAY))); //$NON-NLS-1$
 	}
 
 	@AfterClass
@@ -106,7 +109,7 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 		assertFalse(loginService.verifyUser(USER_HANS, goodPassword, new VersioningInfo().getClientVersion().toAPI()));
 
 		/* works again after delay */
-		Thread.sleep(200);
+		Thread.sleep(DELAY + 100);
 		assertTrue(loginService.verifyUser(USER_HANS, goodPassword, new VersioningInfo().getClientVersion().toAPI()));
 	}
 
@@ -170,7 +173,7 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 		assertFalse(login(goodPassword));
 
 		/* works again after delay */
-		Thread.sleep(200);
+		Thread.sleep(DELAY + 100);
 		assertTrue(login(goodPassword));
 	}
 
@@ -196,7 +199,7 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 
 		/* act */
 		assertFalse(login(badPassword));
-		Thread.sleep(200);
+		Thread.sleep(DELAY + 100);
 		assertFalse(login(badPassword));
 		assertFalse(login(badPassword));
 		assertFalse(login(badPassword));

@@ -11,23 +11,38 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.accesscontrol;
 
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.regex.Pattern;
+
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+
 import org.apache.commons.codec.digest.DigestUtils;
-import org.apache.commons.lang3.RandomStringUtils;
 import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator;
 
 /**
- * Default implemention of the {@link ESPasswordHashGenerator} using a 128 char String as a salt and SHA512 as a hash
- * function.
+ * Hashes passwords with PBKDF2 and a random salt. A hash names its function and its number of rounds, as in
+ * <code>pbkdf2-sha512$210000$...</code>, so both can change without invalidating stored passwords. Hashes of EMFStore
+ * 1.x, 129 rounds of SHA-512, are still verified; see {@link #needsRehash(String)}.
  *
  * @author Johannes Faltermeier
- *
  */
 public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 
-	/**
-	 * Default length of the generated salt.
-	 */
-	protected static final int SALT_PREFIX_LENGTH = 128;
+	private static final String PREFIX = "pbkdf2-sha512$"; //$NON-NLS-1$
+	private static final String FUNCTION = "PBKDF2WithHmacSHA512"; //$NON-NLS-1$
+	/* OWASP's recommendation for PBKDF2 with HMAC-SHA512 */
+	private static final int ROUNDS = 210000;
+	/* a stored hash must not make a login take minutes */
+	private static final int MAX_ROUNDS = 10000000;
+	private static final int HASH_BITS = 512;
+	private static final int SALT_BYTES = 16;
+	private static final Pattern LEGACY_HASH = Pattern.compile("[0-9a-f]{128}"); //$NON-NLS-1$
+	private static final SecureRandom RANDOM = new SecureRandom();
 
 	/**
 	 * {@inheritDoc}
@@ -36,18 +51,36 @@ public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 	 */
 	public ESHashAndSalt hashPassword(String password) {
 		final String salt = generateSalt();
-		final String hash = createHash(password, salt);
-		return org.eclipse.emf.emfstore.server.auth.ESHashAndSalt.create(hash, salt);
+		return org.eclipse.emf.emfstore.server.auth.ESHashAndSalt.create(
+			PREFIX + ROUNDS + '$' + derive(password, salt, ROUNDS), salt);
 	}
 
 	/**
-	 * @return the generated salt
+	 * Generates a random salt.
+	 *
+	 * @return the salt, which must not contain a blank
 	 */
 	protected String generateSalt() {
-		return RandomStringUtils.randomAlphanumeric(SALT_PREFIX_LENGTH);
+		final byte[] salt = new byte[SALT_BYTES];
+		RANDOM.nextBytes(salt);
+		return Base64.getEncoder().encodeToString(salt);
 	}
 
-	private String createHash(String password, final String salt) {
+	private static String derive(String password, String salt, int rounds) {
+		final PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt.getBytes(StandardCharsets.UTF_8), rounds,
+			HASH_BITS);
+		try {
+			return Base64.getEncoder()
+				.encodeToString(SecretKeyFactory.getInstance(FUNCTION).generateSecret(spec).getEncoded());
+		} catch (final GeneralSecurityException ex) {
+			throw new IllegalStateException("This Java runtime lacks " + FUNCTION, ex); //$NON-NLS-1$
+		} finally {
+			spec.clearPassword();
+		}
+	}
+
+	/* the function of EMFStore 1.x */
+	private static String createLegacyHash(String password, String salt) {
 		String hash = DigestUtils.sha512Hex(password + salt);
 		for (int i = 0; i < 128; i++) {
 			if (i % 2 == 0) {
@@ -69,8 +102,48 @@ public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 		if (password == null || hash == null || salt == null) {
 			return false;
 		}
-		final String hashToMatch = createHash(password, salt);
-		return hash.equals(hashToMatch);
+		if (!hash.startsWith(PREFIX)) {
+			return areEqual(hash, createLegacyHash(password, salt));
+		}
+		final int rounds = getRounds(hash);
+		return rounds > 0 && areEqual(hash, PREFIX + rounds + '$' + derive(password, salt, rounds));
 	}
 
+	/* takes the same time wherever the difference is */
+	private static boolean areEqual(String expected, String actual) {
+		return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), actual.getBytes(StandardCharsets.UTF_8));
+	}
+
+	private static int getRounds(String hash) {
+		final int end = hash.indexOf('$', PREFIX.length());
+		if (end < 0) {
+			return -1;
+		}
+		try {
+			final int rounds = Integer.parseInt(hash.substring(PREFIX.length(), end));
+			return rounds > MAX_ROUNDS ? -1 : rounds;
+		} catch (final NumberFormatException ex) {
+			return -1;
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator#needsRehash(java.lang.String)
+	 */
+	@Override
+	public boolean needsRehash(String hash) {
+		return !hash.startsWith(PREFIX) || getRounds(hash) < ROUNDS;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator#isHash(java.lang.String)
+	 */
+	@Override
+	public boolean isHash(String value) {
+		return value.startsWith(PREFIX) && getRounds(value) > 0 || LEGACY_HASH.matcher(value).matches();
+	}
 }

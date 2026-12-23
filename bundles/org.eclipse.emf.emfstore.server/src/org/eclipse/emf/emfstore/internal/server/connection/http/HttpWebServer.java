@@ -206,7 +206,7 @@ public final class HttpWebServer {
 			final HttpEndpoint endpoint = slash > 0 ? endpoints.get(rest.substring(0, slash)) : null;
 			if (endpoint == null) {
 				Response.writeError(request, response, callback, HttpStatus.NOT_FOUND_404,
-					"No such interface; registered: " + endpoints.keySet()); //$NON-NLS-1$
+					"No such interface"); //$NON-NLS-1$
 				return true;
 			}
 			final String methodName = rest.substring(slash + 1);
@@ -240,7 +240,8 @@ public final class HttpWebServer {
 
 			List<Object> arguments;
 			try {
-				arguments = readArguments(request);
+				arguments = readArguments(request, sessionId == null ? endpoint.getMaxBodyWithoutSession()
+					: ServerConfiguration.getMaxRequestSize());
 			} catch (final IOException ex) {
 				Response.writeError(request, response, callback, HttpStatus.BAD_REQUEST_400, ex.getMessage());
 				return true;
@@ -337,14 +338,15 @@ public final class HttpWebServer {
 			return sessionId;
 		}
 
-		private List<Object> readArguments(Request request) throws IOException {
+		private List<Object> readArguments(Request request, long maxSize) throws IOException {
 			final InputStream raw = new BufferedInputStream(Content.Source.asInputStream(request));
 			InputStream body = raw;
 			final String encoding = request.getHeaders().get(HttpHeader.CONTENT_ENCODING);
 			if (encoding != null && encoding.contains(GZIP)) {
 				body = new GZIPInputStream(body);
 			}
-			final DataInputStream in = new DataInputStream(body);
+			// the limit counts decompressed bytes, because a small body can expand a thousandfold
+			final DataInputStream in = new DataInputStream(new LimitedInputStream(body, maxSize));
 			final int count = in.readInt();
 			if (count < 0 || count > MAX_ARGUMENTS) {
 				throw new IOException("Invalid argument count " + count); //$NON-NLS-1$

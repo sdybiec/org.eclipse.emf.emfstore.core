@@ -11,14 +11,20 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client.test.ui.controllers;
 
+import java.io.ByteArrayInputStream;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.ui.controller.UIAddServerController;
 import org.eclipse.emf.emfstore.internal.client.ui.controller.UIRemoveServerController;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -42,6 +48,36 @@ public class UIServerControllerTest extends AbstractUIControllerTest {
 	public void testController() throws ESException {
 		addServer();
 		removeServer();
+	}
+
+	@Test
+	public void addServerWithoutACertificateSaysWhatIsMissing() throws Exception {
+		final KeyStoreManager keyStore = KeyStoreManager.getInstance();
+		final Map<String, byte[]> certificates = new LinkedHashMap<String, byte[]>();
+		for (final String alias : keyStore.getCertificates()) {
+			certificates.put(alias, keyStore.getCertificate(alias).getEncoded());
+			keyStore.removeCertificate(alias);
+		}
+		final int howManyServers = ESWorkspaceProvider.INSTANCE.getWorkspace().getServers().size();
+		try {
+			UIThreadRunnable.asyncExec(new VoidResult() {
+				public void run() {
+					new UIAddServerController(getBot().getDisplay().getActiveShell()).execute();
+				}
+			});
+			final SWTBotShell wizard = getBot().activeShell();
+			getBot().button("Finish").click();
+			getBot().label("Choose the certificate of the server. To import it, click Edit and select the file "
+				+ "emfstoreServer.crt from the folder of the server.");
+			getBot().button("OK").click();
+			wizard.activate();
+			getBot().button("Cancel").click();
+		} finally {
+			for (final Map.Entry<String, byte[]> certificate : certificates.entrySet()) {
+				keyStore.addCertificate(certificate.getKey(), new ByteArrayInputStream(certificate.getValue()));
+			}
+		}
+		assertEquals(howManyServers, ESWorkspaceProvider.INSTANCE.getWorkspace().getServers().size());
 	}
 
 	private void removeServer() {

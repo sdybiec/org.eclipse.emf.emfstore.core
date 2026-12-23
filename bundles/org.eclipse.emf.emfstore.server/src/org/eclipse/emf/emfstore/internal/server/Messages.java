@@ -42,7 +42,6 @@ public final class Messages extends NLS {
 	public static String EMFStoreController_Keystore_Copied;
 	public static String EMFStoreController_NoSuperUserPasswordPrompt;
 	public static String EMFStoreController_PasswordDidNotMatch;
-	public static String EMFStoreController_PasswordHashFailFileNotFound;
 	public static String EMFStoreController_PasswordHashFailIOException;
 	public static String EMFStoreController_Property_Init_Failed;
 	public static String EMFStoreController_PropertyFile_Read;

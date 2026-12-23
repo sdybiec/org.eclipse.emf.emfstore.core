@@ -95,39 +95,51 @@ public class LDAPUserVerifier extends UserVerifier {
 	 */
 	@Override
 	public boolean verifyPassword(String username, String password) throws AccessControlException {
+		final String resolvedName;
 		DirContext dirContext = null;
-
-		// anonymous bind and resolve user
 		try {
 			if (authUser != null && authPassword != null) {
 				// authenticated bind and resolve user
-				final Properties authenticatedBind = authenticatedBind(authUser, authPassword);
-				authenticatedBind.put(Context.SECURITY_PRINCIPAL, authUser);
-				dirContext = new InitialDirContext(authenticatedBind);
+				dirContext = new InitialDirContext(authenticatedBind(authUser, authPassword));
 			} else {
 				// anonymous bind and resolve user
 				dirContext = new InitialDirContext(anonymousBind());
 			}
+			resolvedName = resolveUser(username, dirContext);
 		} catch (final NamingException e) {
 			ModelUtil.logWarning(MessageFormat.format(
 				Messages.LDAPVerifier_LDAPDirectoryNotFound, ldapUrl), e);
 			return false;
+		} finally {
+			close(dirContext);
 		}
-		final String resolvedName = resolveUser(username, dirContext);
+
 		if (resolvedName == null) {
 			return false;
 		}
 
 		// Authenticated bind and check user's password
+		DirContext userContext = null;
 		try {
-			dirContext = new InitialDirContext(authenticatedBind(resolvedName, password));
+			userContext = new InitialDirContext(authenticatedBind(resolvedName, password));
+			return true;
 		} catch (final NamingException e) {
 			ModelUtil.logWarning(
 				MessageFormat.format(Messages.LDAPVerifier_LoginFailed, ldapBase), e);
 			return false;
+		} finally {
+			close(userContext);
 		}
+	}
 
-		return true;
+	private static void close(DirContext context) {
+		if (context != null) {
+			try {
+				context.close();
+			} catch (final NamingException ex) {
+				ModelUtil.logWarning("Could not close an LDAP connection", ex); //$NON-NLS-1$
+			}
+		}
 	}
 
 	private Properties anonymousBind() {
@@ -152,7 +164,7 @@ public class LDAPUserVerifier extends UserVerifier {
 	private Properties authenticatedBind(String principal, String credentials) {
 		final Properties bind = anonymousBind();
 		bind.put(Context.SECURITY_AUTHENTICATION, "simple"); //$NON-NLS-1$
-		bind.put(Context.SECURITY_PRINCIPAL, principal + "," + ldapBase); //$NON-NLS-1$
+		bind.put(Context.SECURITY_PRINCIPAL, principal);
 		bind.put(Context.SECURITY_CREDENTIALS, credentials);
 
 		return bind;
@@ -163,10 +175,9 @@ public class LDAPUserVerifier extends UserVerifier {
 		constraints.setSearchScope(SearchControls.SUBTREE_SCOPE);
 		NamingEnumeration<SearchResult> results = null;
 		try {
-			results = dirContext.search(ldapBase, "(& (" + //$NON-NLS-1$
-				searchDn + "=" + username //$NON-NLS-1$
-				+ ") (objectclass=*))", //$NON-NLS-1$
-				constraints);
+			// {0} is escaped, so a name such as * or a)(uid=b cannot change the search
+			results = dirContext.search(ldapBase, "(& (" + searchDn + "={0}) (objectclass=*))", //$NON-NLS-1$ //$NON-NLS-2$
+				new Object[] { username }, constraints);
 		} catch (final NamingException e) {
 			ModelUtil.logWarning(MessageFormat.format(
 				Messages.LDAPVerifier_SearchFailed, ldapBase), e);
@@ -182,7 +193,7 @@ public class LDAPUserVerifier extends UserVerifier {
 			while (results.hasMoreElements()) {
 				final SearchResult sr = results.next();
 				if (sr != null) {
-					resolvedName = sr.getName();
+					resolvedName = sr.getNameInNamespace();
 				}
 				break;
 			}

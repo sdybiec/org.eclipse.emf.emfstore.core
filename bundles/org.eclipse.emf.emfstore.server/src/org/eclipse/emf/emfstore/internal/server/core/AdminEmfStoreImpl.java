@@ -811,6 +811,9 @@ public class AdminEmfStoreImpl extends AbstractEmfstoreInterface implements Admi
 			sessionId.toAPI(),
 			orgUnitId.toAPI());
 		final ACOrgUnit<?> orgUnit = getOrgUnit(orgUnitId);
+		if (orgUnit instanceof ACUser && checkUserNameChanged(orgUnit.getName(), name) && userExists(name)) {
+			throw new InvalidInputException("Username '" + name + "' already exists."); //$NON-NLS-1$ //$NON-NLS-2$
+		}
 		orgUnit.setName(name);
 		orgUnit.setDescription(description);
 		save();
@@ -836,7 +839,8 @@ public class AdminEmfStoreImpl extends AbstractEmfstoreInterface implements Admi
 		final ACOrgUnit<?> orgUnit = getOrgUnit(userId);
 		final ACUser requestingUser = resolveUserBySessionId(sessionId.getId());
 
-		if (orgUnit.equals(requestingUser)) {
+		if (orgUnit.equals(requestingUser) && !checkUserNameChanged(requestingUser.getName(), name)) {
+			// users change their own password; a new name could be another account's in the password file or in LDAP
 			updateUser(userId, name, password);
 			return;
 		}
@@ -871,6 +875,12 @@ public class AdminEmfStoreImpl extends AbstractEmfstoreInterface implements Admi
 			}
 		}
 
+		if (checkUserNameChanged(user.getName(), name) && userExists(name)) {
+			throw new InvalidInputException("Username '" + name + "' already exists."); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+		if (StringUtils.isBlank(password)) {
+			throw new InvalidInputException("The password must not be blank."); //$NON-NLS-1$
+		}
 		user.setName(name);
 		final ESHashAndSalt hashAndSalt = passwordHashGenerator.hashPassword(password);
 		user.setPassword(hashAndSalt.getHash() + ESHashAndSalt.SEPARATOR + hashAndSalt.getSalt());

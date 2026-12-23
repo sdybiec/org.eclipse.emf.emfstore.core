@@ -18,6 +18,11 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -301,6 +306,52 @@ public final class FileUtil {
 		} catch (final IOException ex) {
 			ex.printStackTrace();
 			return null;
+		}
+	}
+
+	/**
+	 * Finds the file that an identifier names inside a folder. Identifiers come from the other side of a connection,
+	 * so one that leads out of the folder, such as <code>../../conf/es.properties</code>, is refused. An identifier may
+	 * name a file in a sub folder.
+	 *
+	 * @param folder
+	 *            the folder that has to contain the file
+	 * @param identifier
+	 *            the identifier
+	 * @return the file, which need not exist
+	 * @throws IOException if the identifier is no name of a file in the folder
+	 */
+	public static File resolveInside(File folder, String identifier) throws IOException {
+		if (identifier == null || identifier.trim().isEmpty()) {
+			throw new IOException("An empty identifier names no file"); //$NON-NLS-1$
+		}
+		try {
+			final Path root = folder.toPath().toAbsolutePath().normalize();
+			// a backslash separates folders on Windows only; refuse it everywhere, so that both sides agree
+			final Path file = root.resolve(identifier).normalize();
+			if (identifier.indexOf('\\') >= 0 || Paths.get(identifier).isAbsolute() || file.equals(root)
+				|| !file.startsWith(root)) {
+				throw new IOException("The identifier names no file in the folder: " + identifier); //$NON-NLS-1$
+			}
+			return file.toFile();
+		} catch (final InvalidPathException ex) {
+			throw new IOException("The identifier is no file name: " + identifier, ex); //$NON-NLS-1$
+		}
+	}
+
+	/**
+	 * Makes a file that holds secrets readable and writable by its owner only, where the file system supports it.
+	 *
+	 * @param file
+	 *            the existing file
+	 */
+	public static void restrictToOwner(File file) {
+		try {
+			Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------")); //$NON-NLS-1$
+		} catch (final UnsupportedOperationException ex) {
+			// Windows: the file inherits the access list of the user's folder
+		} catch (final IOException ex) {
+			ModelUtil.logWarning("Could not restrict access to " + file, ex); //$NON-NLS-1$
 		}
 	}
 }

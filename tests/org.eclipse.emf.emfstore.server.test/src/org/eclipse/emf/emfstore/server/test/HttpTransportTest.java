@@ -228,6 +228,7 @@ public class HttpTransportTest {
 			.openConnection();
 		connection.setSSLSocketFactory(
 			SocketUtil.disableSSLv3(KeyStoreManager.getInstance().getSSLContext().getSocketFactory()));
+		connection.setHostnameVerifier(KeyStoreManager.getInstance().getHostnameVerifier());
 		return connection;
 	}
 
@@ -470,5 +471,30 @@ public class HttpTransportTest {
 		assertTrue("default between: " + byDefault, byDefault >= best && byDefault < fast); //$NON-NLS-1$
 		assertEquals("an invalid level gets the server's default", byDefault, answerSize(body, "11", true)); //$NON-NLS-1$ //$NON-NLS-2$
 		assertEquals("no compression without Accept-Encoding", -1, answerSize(body, "9", false)); //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	/**
+	 * Somebody who isn't logged in can't make the server read much, not even with a small body that expands.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void bodiesWithoutASessionAreLimited() throws Exception {
+		final ByteArrayOutputStream body = new ByteArrayOutputStream();
+		final DataOutputStream out = new DataOutputStream(new java.util.zip.GZIPOutputStream(body));
+		out.writeInt(3);
+		WireFormat.writeValue(out, new byte[1024 * 1024], WireFormat.ObjectEncoding.BINARY);
+		out.close();
+		assertTrue(body.size() < 10000);
+		final HttpsURLConnection connection = open(WireFormat.PATH_PREFIX + "EmfStore/logIn"); //$NON-NLS-1$
+		connection.setRequestMethod("POST"); //$NON-NLS-1$
+		connection.setRequestProperty("Content-Encoding", "gzip"); //$NON-NLS-1$ //$NON-NLS-2$
+		connection.setDoOutput(true);
+		connection.getOutputStream().write(body.toByteArray());
+		assertEquals(400, connection.getResponseCode());
+		final String answer = new String(connection.getErrorStream().readAllBytes(),
+			java.nio.charset.StandardCharsets.UTF_8);
+		assertTrue(answer, answer.contains("larger than")); //$NON-NLS-1$
+		connection.disconnect();
 	}
 }

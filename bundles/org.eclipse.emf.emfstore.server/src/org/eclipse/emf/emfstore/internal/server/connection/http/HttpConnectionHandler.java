@@ -41,7 +41,8 @@ public class HttpConnectionHandler implements ConnectionHandler<EMFStore> {
 	 */
 	public void init(EMFStore emfStore, AccessControl accessControl) throws ESServerInitException {
 		HttpWebServer.getInstance().addEndpoint(
-			new HttpEndpoint(NAME_IN_PATH, EMFStore.class, new EmfStoreEndpoint(emfStore, accessControl), sessionValidator(accessControl)));
+			new HttpEndpoint(NAME_IN_PATH, EMFStore.class, new EmfStoreEndpoint(emfStore, accessControl), sessionValidator(accessControl))
+				.limitBodyWithoutSession(HttpEndpoint.LOGIN_BODY_LIMIT));
 	}
 
 	private static HttpEndpoint.SessionValidator sessionValidator(final AccessControl accessControl) {

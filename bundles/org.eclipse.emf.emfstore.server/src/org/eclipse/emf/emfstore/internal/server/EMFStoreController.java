@@ -15,17 +15,19 @@ package org.eclipse.emf.emfstore.internal.server;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.SecureRandom;
 import java.text.MessageFormat;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
-import java.util.Scanner;
 import java.util.Set;
 
 import org.eclipse.core.runtime.ILogListener;
@@ -46,6 +48,7 @@ import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.connection.ConnectionHandler;
+import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpAdminConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.core.AdminEmfStoreImpl;
@@ -54,6 +57,7 @@ import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
 import org.eclipse.emf.emfstore.internal.server.core.helper.EPackageHelper;
 import org.eclipse.emf.emfstore.internal.server.core.helper.ResourceHelper;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.StorageException;
 import org.eclipse.emf.emfstore.internal.server.model.ClientVersionInfo;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
@@ -73,8 +77,6 @@ import org.eclipse.emf.emfstore.internal.server.startup.StartupListener;
 import org.eclipse.emf.emfstore.internal.server.storage.ServerXMIResourceSetProvider;
 import org.eclipse.emf.emfstore.server.ESDynamicModelProvider;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
-import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator;
-import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator.ESHashAndSalt;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerInitException;
 import org.eclipse.equinox.app.IApplication;
 import org.eclipse.equinox.app.IApplicationContext;
@@ -88,6 +90,9 @@ import org.eclipse.equinox.app.IApplicationContext;
  * @author jfaltermeier
  */
 public class EMFStoreController implements IApplication, Runnable {
+
+	/* the super user\'s password in EMFStore 1.x unless somebody changed it */
+	private static final String SHIPPED_PASSWORD = "super"; //$NON-NLS-1$
 
 	private static final String EMFSTORE_TXT_FILE = "emfstore.txt"; //$NON-NLS-1$
 
@@ -182,6 +187,11 @@ public class EMFStoreController implements IApplication, Runnable {
 		// copy keystore file to workspace if not existent
 		copyFileToWorkspace(ServerConfiguration.getServerKeyStorePath(), ServerConfiguration.SERVER_KEYSTORE_FILE,
 			Messages.EMFStoreController_Failed_To_Copy_Keystore, Messages.EMFStoreController_Keystore_Copied);
+		try {
+			ServerKeyStoreManager.getInstance().createKeyStoreIfMissing();
+		} catch (final ServerKeyStoreException ex) {
+			throw new FatalESException("The server has no key for encrypted connections and could not create one", ex); //$NON-NLS-1$
+		}
 
 		connectionHandlers = initConnectionHandlers();
 
@@ -345,6 +355,10 @@ public class EMFStoreController implements IApplication, Runnable {
 				}
 			}
 			// Guess not, lets copy the default configuration resources
+			if (getClass().getResource(source) == null) {
+				// there is no default key store; the server creates its own key
+				return;
+			}
 			try {
 				FileUtil.copyFile(getClass().getResourceAsStream(source), targetFile);
 			} catch (final IOException e) {
@@ -495,70 +509,72 @@ public class EMFStoreController implements IApplication, Runnable {
 		ModelUtil.logInfo(Messages.EMFStoreController_Added_SuperUser + superuser);
 	}
 
-	private void assureSuperUserPasswordIsSet(final Properties properties) {
-
-		final boolean unhashedPasswordWasPresent = properties.containsKey(ServerConfiguration.SUPER_USER_PASSWORD);
-
-		String password = null;
-		if (!unhashedPasswordWasPresent) {
-
+	private void assureSuperUserPasswordIsSet(final Properties properties) throws FatalESException {
+		String password = properties.getProperty(ServerConfiguration.SUPER_USER_PASSWORD);
+		final boolean unhashedPasswordWasPresent = password != null;
+		if (password == null || password.isEmpty()) {
 			if (properties.containsKey(ServerConfiguration.SUPER_USER_PASSWORD_HASH) &&
 				properties.containsKey(ServerConfiguration.SUPER_USER_PASSWORD_SALT)) {
-				/* super user password not present but hash and salt -> all is fine */
+				if (AccessControl.getESPasswordHashGenerator().verifyPassword(SHIPPED_PASSWORD,
+					properties.getProperty(ServerConfiguration.SUPER_USER_PASSWORD_HASH),
+					properties.getProperty(ServerConfiguration.SUPER_USER_PASSWORD_SALT))) {
+					warnAboutShippedPassword();
+				}
 				return;
 			}
-
-			/* no password is available in properties -> get password from user */
-			final Scanner scanner = new Scanner(System.in);
-			try {
-				boolean passwordDidNotMatch = true;
-				while (passwordDidNotMatch) {
-					System.out.println(Messages.EMFStoreController_NoSuperUserPasswordPrompt);
-					final String pw1 = scanner.nextLine();
-					System.out.println(Messages.EMFStoreController_EnterSuperUserPasswordAgain);
-					final String pw2 = scanner.nextLine();
-					if (pw1 != null && pw1.equals(pw2)) {
-						password = pw1;
-						passwordDidNotMatch = false;
-					} else {
-						System.out.println(Messages.EMFStoreController_PasswordDidNotMatch);
-					}
-				}
-			} finally {
-				scanner.close();
-			}
-		} else {
-			/* get unhashed password */
-			password = properties.getProperty(ServerConfiguration.SUPER_USER_PASSWORD);
+			password = System.console() == null ? createSuperUserPassword() : askForSuperUserPassword();
+		} else if (SHIPPED_PASSWORD.equals(password)) {
+			warnAboutShippedPassword();
 		}
 
-		/* migrate non hashed password */
-		final ESPasswordHashGenerator passwordHashGenerator = AccessControl.getESPasswordHashGenerator();
-		final File propertyFile = new File(ServerConfiguration.getConfFile());
-		FileOutputStream propertyFileOutputStream = null;
 		try {
-			propertyFileOutputStream = new FileOutputStream(propertyFile);
-			final ESHashAndSalt hashAndSalt = passwordHashGenerator.hashPassword(password);
-			properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD_SALT, hashAndSalt.getSalt());
-			properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD_HASH, hashAndSalt.getHash());
-			properties.remove(ServerConfiguration.SUPER_USER_PASSWORD);
-			properties.store(propertyFileOutputStream, ""); //$NON-NLS-1$
-		} catch (final FileNotFoundException ex) {
-			ModelUtil.logWarning(Messages.EMFStoreController_PasswordHashFailFileNotFound, ex);
+			ServerConfiguration.storeSuperUserPassword(AccessControl.getESPasswordHashGenerator().hashPassword(password));
 		} catch (final IOException ex) {
 			ModelUtil.logWarning(Messages.EMFStoreController_PasswordHashFailIOException, ex);
-		} finally {
-			if (propertyFileOutputStream != null) {
-				try {
-					propertyFileOutputStream.close();
-				} catch (final IOException ex) {
-					ModelUtil.logException(ex);
-				}
-			}
 		}
 
 		if (unhashedPasswordWasPresent) {
 			ServerConfiguration.initUserVerifierMigration();
+		}
+	}
+
+	private static void warnAboutShippedPassword() {
+		ModelUtil.logWarning("The super user has the password every EMFStore 1.x server started with." //$NON-NLS-1$
+			+ " Set another one as " + ServerConfiguration.SUPER_USER_PASSWORD + " in " //$NON-NLS-1$ //$NON-NLS-2$
+			+ ServerConfiguration.getConfFile() + " and restart the server."); //$NON-NLS-1$
+	}
+
+	/* A server without a console, such as a service, must not wait for an answer nobody can give. */
+	private static String createSuperUserPassword() throws FatalESException {
+		final byte[] random = new byte[18];
+		new SecureRandom().nextBytes(random);
+		final String password = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+		final File file = new File(ServerConfiguration.getConfDirectory(), "initial-super-user-password.txt"); //$NON-NLS-1$
+		try {
+			Files.deleteIfExists(file.toPath());
+			Files.createFile(file.toPath());
+			FileUtil.restrictToOwner(file);
+			Files.write(file.toPath(), (password + System.lineSeparator()).getBytes(StandardCharsets.US_ASCII));
+		} catch (final IOException ex) {
+			throw new FatalESException("Could not store the super user's first password", ex); //$NON-NLS-1$
+		}
+		ModelUtil.logInfo("Created a password for the super user. It is in " + file //$NON-NLS-1$
+			+ "; keep it in a safe place and delete the file. To choose another one, set " //$NON-NLS-1$
+			+ ServerConfiguration.SUPER_USER_PASSWORD + " in " + ServerConfiguration.getConfFile() //$NON-NLS-1$
+			+ " and restart the server."); //$NON-NLS-1$
+		return password;
+	}
+
+	private static String askForSuperUserPassword() {
+		while (true) {
+			System.out.println(Messages.EMFStoreController_NoSuperUserPasswordPrompt);
+			final char[] first = System.console().readPassword();
+			System.out.println(Messages.EMFStoreController_EnterSuperUserPasswordAgain);
+			final char[] second = System.console().readPassword();
+			if (first != null && first.length > 0 && Arrays.equals(first, second)) {
+				return new String(first);
+			}
+			System.out.println(Messages.EMFStoreController_PasswordDidNotMatch);
 		}
 	}
 

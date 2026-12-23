@@ -120,28 +120,6 @@ public class NewRepositoryWizardPageOne extends WizardPage {
 			name.setText(server.getName());
 			url.setText(server.getURL());
 			port.setSelection(server.getPort());
-			if (server.getCertificateAlias() == null) {
-				return;
-			}
-
-			setCertificateSelection(server);
-		}
-	}
-
-	private void setCertificateSelection(final ESServer server) {
-		try {
-			if (KeyStoreManager.getInstance().contains(server.getCertificateAlias())) {
-				for (int i = 0; i < certificateCombo.getItemCount(); i++) {
-					if (certificateCombo.getItem(i).equals(server.getCertificateAlias())) {
-						certificateCombo.select(i);
-						break;
-					}
-				}
-			} else {
-				certificateCombo.setText(StringUtils.EMPTY);
-			}
-		} catch (final ESCertificateException e1) {
-			certificateCombo.setText(StringUtils.EMPTY);
 		}
 	}
 
@@ -153,7 +131,13 @@ public class NewRepositoryWizardPageOne extends WizardPage {
 			final NewRepositoryWizard wizard = (NewRepositoryWizard) getWizard();
 			final ESServer server = wizard.getServer();
 			final String selectedCertificate = server.getCertificateAlias();
-			certificateCombo.select(certificates.indexOf(selectedCertificate));
+			int selected = certificates.indexOf(selectedCertificate);
+			if (selected < 0 && certificates.size() == 1) {
+				selected = 0;
+			}
+			certificateCombo.select(selected);
+			setMessage(certificates.isEmpty() ? Messages.NewRepositoryWizardPageOne_ImportCertificate : null,
+				INFORMATION);
 		} catch (final ESCertificateException e) {
 			WorkspaceUtil.logException(e.getMessage(), e);
 		}
@@ -167,7 +151,7 @@ public class NewRepositoryWizardPageOne extends WizardPage {
 		if (getErrorMessage() != null) {
 			return false;
 		}
-		if (isTextNonEmpty(name.getText()) && isTextNonEmpty(url.getText()) && isComboNotEmpty()) {
+		if (isTextNonEmpty(name.getText()) && isTextNonEmpty(url.getText()) && hasCertificate()) {
 			return true;
 		}
 		return false;
@@ -199,9 +183,13 @@ public class NewRepositoryWizardPageOne extends WizardPage {
 		return false;
 	}
 
-	private boolean isComboNotEmpty() {
-		final String s = certificateCombo.getItem(certificateCombo.getSelectionIndex());
-		return isTextNonEmpty(s);
+	/**
+	 * Whether one of the client's certificates is selected.
+	 *
+	 * @return false if none is, as in a new workspace, which has no certificates
+	 */
+	boolean hasCertificate() {
+		return certificateCombo.getSelectionIndex() >= 0;
 	}
 
 	/**

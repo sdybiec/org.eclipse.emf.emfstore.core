@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.zip.GZIPInputStream;
 
 import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocketFactory;
 
 import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
@@ -174,6 +175,7 @@ public class HttpClientManager {
 		}
 		if (connection instanceof HttpsURLConnection) {
 			((HttpsURLConnection) connection).setSSLSocketFactory(socketFactory);
+			((HttpsURLConnection) connection).setHostnameVerifier(KeyStoreManager.getInstance().getHostnameVerifier());
 		}
 		// the session travels in a header, so the server can check it before reading the arguments
 		String session = null;
@@ -277,6 +279,10 @@ public class HttpClientManager {
 		try {
 			final OutputStream stream = new BufferedOutputStream(connection.getOutputStream(), CHUNK_SIZE);
 			out = new DataOutputStream(level > 0 ? WireFormat.gzip(stream, level, false) : stream);
+		} catch (final SSLException ex) {
+			throw new ConnectionException(ConnectionManager.REMOTE
+				+ "This client does not trust the server's certificate, or the server has no certificate." //$NON-NLS-1$
+				+ " Import the server's file emfstoreServer.crt. (" + ex.getMessage() + ')', ex); //$NON-NLS-1$
 		} catch (final IOException ex) {
 			throw new ConnectionException(ConnectionManager.REMOTE + ex.getMessage(), ex);
 		}

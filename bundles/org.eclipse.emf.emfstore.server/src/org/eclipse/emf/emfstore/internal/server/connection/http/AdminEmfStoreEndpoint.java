@@ -122,14 +122,14 @@ public class AdminEmfStoreEndpoint implements AdminEmfStore {
 	 * {@inheritDoc}
 	 */
 	public List<ACGroup> getGroups(SessionId sessionId) throws ESException {
-		return getAdminEmfStore().getGroups(sessionId);
+		return PasswordHashes.remove(getAdminEmfStore().getGroups(sessionId));
 	}
 
 	/**
 	 * {@inheritDoc}
 	 */
 	public List<ACGroup> getGroups(SessionId sessionId, ACOrgUnitId user) throws ESException {
-		return getAdminEmfStore().getGroups(sessionId, user);
+		return PasswordHashes.remove(getAdminEmfStore().getGroups(sessionId, user));
 	}
 
 	/**
@@ -137,14 +137,14 @@ public class AdminEmfStoreEndpoint implements AdminEmfStore {
 	 */
 	@SuppressWarnings("rawtypes")
 	public List<ACOrgUnit> getMembers(SessionId sessionId, ACOrgUnitId groupId) throws ESException {
-		return getAdminEmfStore().getMembers(sessionId, groupId);
+		return PasswordHashes.remove(getAdminEmfStore().getMembers(sessionId, groupId));
 	}
 
 	/**
 	 * {@inheritDoc}
 	 */
 	public ACOrgUnit<?> getOrgUnit(SessionId sessionId, ACOrgUnitId orgUnitId) throws ESException {
-		return getAdminEmfStore().getOrgUnit(sessionId, orgUnitId);
+		return PasswordHashes.remove(getAdminEmfStore().getOrgUnit(sessionId, orgUnitId));
 	}
 
 	/**
@@ -152,7 +152,7 @@ public class AdminEmfStoreEndpoint implements AdminEmfStore {
 	 */
 	@SuppressWarnings("rawtypes")
 	public List<ACOrgUnit> getOrgUnits(SessionId sessionId) throws ESException {
-		return getAdminEmfStore().getOrgUnits(sessionId);
+		return PasswordHashes.remove(getAdminEmfStore().getOrgUnits(sessionId));
 	}
 
 	/**
@@ -160,7 +160,7 @@ public class AdminEmfStoreEndpoint implements AdminEmfStore {
 	 */
 	@SuppressWarnings("rawtypes")
 	public List<ACOrgUnit> getParticipants(SessionId sessionId, ProjectId projectId) throws ESException {
-		return getAdminEmfStore().getParticipants(sessionId, projectId);
+		return PasswordHashes.remove(getAdminEmfStore().getParticipants(sessionId, projectId));
 	}
 
 	/**
@@ -181,7 +181,7 @@ public class AdminEmfStoreEndpoint implements AdminEmfStore {
 	 * {@inheritDoc}
 	 */
 	public List<ACUser> getUsers(SessionId sessionId) throws ESException {
-		return getAdminEmfStore().getUsers(sessionId);
+		return PasswordHashes.remove(getAdminEmfStore().getUsers(sessionId));
 	}
 
 	/**

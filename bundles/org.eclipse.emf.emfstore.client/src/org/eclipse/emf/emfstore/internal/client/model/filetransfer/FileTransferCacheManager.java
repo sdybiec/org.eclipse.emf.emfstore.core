@@ -145,7 +145,7 @@ public class FileTransferCacheManager {
 	 */
 	public File cacheFile(File input, FileIdentifier id) throws IOException {
 		mkdirs();
-		final File destination = new File(cacheFolder, id.getIdentifier());
+		final File destination = FileUtil.resolveInside(cacheFolder, id.getIdentifier());
 		FileUtil.copyFile(input, destination);
 		return destination;
 	}
@@ -244,8 +244,15 @@ public class FileTransferCacheManager {
 	 *            the file identifier of that file
 	 * @return the assembled file
 	 */
+	/*
+	 * An identifier can come from the server or from another user's change, so it must not lead out of the cache.
+	 */
 	private File getFileFromId(File folder, FileIdentifier id) {
-		return new File(folder, id.getIdentifier());
+		try {
+			return FileUtil.resolveInside(folder, id.getIdentifier());
+		} catch (final IOException ex) {
+			throw new IllegalArgumentException(ex.getMessage(), ex);
+		}
 	}
 
 	/**

@@ -13,6 +13,7 @@
 package org.eclipse.emf.emfstore.internal.server;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import org.eclipse.emf.emfstore.internal.server.startup.PostStartupListener;
 import org.eclipse.emf.emfstore.internal.server.startup.StartupListener;
 import org.eclipse.emf.emfstore.server.ESLocationProvider;
 import org.eclipse.emf.emfstore.server.auth.ESAuthenticationControlType;
+import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator.ESHashAndSalt;
 import org.eclipse.emf.emfstore.server.auth.ESProjectAdminPrivileges;
 import org.osgi.framework.Bundle;
 
@@ -133,6 +135,30 @@ public final class ServerConfiguration {
 			return WireFormat.DEFAULT_COMPRESSION;
 		}
 		return level.intValue();
+	}
+
+	/**
+	 * Property for the largest request, in bytes after decompression, that a logged in user may send. A commit or a
+	 * shared project is one request.
+	 */
+	public static final String MAX_REQUEST_SIZE = "emfstore.connection.maxrequestsize"; //$NON-NLS-1$
+
+	/**
+	 * Returns the largest request a logged in user may send.
+	 *
+	 * @return the number of bytes after decompression; 0 for no limit, which is the default
+	 */
+	public static long getMaxRequestSize() {
+		final String value = getProperties().getProperty(MAX_REQUEST_SIZE);
+		if (value == null || value.trim().isEmpty()) {
+			return 0;
+		}
+		try {
+			return Math.max(0, Long.parseLong(value.trim()));
+		} catch (final NumberFormatException ex) {
+			ModelUtil.logWarning("Ignoring the unknown value of " + MAX_REQUEST_SIZE + ": " + value, ex); //$NON-NLS-1$ //$NON-NLS-2$
+			return 0;
+		}
 	}
 
 	/**
@@ -283,10 +309,6 @@ public final class ServerConfiguration {
 	 */
 	public static final String SUPER_USER_PASSWORD_SALT = "emfstore.accesscontrol.authentication.superuser.password.salt"; //$NON-NLS-1$
 
-	/**
-	 * Default super user password.
-	 */
-	public static final String SUPER_USER_PASSWORD_DEFAULT = "super"; //$NON-NLS-1$
 
 	/**
 	 * Property for authentication policy used by server. E.g. ldap or property
@@ -820,5 +842,39 @@ public final class ServerConfiguration {
 	 */
 	public static boolean isUserPasswordMigrationRequired() {
 		return ServerConfiguration.migrateUserPasswords;
+	}
+
+	/**
+	 * Stores the hash of a new super user password in the configuration file and removes a password in plain text.
+	 *
+	 * @param hashAndSalt
+	 *            the hash
+	 * @throws IOException if the file could not be written
+	 */
+	public static void storeSuperUserPassword(ESHashAndSalt hashAndSalt) throws IOException {
+		final Map<String, String> changes = new LinkedHashMap<String, String>();
+		changes.put(SUPER_USER_PASSWORD, null);
+		changes.put(SUPER_USER_PASSWORD_HASH, hashAndSalt.getHash());
+		changes.put(SUPER_USER_PASSWORD_SALT, hashAndSalt.getSalt());
+		store(changes);
+	}
+
+	/**
+	 * Changes values of the running configuration and of the configuration file, which afterwards only its owner can
+	 * read.
+	 *
+	 * @param changes
+	 *            the new values; <code>null</code> removes a value
+	 * @throws IOException if the file could not be written; the running configuration has the new values all the same
+	 */
+	public static void store(Map<String, String> changes) throws IOException {
+		for (final Map.Entry<String, String> change : changes.entrySet()) {
+			if (change.getValue() == null) {
+				getProperties().remove(change.getKey());
+			} else {
+				getProperties().setProperty(change.getKey(), change.getValue());
+			}
+		}
+		PropertiesFile.update(new File(getConfFile()), changes);
 	}
 }
