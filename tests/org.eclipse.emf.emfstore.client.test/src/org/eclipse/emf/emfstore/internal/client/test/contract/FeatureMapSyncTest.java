@@ -451,8 +451,7 @@ public class FeatureMapSyncTest extends ESTestWithTwoClients {
 					edit(client, element, other, kind, index, second, new Random(seed));
 				}
 			};
-			// undoing a delete does not bring back what the deleted elements referred to, in a feature map or not
-			if (random.nextInt(4) != 0 || kind == 7) {
+			if (random.nextInt(4) != 0) {
 				change(client, edit);
 				continue;
 			}

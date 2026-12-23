@@ -1106,6 +1106,15 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	}
 
 	/**
+	 * Tells whether an undo or redo is running on this thread.
+	 *
+	 * @return {@code true} between {@link #beginRestoring()} and {@link #endRestoring()}
+	 */
+	public static boolean isRestoring() {
+		return RESTORING.get()[0] > 0;
+	}
+
+	/**
 	 * Returns the ids held for elements deleted during the current command, so that they can be restored with the
 	 * same ids. Outside a command this should be empty.
 	 *

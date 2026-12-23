@@ -22,6 +22,7 @@ import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
 import org.eclipse.emf.emfstore.internal.client.model.util.AbstractEMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.client.model.util.CutReferences;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 
@@ -64,6 +65,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 
 	@Override
 	protected void handleError(Exception exception) {
+		super.handleError(exception);
 		final Command command = currentCommand.get();
 		notifier.notifiyListenersAboutCommandFailed(command, exception);
 		UndoHistory.commandEnded(command);
@@ -87,6 +89,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 			IdEObjectCollectionImpl.beginRestoring();
 			try {
 				notifier.notifiyListenersAboutStart(command);
+				CutReferences.beforeUndo(command);
 				super.undo();
 				rethrowComamndInCaseOfError(command);
 				notifier.notifiyListenersAboutCommandCompleted(command);
@@ -115,6 +118,7 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 			IdEObjectCollectionImpl.beginRestoring();
 			try {
 				notifier.notifiyListenersAboutStart(command);
+				CutReferences.beforeRedo(command);
 				super.redo();
 				rethrowComamndInCaseOfError(command);
 				notifier.notifiyListenersAboutCommandCompleted(command);

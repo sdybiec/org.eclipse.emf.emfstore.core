@@ -65,7 +65,6 @@ import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
-import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -329,7 +328,6 @@ public class SlotMergeUpdateTest extends ESTestWithTwoClients {
 		converge();
 	}
 
-	@Ignore("Known: references that a deleted element's contents had to others are cut after the command, so undo misses them")
 	@Test
 	public void undoingADeleteKeepsWhatTheContentsReferredTo() throws ESException {
 		final TestElement target = shared("target"); //$NON-NLS-1$

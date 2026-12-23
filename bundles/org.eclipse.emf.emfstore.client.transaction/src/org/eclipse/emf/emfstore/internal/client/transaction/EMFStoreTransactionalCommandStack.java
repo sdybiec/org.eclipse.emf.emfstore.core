@@ -26,6 +26,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands.EMFStoreCommandNotifier;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.commands.RecordingRollback;
 import org.eclipse.emf.emfstore.internal.client.model.util.AbstractEMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.client.model.util.CutReferences;
 import org.eclipse.emf.emfstore.internal.client.model.util.ExclusiveReader;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
@@ -186,6 +187,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 		IdEObjectCollectionImpl.beginRestoring();
 		try {
 			notifier.notifiyListenersAboutStart(command);
+			CutReferences.beforeRedo(command);
 			redoOfBasicCommandStack();
 			rethrowComamndInCaseOfError(command);
 			notifier.notifiyListenersAboutCommandCompleted(command);
@@ -203,6 +205,7 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 		IdEObjectCollectionImpl.beginRestoring();
 		try {
 			notifier.notifiyListenersAboutStart(command);
+			CutReferences.beforeUndo(command);
 			undoOfBasicCommandStack();
 			rethrowComamndInCaseOfError(command);
 			notifier.notifiyListenersAboutCommandCompleted(command);
@@ -321,6 +324,10 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 				// check again if command was really completed.
 				if (mostRecentCommand == command) {
 					notifier.notifiyListenersAboutCommandCompleted(command);
+				}
+				if (command instanceof RecordingCommand) {
+					// its undo reverts the whole transaction, with what EMFStore just cut and added
+					CutReferences.undoneByCommand(command);
 				}
 			} finally {
 				currentCommand = null;

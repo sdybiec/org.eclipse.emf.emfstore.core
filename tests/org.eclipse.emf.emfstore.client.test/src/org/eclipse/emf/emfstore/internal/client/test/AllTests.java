@@ -17,6 +17,7 @@ import org.eclipse.emf.emfstore.internal.client.test.connectionmanager.SessionMa
 import org.eclipse.emf.emfstore.internal.client.test.contract.ConflictLinkedElementsTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.FeatureMapSyncTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.SlotMergeUpdateTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.UndoDeleteTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncByOperationContractTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncContractTest;
 import org.eclipse.emf.emfstore.internal.client.test.persistence.AllPersistenceTests;
@@ -59,6 +60,7 @@ import org.junit.runners.Suite;
 	ConflictLinkedElementsTest.class,
 	SlotMergeUpdateTest.class,
 	FeatureMapSyncTest.class,
+	UndoDeleteTest.class,
 	SlotMergeRandomTest.class,
 	TortureTest.class
 })

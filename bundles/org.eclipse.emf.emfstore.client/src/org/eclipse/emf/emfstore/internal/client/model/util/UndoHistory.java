@@ -247,25 +247,49 @@ public final class UndoHistory {
 
 	private static List<Footprint> footprintsOf(Command command) {
 		final List<Footprint> result = new ArrayList<Footprint>();
-		collectFootprints(command, result, Collections.newSetFromMap(new IdentityHashMap<Command, Boolean>()));
+		for (final Command part : partsOf(command)) {
+			final Footprint own = FOOTPRINTS.get(part);
+			if (own != null) {
+				result.add(own);
+			}
+		}
 		return result;
 	}
 
-	private static void collectFootprints(Command command, List<Footprint> result, Set<Command> seen) {
+	/**
+	 * Returns the outermost command that is running in this thread.
+	 *
+	 * @return the command, or {@code null}
+	 */
+	static Command getRunningCommand() {
+		final List<Command> running = CURRENT_COMMAND.get();
+		return running.isEmpty() ? null : running.get(0);
+	}
+
+	/**
+	 * Returns a command and the commands it is made of.
+	 *
+	 * @param command a command
+	 * @return the command first, then those in it
+	 */
+	static List<Command> partsOf(Command command) {
+		final List<Command> result = new ArrayList<Command>();
+		collectParts(command, result, Collections.newSetFromMap(new IdentityHashMap<Command, Boolean>()));
+		return result;
+	}
+
+	private static void collectParts(Command command, List<Command> result, Set<Command> seen) {
 		if (command == null || !seen.add(command)) {
 			return;
 		}
-		final Footprint own = FOOTPRINTS.get(command);
-		if (own != null) {
-			result.add(own);
-		}
+		result.add(command);
 		// TED replaces a command with a compound of it and its triggers, and editors wrap commands
 		if (command instanceof CompoundCommand) {
 			for (final Command child : ((CompoundCommand) command).getCommandList()) {
-				collectFootprints(child, result, seen);
+				collectParts(child, result, seen);
 			}
 		} else if (command instanceof CommandWrapper) {
-			collectFootprints(((CommandWrapper) command).getCommand(), result, seen);
+			collectParts(((CommandWrapper) command).getCommand(), result, seen);
 		}
 	}
 

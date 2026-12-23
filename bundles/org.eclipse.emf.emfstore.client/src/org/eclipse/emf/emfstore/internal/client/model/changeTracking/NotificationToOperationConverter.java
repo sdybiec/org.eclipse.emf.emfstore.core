@@ -419,6 +419,28 @@ public final class NotificationToOperationConverter {
 	}
 
 	/**
+	 * Creates an operation that moves an element within a list of references.
+	 *
+	 * @param collection the collection with the elements
+	 * @param modelElement the element with the list
+	 * @param reference the reference
+	 * @param referencedElement the element to move
+	 * @param oldIndex its position
+	 * @param newIndex its new position
+	 * @return the operation
+	 */
+	public static MultiReferenceMoveOperation createMultiReferenceMoveOperation(IdEObjectCollectionImpl collection,
+		EObject modelElement, EReference reference, EObject referencedElement, int oldIndex, int newIndex) {
+		final MultiReferenceMoveOperation op = OperationsFactory.eINSTANCE.createMultiReferenceMoveOperation();
+		setCommonValues(collection, op, modelElement);
+		op.setFeatureName(reference.getName());
+		op.setReferencedModelElementId(collection.getModelElementId(referencedElement));
+		op.setOldIndex(oldIndex);
+		op.setNewIndex(newIndex);
+		return op;
+	}
+
+	/**
 	 * Creates a single reference operation based on the given information.
 	 *
 	 * @param collection
