@@ -29,7 +29,7 @@ build() { # NAME COMMIT
 		{ grep -m 20 ERROR "$out/$1.log"; return 1; }
 	echo "$1: $(cat "$out/$1.commit")"
 }
-build baseline "${2:-origin/baseline-1.9.0}" & first=$!
+# one after the other: both harnesses start their server on port 8080
+build baseline "${2:-origin/baseline-1.9.0}"
 build fork "${3:-HEAD}"
-wait $first
 echo "ready: $out"
