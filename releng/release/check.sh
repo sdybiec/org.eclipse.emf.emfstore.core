@@ -11,7 +11,8 @@ site=$1 server=$(realpath "$2") version=$3
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 pid=
-trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
+# The launcher starts Java as a child, so stop the whole process group.
+trap '[ -z "$pid" ] || kill -- "-$pid" 2>/dev/null || true' EXIT
 
 dependencies=$(grep -ho '<repository location="[^"]*"' "$root/releng/_target/emfstore.target" | cut -d'"' -f2 | sort -u | paste -sd,)
 "$root/mvnw" -B -q -N -f "$root/releng/emfstore-parent/pom.xml" org.eclipse.tycho:tycho-p2-director-plugin:5.0.4:director \
@@ -25,7 +26,7 @@ echo "The SDK and the project folders install from $site"
 
 mkdir "$work/server"
 tar -xzf "$server" -C "$work/server"
-"$work/server/eclipse" -EMFStoreHome="$work/home" -data "$work/data" < /dev/null > "$work/server.log" 2>&1 &
+setsid "$work/server/eclipse" -EMFStoreHome="$work/home" -data "$work/data" < /dev/null > "$work/server.log" 2>&1 &
 pid=$!
 for _ in $(seq 60); do
 	certificate=$(find "$work/home" -name emfstoreServer.crt 2>/dev/null || true)
