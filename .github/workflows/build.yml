@@ -62,7 +62,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: emfstore-server
-          path: releng/org.eclipse.emf.emfstore.products/target/products/*.zip
+          path: |
+            releng/org.eclipse.emf.emfstore.products/target/products/*.zip
+            releng/org.eclipse.emf.emfstore.products/target/products/*.tar.gz
           if-no-files-found: ignore
 
   test-variants:

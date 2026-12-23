@@ -20,7 +20,6 @@
 		<javadoc-title>EMFStore 1.10.0 API</javadoc-title>
 		<emfstore-version>1.10.0-SNAPSHOT</emfstore-version>
 		<jarsigner-version>1.1.4</jarsigner-version>
-		<maven.antrun.plugin.version>1.7</maven.antrun.plugin.version>
 		<!-- Properties to enable jacoco code coverage analysis with sonar -->
 		<sonar.core.codeCoveragePlugin>jacoco</sonar.core.codeCoveragePlugin>
 		<sonar.dynamicAnalysis>reuseReports</sonar.dynamicAnalysis>
@@ -29,14 +28,6 @@
 	</properties>
 
 	<profiles>
-		<profile>
-			<id>aggregateSites</id>
-			<activation>
-				<property>
-					<name>aggSite</name>
-				</property>
-			</activation>
-		</profile>
 		<profile>
 			<id>performance</id>
 			<activation>

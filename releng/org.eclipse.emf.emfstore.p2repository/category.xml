@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <site>
-   <description name="EMFStore" url="http://download.eclipse.org/emf-store/latest">
-      Update Site for the EMFStore
+   <description name="EMFStore" url="https://github.com/sdybiec/org.eclipse.emf.emfstore.core">
+      p2 repository of EMFStore 2.0
    </description>
    <feature id="org.eclipse.emf.emfstore.client.feature" version="0.0.0">
       <category name="org.eclipse.emf.emfstore.core"/>

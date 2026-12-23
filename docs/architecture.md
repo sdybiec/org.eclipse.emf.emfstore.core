@@ -1,0 +1,82 @@
+# Architecture
+
+What a developer who changes EMFStore should know about the parts that differ from 1.9.0. The classes are named so
+that you can open them in your IDE; their comments have the details.
+
+## A change, from edit to server
+
+1. The application runs a command on the editing domain.
+2. `OperationRecorder` turns EMF notifications into operations. `ESAtomicCommand`s become one `CompositeOperation`.
+3. The operations are appended to the change package of the project, a file unless configured otherwise.
+4. `ResourcePersister` saves the files that changed. They are written as one `AtomicFileGroup`: first staged next to the
+   old ones, then listed in a marker file, then renamed. After a crash, `recover` finishes the renames or drops the staged files.
+5. A sync sends the change package to the server, which applies it to its copy, compares the checksum and stores a version.
+
+## Sync
+
+`SyncController` takes a lease, updates, calls the `ESSyncObserver`s, commits and returns the lease. A heartbeat renews it.
+On the server, `ProjectLeaseManager` keeps one line of waiting clients per project. A commit without a lease takes its place in the
+same line.
+
+## Update and merge
+
+`UpdateController` gets the incoming changes and lets `ProjectMerge` work out the result **before the project is touched**,
+so conflicts can be decided first. The merge itself is `SlotMerge` on the server side of the code base: a pure function without EMF
+that takes three states (base, mine, theirs) and returns a fourth. Its input covers only the elements the changes involve and what is
+needed around them.
+
+The update then reverts the local changes, applies the incoming ones and turns the result into the merged version. It compares the checksum
+with the server's in between. Any failure restores the project from its record of changes, with the ids and the pending changes.
+
+While operations are applied, a guard compares each notification with what EMFStore itself is doing. Everything else is a foreign change.
+
+The older merge, `ConflictDetector` with conflict buckets, is still used for `emfstore.merge=operations` and for merging
+branches. `ContainmentCycles` adds a check to it that it lacked.
+
+## Element ids
+
+Every element holds its own id in a `ModelElementIdAdapter`. In 1.9.0 the ids were in four maps that each code path had to keep
+in step, and they were a frequent source of damage. The one map left finds an element by its id. It can be rebuilt from the elements at any time and is
+checked against them.
+
+Ids are saved as `xmi:id`. 1.x didn't save them for elements in feature maps. `ModelUtil.deriveUnsavedId` derives those from the
+container's id and the position, so that every client and the server arrive at the same one.
+
+## Network
+
+`HttpWebServer` runs Jetty. Each call is a `POST` to `/emfstore/v1/<interface>/<method>`, over TLS, with the session id in the
+`Authorization` header. The session is checked before the body is read.
+
+`WireFormat` writes arguments and results: a one-byte tag, then the data. Model objects are in EMF's binary format or XMI and are
+written to the stream as they are visited, so a large project isn't held in memory a second time. Large change packages
+go from file to file. Java objects in attribute values go through `SerializationFilter`.
+
+To add a server call, add the method to the interface (`EMFStore` or `AdminEmfStore`), its implementation, the client's
+`HttpConnectionManager`, and a value in `ESMethod` for the access check.
+
+## Threads
+
+- One thread at a time runs commands of a workspace. Without a transactional editing domain, the plain command stack makes others
+  wait.
+- Server calls run on the thread that asked for them and outside write transactions, so other threads can read and edit during a
+  commit. Edits made in that time stay pending.
+- A thread uses the workspace that was bound to it, see [several workspaces](features.md#several-workspaces-in-one-process).
+
+## Tests that protect this
+
+| Test | What it does |
+|---|---|
+| `UpdateCommitSyncContractTest` | states what update, commit and sync do, one case at a time |
+| `SlotMergeTest`, `SlotMergeRandomTest` | the merge rules, and random models checked for lost changes |
+| `TortureTest` | random edits, syncs, faults, crashes and restarts of several clients, compared with `ReferenceModel` |
+| `ProjectInvariants` | not a test but a checker that others call: ids, references and saved files of a project agree |
+| `Emfstore1DataTest` | opens a server folder and a workspace that 1.9.0 wrote |
+| `ScenarioPerformanceTest` | time, memory and number of calls of typical actions, with limits |
+
+To search for new problems, give the torture test more seeds:
+
+```bash
+xvfb-run -a ./mvnw -o -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.client.test -Dtest=TortureTest -Demfstore.torture.args="-Demfstore.torture.seeds=100 -Demfstore.torture.steps=200"
+```
+
+It prints the seed of a failure and shortens it to the fewest steps that still fail.

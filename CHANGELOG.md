@@ -1,0 +1,62 @@
+# Change log
+
+## 2.0.0 (not released yet)
+
+The first release of the fork. It starts from the last state of the Eclipse project, which has fixes that were never
+released after 1.9.0. Read the [migration guide](docs/migrating-from-1.x.md) before you upgrade from 1.x.
+
+### Breaking
+
+- Java 21 and Eclipse 2026-09 are required.
+- 2.0 clients work with 2.0 servers only: HTTPS requests on Jetty 12 replace XML-RPC.
+- A new server creates its own key and super user password. New client workspaces trust no server until you import its
+  certificate.
+- Passwords in the property file and the user model are replaced by salted hashes.
+- `ESXmlRpcWebServerProvider`, its extension point `webServerProvider`, the extension point `serializationOptions` and
+  the setting `changePackageFragmentationSize` are gone.
+
+### Added
+
+The [feature guide](docs/features.md) explains how to use these.
+
+- `ESLocalProject.sync()`: update and commit as one step that no other client can come between.
+- Merge by property, with a configurable rule for lists that both users reordered. The old merge is available with
+  `-Demfstore.merge=operations`.
+- `ESAtomicCommand`: a command whose changes are kept or rejected together in a conflict.
+- `ESConflict.getLinkedElements()`: the elements that a conflict decides together.
+- Undo across commit and update, off by default (`keepUndoAcrossSync`).
+- `RunESCommand.runReadOnly`: reads that don't start a write transaction.
+- Several named workspaces in one process.
+- Recording, sync and merge of feature maps.
+- An optional bundle, `org.eclipse.emf.emfstore.client.directory`, for a tree of directories in a project.
+- Text (XMI) encoding of requests for troubleshooting, and a choice of compression level.
+
+### Fixed
+
+- An update that fails restores the project, its ids and its pending changes exactly.
+- Changes that listeners make while an update is applied are reported with their origin, not as a checksum error later.
+- Files of a project are saved as one group, so a crash can't leave a mix of old and new files.
+- Elements hold their own ids; the id maps are caches that are checked against them.
+- Undoing a delete restores references to the deleted elements.
+- A copied or moved client workspace uses its own pending changes, not those of the workspace it was copied from.
+- Elements in feature maps that 1.x saved without ids get the same ids on the server and every client.
+- A client workspace saved with changes in a file opens in a client that keeps them in memory, and the other way round.
+- The New Repository wizard says that a certificate is missing and selects the only one there is.
+- Concurrent moves can't create a containment cycle.
+- When a user logged in twice, the first client could lose its session.
+
+### Security
+
+- Attachments: a user could read, write and delete any file the server can access.
+- Logins: with the `model` policy and ignored case, a variant of the super user's name logged in without a password.
+- Clients check that a certificate belongs to the server they asked for, unless you imported that very certificate.
+- Password hashes stay on the server, session ids are random, and users can't take another user's name.
+- LDAP: user names can't change the search.
+- Java objects in model values are only read if their class is allowed.
+- Requests without a login are limited to 64 KB.
+
+The [security review](docs/security-review.md) explains these and the risks that remain.
+
+### Faster
+
+See the [measurements against 1.9.0](releng/performance/README.md).
