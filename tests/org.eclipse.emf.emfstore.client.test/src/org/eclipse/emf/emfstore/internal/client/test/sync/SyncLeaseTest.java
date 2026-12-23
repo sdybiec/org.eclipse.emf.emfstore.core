@@ -27,6 +27,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESSyncOptions;
 import org.eclipse.emf.emfstore.client.ESSyncResult;
@@ -284,6 +285,33 @@ public class SyncLeaseTest extends ESTestWithTwoClients {
 
 		connection().releaseProjectLease(sessionOf(alice()), alice().getProjectSpace().getProjectId(),
 			held.getToken());
+		assertTrue(bob().sync(ConflictPolicy.FAIL).isCommitted());
+	}
+
+	@Test
+	public void cancelingEndsTheWaitForTheLease() throws ESException {
+		final ProjectLease held = acquireLease(alice());
+		bob().addElement("fromBob"); //$NON-NLS-1$
+		final long start = System.nanoTime();
+		try {
+			bob().getProject().sync(new ESSyncOptions().setMaxLeaseWaitMs(TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS)),
+				new NullProgressMonitor() {
+					@Override
+					public boolean isCanceled() {
+						return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) > BLOCKED_CHECK_MS;
+					}
+				});
+			fail("bob synced while alice held the lease"); //$NON-NLS-1$
+		} catch (final OperationCanceledException expected) {
+			assertTrue(bob().hasLocalChanges());
+			assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < BLOCKED_CHECK_MS * 5);
+		}
+
+		connection().releaseProjectLease(sessionOf(alice()), alice().getProjectSpace().getProjectId(),
+			held.getToken());
+		// the canceled sync's place in line comes first, and must not keep the lease
+		alice().addElement("fromAlice"); //$NON-NLS-1$
+		assertTrue(alice().sync(ConflictPolicy.FAIL).isCommitted());
 		assertTrue(bob().sync(ConflictPolicy.FAIL).isCommitted());
 	}
 

@@ -217,6 +217,10 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * up to the options' attempt limit. Local changes that were not committed stay local.
 	 * </p>
 	 * <p>
+	 * Canceling the monitor while the sync waits in line ends it with an
+	 * {@link org.eclipse.core.runtime.OperationCanceledException}. The monitor is asked on the calling thread.
+	 * </p>
+	 * <p>
 	 * Call it outside any command.
 	 * </p>
 	 *

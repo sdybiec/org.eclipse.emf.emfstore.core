@@ -11,15 +11,19 @@
 package org.eclipse.emf.emfstore.internal.client.model.controller;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESSyncOptions;
 import org.eclipse.emf.emfstore.client.ESSyncResult;
@@ -54,11 +58,15 @@ import org.eclipse.emf.emfstore.server.model.ESChangePackage;
  * date, the update and commit are repeated within the same lease. Any other failure ends the sync;
  * the update and the commit each roll back their own local work on failure.
  * </p>
+ * <p>
+ * Canceling the monitor ends the wait for the lease.
+ * </p>
  */
 public class SyncController {
 
 	private static final int MAX_UPDATES_PER_LEASE = 3;
 	private static final long MIN_HEARTBEAT_MS = 50L;
+	private static final long CANCEL_CHECK_MS = 100L;
 
 	private final ProjectSpaceBase projectSpace;
 	private final ESSyncOptions options;
@@ -104,9 +112,13 @@ public class SyncController {
 	private ESSyncResult syncOneAtATime() throws ESException {
 		final ReentrantLock lock = projectSpace.getSyncLock();
 		try {
-			if (!lock.tryLock(options.getMaxLeaseWaitMs(), TimeUnit.MILLISECONDS)) {
-				throw new ESLockTimeoutException(
-					"Another sync of this project is still running in this workspace."); //$NON-NLS-1$
+			final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(options.getMaxLeaseWaitMs());
+			while (!lock.tryLock(CANCEL_CHECK_MS, TimeUnit.MILLISECONDS)) {
+				checkCanceled();
+				if (System.nanoTime() >= deadline) {
+					throw new ESLockTimeoutException(
+						"Another sync of this project is still running in this workspace."); //$NON-NLS-1$
+				}
 			}
 		} catch (final InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -189,15 +201,79 @@ public class SyncController {
 		new UpdateController(projectSpace, null, new CountingUpdateCallback(callback), monitor).execute();
 	}
 
+	/**
+	 * Takes the lease, waiting in line for it if another client holds it. Only the wait runs on another thread, so
+	 * that a login the first request may need stays on the caller's, which also asks the monitor meanwhile.
+	 */
 	private ProjectLease acquire() throws ESException {
+		checkCanceled();
+		if (options.getMaxLeaseWaitMs() == 0) {
+			return requestLease(0);
+		}
+		try {
+			return requestLease(0);
+		} catch (final ESLockTimeoutException e) {
+			return waitForLease();
+		}
+	}
+
+	private ProjectLease waitForLease() throws ESException {
+		final CompletableFuture<ProjectLease> granted = new CompletableFuture<ProjectLease>();
+		final Thread waiting = new Thread(new Runnable() {
+			public void run() {
+				try {
+					granted.complete(requestLease(options.getMaxLeaseWaitMs()));
+					// BEGIN SUPRESS CATCH EXCEPTION
+				} catch (final Throwable e) {
+					// END SUPRESS CATCH EXCEPTION
+					granted.completeExceptionally(e);
+				}
+			}
+		}, "EMFStore sync lease wait"); //$NON-NLS-1$
+		waiting.setDaemon(true);
+		waiting.start();
+		boolean taken = false;
+		try {
+			while (true) {
+				try {
+					final ProjectLease lease = granted.get(CANCEL_CHECK_MS, TimeUnit.MILLISECONDS);
+					taken = true;
+					return lease;
+				} catch (final TimeoutException e) {
+					checkCanceled();
+				}
+			}
+		} catch (final InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new ESException("Sync interrupted", e); //$NON-NLS-1$
+		} catch (final ExecutionException e) {
+			if (e.getCause() instanceof ESException) {
+				throw (ESException) e.getCause();
+			}
+			throw new ESException(e.getCause());
+		} finally {
+			if (!taken) {
+				// the server may still grant it: give it back at once
+				granted.thenAccept(this::release);
+			}
+		}
+	}
+
+	private ProjectLease requestLease(final long maxWaitMs) throws ESException {
 		final String wire = new ServerCall<String>(projectSpace) {
 			@Override
 			protected String run() throws ESException {
 				return getConnectionManager().acquireProjectLease(getSessionId(),
-					getProjectSpace().getProjectId(), Long.valueOf(options.getMaxLeaseWaitMs()));
+					getProjectSpace().getProjectId(), Long.valueOf(maxWaitMs));
 			}
 		}.execute();
 		return ProjectLease.fromWire(wire);
+	}
+
+	private void checkCanceled() {
+		if (monitor.isCanceled()) {
+			throw new OperationCanceledException("Sync canceled while waiting for the project"); //$NON-NLS-1$
+		}
 	}
 
 	private void release(final ProjectLease lease) {
