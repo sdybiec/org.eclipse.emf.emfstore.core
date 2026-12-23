@@ -2,19 +2,19 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: EMFStore Common Model
 Bundle-SymbolicName: org.eclipse.emf.emfstore.common.model;singleton:=true
-Bundle-Version: 1.10.0.qualifier
+Bundle-Version: 2.0.0.qualifier
 Bundle-ClassPath: .
 Bundle-Vendor: Eclipse Modeling Project
 Bundle-Localization: plugin
 Bundle-RequiredExecutionEnvironment: JavaSE-21
-Require-Bundle: org.eclipse.emf.emfstore.common;bundle-version="[1.10.0,2.0.0)";visibility:=reexport,
+Require-Bundle: org.eclipse.emf.emfstore.common;bundle-version="[2.0.0,3.0.0)";visibility:=reexport,
  org.eclipse.emf.ecore;bundle-version="[2.5.0,3.0.0)",
  org.eclipse.core.runtime;bundle-version="[3.5.0,4.0.0)",
  org.eclipse.emf.ecore.xmi;bundle-version="[2.5.0,3.0.0)"
 Bundle-ActivationPolicy: lazy
-Export-Package: org.eclipse.emf.emfstore.common.model;version="1.10.0"
- ,org.eclipse.emf.emfstore.common.model.util;version="1.10.0",org.ecli
- pse.emf.emfstore.internal.common.model;version="1.10.0"; x-friends:="
+Export-Package: org.eclipse.emf.emfstore.common.model;version="2.0.0"
+ ,org.eclipse.emf.emfstore.common.model.util;version="2.0.0",org.ecli
+ pse.emf.emfstore.internal.common.model;version="2.0.0"; x-friends:="
  org.eclipse.emf.emfstore.client,  org.eclipse.emf.emfstore.client.mod
  el.edit,  org.eclipse.emf.emfstore.client.ui,  org.eclipse.emf.emfsto
  re.common.model.edit,  org.eclipse.emf.emfstore.ecore,  org.eclipse.e
@@ -29,14 +29,14 @@ Export-Package: org.eclipse.emf.emfstore.common.model;version="1.10.0"
  .emf.emfstore.performance.test,  org.eclipse.emf.emfstore.fuzzy.emf, 
   org.eclipse.emf.emfstore.client.ui.test,  org.eclipse.emf.emfstore.e
  core.test",org.eclipse.emf.emfstore.internal.common.model.impl;versio
- n="1.10.0"; x-friends:="org.eclipse.emf.emfstore.client,  org.eclipse
+ n="2.0.0"; x-friends:="org.eclipse.emf.emfstore.client,  org.eclipse
  .emf.emfstore.client.changetracking.test,  org.eclipse.emf.emfstore.c
  lient.recording.test,  org.eclipse.emf.emfstore.client.ui,  org.eclip
  se.emf.emfstore.server,  org.eclipse.emf.emfstore.server.model,  org.
  eclipse.emf.ecp.emfstore.core,  org.eclipse.emf.emfstore.client.confl
  ictdetection.test",org.eclipse.emf.emfstore.internal.common.model.imp
- l.util;version="1.10.0";x-internal:=true,org.eclipse.emf.emfstore.int
- ernal.common.model.util;version="1.10.0"; x-friends:="org.eclipse.emf
+ l.util;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.int
+ ernal.common.model.util;version="2.0.0"; x-friends:="org.eclipse.emf
  .emfstore.client,  org.eclipse.emf.emfstore.client.ui,  org.eclipse.e
  mf.emfstore.common.model.edit,  org.eclipse.emf.emfstore.fuzzy.emf.te
  st,  org.eclipse.emf.emfstore.migration,  org.eclipse.emf.emfstore.se

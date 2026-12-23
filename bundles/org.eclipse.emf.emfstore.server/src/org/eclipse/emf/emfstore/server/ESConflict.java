@@ -57,7 +57,7 @@ public interface ESConflict {
 	 * operations, since it may change as conflict detection changes.
 	 *
 	 * @return the ids of the linked elements
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	Set<ESModelElementId> getLinkedElements();
 

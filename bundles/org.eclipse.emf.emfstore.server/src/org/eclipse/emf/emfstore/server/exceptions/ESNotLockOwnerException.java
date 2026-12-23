@@ -13,7 +13,7 @@ package org.eclipse.emf.emfstore.server.exceptions;
 /**
  * Thrown when a call names a project lease that another session holds.
  *
- * @since 1.10
+ * @since 2.0
  */
 public class ESNotLockOwnerException extends ESException {
 

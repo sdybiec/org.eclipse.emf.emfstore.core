@@ -23,7 +23,7 @@ package org.eclipse.emf.emfstore.client;
  * it. A command that wraps another, or a compound command, is atomic if any command inside it is.
  * </p>
  *
- * @since 1.10
+ * @since 2.0
  */
 public interface ESAtomicCommand {
 }

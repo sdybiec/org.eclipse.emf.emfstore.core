@@ -134,7 +134,7 @@ public interface EMFStore extends EMFStoreInterface {
 	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException if the lease is not
 	 *             granted in time
 	 * @throws ESException in case of failure
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	String acquireProjectLease(SessionId sessionId, ProjectId projectId, Long maxWaitMs) throws ESException;
 
@@ -149,7 +149,7 @@ public interface EMFStore extends EMFStoreInterface {
 	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException if another session
 	 *             holds it
 	 * @throws ESException in case of failure
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	Long renewProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException;
 
@@ -162,7 +162,7 @@ public interface EMFStore extends EMFStoreInterface {
 	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException if another session
 	 *             holds it
 	 * @throws ESException in case of failure
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	void releaseProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException;
 
@@ -185,7 +185,7 @@ public interface EMFStore extends EMFStoreInterface {
 	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException if another session
 	 *             holds it
 	 * @throws ESException in case of failure
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	PrimaryVersionSpec createVersionWithLease(SessionId sessionId, ProjectId projectId, String token,
 		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,

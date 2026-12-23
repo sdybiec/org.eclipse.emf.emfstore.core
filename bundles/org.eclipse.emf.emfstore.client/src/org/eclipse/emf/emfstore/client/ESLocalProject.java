@@ -231,7 +231,7 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * @throws ESException if the sync failed for any other reason, for example
 	 *             {@link org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException} when the lease
 	 *             could not be taken in any attempt
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	ESSyncResult sync(ESSyncOptions options, IProgressMonitor monitor) throws ChangeConflictException, ESException;
 
@@ -249,7 +249,7 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * model in response should check this and pass its work to {@link #runAfterIncomingChanges(Runnable)}.
 	 *
 	 * @return {@code true} while an update or merge applies operations
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	boolean isApplyingChanges();
 
@@ -260,7 +260,7 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * back. Outside an update the work runs at once, inside a command.
 	 *
 	 * @param work the work to run
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	void runAfterIncomingChanges(Runnable work);
 	/**

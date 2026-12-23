@@ -13,7 +13,7 @@ package org.eclipse.emf.emfstore.server.exceptions;
 /**
  * Thrown when a project lease is not granted within the time the caller was willing to wait. The caller keeps its local changes and may try again later.
  *
- * @since 1.10
+ * @since 2.0
  */
 public class ESLockTimeoutException extends ESException {
 

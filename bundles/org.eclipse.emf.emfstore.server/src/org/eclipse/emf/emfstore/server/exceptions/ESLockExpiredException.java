@@ -13,7 +13,7 @@ package org.eclipse.emf.emfstore.server.exceptions;
 /**
  * Thrown when a project lease is no longer held: it ran out, its session ended or the server restarted. The caller should start its sync again.
  *
- * @since 1.10
+ * @since 2.0
  */
 public class ESLockExpiredException extends ESException {
 

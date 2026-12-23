@@ -19,7 +19,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  * client or on others. The cause is the original recording failure. To recover, delete the local project and
  * check it out again; changes made since the last commit are lost.
  *
- * @since 1.10
+ * @since 2.0
  */
 public class ESUnrecordedChangesException extends ESException {
 

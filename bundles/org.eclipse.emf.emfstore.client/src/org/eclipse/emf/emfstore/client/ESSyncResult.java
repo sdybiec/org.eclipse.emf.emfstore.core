@@ -15,7 +15,7 @@ import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 /**
  * What {@link ESLocalProject#sync(ESSyncOptions, org.eclipse.core.runtime.IProgressMonitor)} did.
  *
- * @since 1.10
+ * @since 2.0
  * @noextend This class is not intended to be subclassed by clients.
  */
 public final class ESSyncResult {

@@ -199,7 +199,7 @@ public class LoginService {
 	/**
 	 * Told when a session logs out.
 	 *
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	public interface LogoutListener {
 		/**
@@ -210,7 +210,7 @@ public class LoginService {
 
 	/**
 	 * @param listener told when a session logs out
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	public void addLogoutListener(LogoutListener listener) {
 		logoutListeners.add(listener);

@@ -18,7 +18,7 @@ package org.eclipse.emf.emfstore.client.exceptions;
  * update and sync of the project refuse to run, throwing {@link ESUnrecordedChangesException}, because the local
  * copy no longer matches its recorded changes.
  *
- * @since 1.10
+ * @since 2.0
  */
 public class ESRecordingFailedException extends RuntimeException {
 

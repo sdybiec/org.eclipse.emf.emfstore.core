@@ -84,7 +84,7 @@ public class ESExtensionPoint {
 
 	/**
 	 * @return the extension elements
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	protected List<ESExtensionElement> getElements() {
 		return elements;
@@ -92,7 +92,7 @@ public class ESExtensionPoint {
 
 	/**
 	 * @param elements the elements to set
-	 * @since 1.10
+	 * @since 2.0
 	 */
 	protected void setElements(List<ESExtensionElement> elements) {
 		this.elements = elements;

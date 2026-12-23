@@ -24,7 +24,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  * runAfterIncomingChanges}.
  * </p>
  *
- * @since 1.10
+ * @since 2.0
  */
 public class ESForeignChangeException extends ESException {
 
