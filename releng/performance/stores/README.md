@@ -29,7 +29,21 @@ including Vellum's. `run.py --help` lists the options, such as model size and ne
   disk. EMFStore writes files and doesn't force them either. `--fsync` makes Vellum do so.
 - **Round trips** are counted by changes of direction on a connection. With HTTP/2 this is
   approximate.
-- **Many users.** Bindery's EMFStore engine syncs with an update followed by a commit, not with
-  the fork's `sync()`, which holds a lease. Vellum's sync takes a lock. The client retries after 5 to 25 ms when another
+- **Many users.** In the results of 2026-12-23, Bindery's EMFStore engine synced with an update followed
+  by a commit. Since Bindery `af5f780` it uses the fork's `sync()`, which holds a lease. Vellum's sync takes a lock. The client retries after 5 to 25 ms when another
   user was faster. All clients share one machine, so with `--pause 0` the results mostly show CPU use.
 - **Not covered:** feature maps, which 1.9.0 can't record, and deletions.
+
+## Results
+
+`results/2026-12-23` holds the results of EMFStore 1.9.0, this fork and Vellum 1.3.0, all run on one
+four-core machine. `./report.py results/2026-12-23/*.json` prints them as tables.
+
+| File | Elements | Setting |
+| --- | ---: | --- |
+| `small.json` | 1,000 | no network delay |
+| `large.json` | 30,000 | no network delay |
+| `slow.json` | 1,000 | 100 ms round trip, 250 KB/s each way |
+| `users.json` | 1,000 | 10 users, about 1 s between a user's syncs |
+| `burst.json` | 1,000 | 10 users without pauses |
+| `fsync.json` | 1,000 | Vellum only, forcing commits to disk |
