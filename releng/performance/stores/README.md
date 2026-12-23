@@ -43,6 +43,7 @@ four-core machine. `./report.py results/2026-12-23/*.json` prints them as tables
 | --- | ---: | --- |
 | `small.json` | 1,000 | no network delay |
 | `large.json` | 30,000 | no network delay |
+| `large-after-e4df3ec.json` | 30,000 | both EMFStores again, after the fork's merge was limited to the elements it needs |
 | `slow.json` | 1,000 | 100 ms round trip, 250 KB/s each way |
 | `users.json` | 1,000 | 10 users, about 1 s between a user's syncs |
 | `burst.json` | 1,000 | 10 users without pauses |
