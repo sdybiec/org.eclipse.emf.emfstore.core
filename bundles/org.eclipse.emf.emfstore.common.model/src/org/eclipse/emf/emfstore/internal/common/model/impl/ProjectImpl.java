@@ -11,7 +11,9 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.common.model.impl;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.common.notify.NotificationChain;
@@ -248,6 +250,13 @@ public class ProjectImpl extends NotifiableIdEObjectCollectionImpl implements Pr
 	 *
 	 * @see org.eclipse.emf.emfstore.internal.common.model.impl.NotifiableIdEObjectCollectionImpl#initMapping()
 	 */
+	@Override
+	protected List<EObject> getIdCacheRoots() {
+		final List<EObject> roots = new ArrayList<EObject>(getModelElements());
+		roots.addAll(getCutElements());
+		return roots;
+	}
+
 	@Override
 	public void initMapping() {
 

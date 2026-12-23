@@ -26,18 +26,14 @@ import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
-import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.test.model.TestElement;
-import org.junit.After;
 import org.junit.AfterClass;
-import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import com.google.common.base.Optional;
 
 public class WorkspaceTest extends ESTestWithLoggedInUser {
 
@@ -51,25 +47,8 @@ public class WorkspaceTest extends ESTestWithLoggedInUser {
 		stopEMFStore();
 	}
 
-	private Optional<Integer> changePackageFragmentSize;
-
-	@Override
-	@Before
-	public void before() {
-		changePackageFragmentSize = Configuration.getClientBehavior().getChangePackageFragmentSize();
-		super.before();
-	}
-
-	@Override
-	@After
-	public void after() {
-		super.after();
-		Configuration.getClientBehavior().setChangePackageFragmentSize(changePackageFragmentSize);
-	}
-
 	@Test
 	public void restartServerAndUpdateOutdatedClient() throws ESException {
-		Configuration.getClientBehavior().setChangePackageFragmentSize(Optional.of(1));
 		final TestElement testElement = Create.testElement("foo"); //$NON-NLS-1$
 		Add.toProject(getLocalProject(), testElement);
 		final ESModelElementId testElementId = getLocalProject().getModelElementId(testElement);

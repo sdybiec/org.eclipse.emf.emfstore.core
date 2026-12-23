@@ -13,6 +13,8 @@ package org.eclipse.emf.emfstore.server;
 
 import java.util.Set;
 
+import org.eclipse.emf.emfstore.common.model.ESModelElementId;
+
 import org.eclipse.emf.emfstore.server.model.ESOperation;
 
 /**
@@ -49,7 +51,21 @@ public interface ESConflict {
 	Set<ESOperation> getRemoteOperations();
 
 	/**
+	 * The elements this conflict decides together. Resolving the conflict either way gives every one of them the
+	 * same side: if the remote operations are kept for one of these elements, they are kept for all of them.
+	 * Applications should present and resolve them as one choice, and should not work out the grouping from the
+	 * operations, since it may change as conflict detection changes.
+	 *
+	 * @return the ids of the linked elements
+	 * @since 2.0
+	 */
+	Set<ESModelElementId> getLinkedElements();
+
+	/**
 	 * Resolve the conflict by accepting the given local operations and rejecting the given remote operations.
+	 * <p>
+	 * When an update merges by property, a conflict has two outcomes: if any local operation is accepted, the local
+	 * side wins it, and if none is, the remote side does.
 	 *
 	 * @param acceptedLocalOperations a list of local accepted operations
 	 * @param rejectedRemoteOperations a list of rejected remote operations

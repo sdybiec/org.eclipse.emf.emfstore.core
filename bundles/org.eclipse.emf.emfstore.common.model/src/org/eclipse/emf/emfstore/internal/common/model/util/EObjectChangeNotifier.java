@@ -21,8 +21,13 @@ import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.notify.Notifier;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EContentAdapter;
+import org.eclipse.emf.ecore.util.FeatureMap;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
+import org.eclipse.emf.emfstore.internal.common.model.impl.ModelElementIdAdapter;
 import org.eclipse.emf.emfstore.internal.common.model.impl.NotifiableIdEObjectCollectionImpl;
 
 /**
@@ -32,6 +37,11 @@ import org.eclipse.emf.emfstore.internal.common.model.impl.NotifiableIdEObjectCo
  * @author emueller
  */
 public class EObjectChangeNotifier extends EContentAdapter {
+
+	// the namespace of EMF's change model, which holds removed elements while a command is undone
+	private static final String CHANGE_PACKAGE_NS_URI = "http://www.eclipse.org/emf/2003/Change"; //$NON-NLS-1$
+
+	private static final ThreadLocal<Boolean> RESTORING_REFERENCES = new ThreadLocal<Boolean>();
 
 	private final NotifiableIdEObjectCollectionImpl collection;
 	private boolean isInitializing;
@@ -162,6 +172,11 @@ public class EObjectChangeNotifier extends EContentAdapter {
 	 */
 	@Override
 	public void notifyChanged(Notification notification) {
+		// before anything below can leave the change out; setting an unset feature to its default is a touch too
+		if (notification.getEventType() != Notification.RESOLVE
+			&& notification.getEventType() != Notification.REMOVING_ADAPTER) {
+			collection.modified();
+		}
 		if (notificationDisabled) {
 			return;
 		}
@@ -187,10 +202,15 @@ public class EObjectChangeNotifier extends EContentAdapter {
 		}
 
 		super.notifyChanged(notification);
+		if (!notification.isTouch() && FeatureMaps.isFeatureMap(feature)
+			&& !((EStructuralFeature) feature).isTransient()) {
+			handleFeatureMap(notification);
+		}
 
 		// detect if the notification is about a reference to an object outside of the collection => notify
 		// project
-		if (feature instanceof EReference && newValue != null && !notification.isTouch()) {
+		if (feature instanceof EReference && newValue != null && !notification.isTouch()
+			&& notification.getEventType() != Notification.MOVE) {
 			final EReference reference = (EReference) feature;
 
 			if (!reference.isContainment() && !reference.isContainer()) {
@@ -248,7 +268,7 @@ public class EObjectChangeNotifier extends EContentAdapter {
 			final EObject eObject = (EObject) obj;
 
 			if (!collection.contains(eObject)) {
-				collection.addCutElement(getCutElement(eObject));
+				awaitOrAdopt(eObject);
 			}
 		}
 	}
@@ -258,7 +278,60 @@ public class EObjectChangeNotifier extends EContentAdapter {
 			if (ModelUtil.isSingleton(newEObject)) {
 				return;
 			}
-			collection.addCutElement(getCutElement(newEObject));
+			awaitOrAdopt(newEObject);
+		}
+	}
+
+	/**
+	 * Whether an element is held by an EMF change record ({@code ChangeDescription}), as a removed element
+	 * is while a recorded command is undone or redone: the undo restores references to it before it puts
+	 * it back in its container. It is not a cut element: adopting its topmost container would add the
+	 * change record itself to the project.
+	 */
+	private static boolean isHeldByChangeRecord(EObject eObject) {
+		for (EObject container = eObject.eContainer(); container != null; container = container.eContainer()) {
+			if (CHANGE_PACKAGE_NS_URI.equals(container.eClass().getEPackage().getNsURI())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void awaitOrAdopt(EObject eObject) {
+		if (isAboutToReturn(eObject)) {
+			if (IdEObjectCollectionImpl.isRestoring()) {
+				collection.addAwaitedElement(eObject);
+			}
+			return;
+		}
+		if (isInCollectionHierarchy(eObject)) {
+			// it is being added, and gets its id with the element that contains it
+			return;
+		}
+		collection.addCutElement(getCutElement(eObject));
+	}
+
+	private static boolean isAboutToReturn(EObject eObject) {
+		if (RESTORING_REFERENCES.get() != null || isHeldByChangeRecord(eObject)) {
+			return true;
+		}
+		// an undo or redo sets references in any order: an element that was in the project is put back by the undo or
+		// redo itself, or stays deleted
+		return IdEObjectCollectionImpl.isRestoring() && ModelElementIdAdapter.getId(eObject) != null;
+	}
+
+	/**
+	 * Restores references to elements that are not in the collection now, but will be put back by whoever removed them.
+	 * They do not become cut elements, which would be added to the collection as new root elements.
+	 *
+	 * @param restore sets the references
+	 */
+	public static void restoreReferences(Runnable restore) {
+		RESTORING_REFERENCES.set(Boolean.TRUE);
+		try {
+			restore.run();
+		} finally {
+			RESTORING_REFERENCES.remove();
 		}
 	}
 
@@ -276,6 +349,9 @@ public class EObjectChangeNotifier extends EContentAdapter {
 			}
 			eObject = eObject.eContainer();
 		}
+		if (IdEObjectCollection.class.isInstance(eObject)) {
+			return referenceElement;
+		}
 
 		/*
 		 * Bug 501971
@@ -287,11 +363,38 @@ public class EObjectChangeNotifier extends EContentAdapter {
 	/**
 	 * @param notification
 	 */
+	/**
+	 * Elements in a feature map are contained and referenced by features that are transient, whose notifications are
+	 * left out, so the map's own notification adds and removes them.
+	 */
+	private void handleFeatureMap(Notification notification) {
+		if (notification.getEventType() == Notification.MOVE) {
+			return;
+		}
+		for (final FeatureMap.Entry entry : FeatureMaps.entriesIn(notification.getOldValue())) {
+			if (FeatureMaps.isContainment(entry) && entry.getValue() != null) {
+				final EReference opposite = ((EReference) entry.getEStructuralFeature()).getEOpposite();
+				if (opposite == null || opposite.isTransient()) {
+					removeAdapter((Notifier) entry.getValue());
+				}
+			}
+		}
+		for (final FeatureMap.Entry entry : FeatureMaps.entriesIn(notification.getNewValue())) {
+			if (!(entry.getEStructuralFeature() instanceof EReference) || entry.getValue() == null) {
+				continue;
+			}
+			if (FeatureMaps.isContainment(entry)) {
+				addAdapter((Notifier) entry.getValue());
+			} else if (!((EReference) entry.getEStructuralFeature()).isContainer()) {
+				handleSingleReference((EObject) entry.getValue());
+			}
+		}
+	}
+
 	private void handleContainer(Notification notification, EReference eReference) {
 		if (notification.getEventType() == Notification.SET) {
-			final Object newValue = notification.getNewValue();
-			final Object oldValue = notification.getOldValue();
-			if (newValue == null && oldValue != null) {
+			// the new container may be outside the collection too; removeAdapter finds out
+			if (notification.getOldValue() != null) {
 				removeAdapter((Notifier) notification.getNotifier());
 			}
 		}

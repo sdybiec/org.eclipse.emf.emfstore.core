@@ -14,7 +14,7 @@ package org.eclipse.emf.emfstore.internal.client.model.connectionmanager;
 
 import java.util.concurrent.Callable;
 
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.sessionprovider.ESAbstractSessionProvider;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
@@ -24,9 +24,6 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerCallImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
-import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
-import org.eclipse.emf.emfstore.internal.common.ESRunnableWrapperProvider;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -43,11 +40,23 @@ public class SessionManager {
 	private static final String ORG_ECLIPSE_EMF_EMFSTORE_CLIENT_USERSESSION_PROVIDER = "org.eclipse.emf.emfstore.client.usersessionProvider"; //$NON-NLS-1$
 	private static final String USERSESSION_MUST_NOT_BE_NULL = "Usersession must not be null."; //$NON-NLS-1$
 	private ESAbstractSessionProvider provider;
+	private final ESWorkspaceProviderImpl owner;
 
 	/**
 	 * Constructor.
 	 */
 	public SessionManager() {
+		this(null);
+	}
+
+	/**
+	 * Creates the session manager of the given workspace.
+	 *
+	 * @param owner the workspace whose connection manager this session manager uses, or <code>null</code> for the
+	 *            calling thread's workspace
+	 */
+	public SessionManager(ESWorkspaceProviderImpl owner) {
+		this.owner = owner;
 		initSessionProvider();
 	}
 
@@ -97,12 +106,8 @@ public class SessionManager {
 				&& usersession.getPassword() != null) {
 				try {
 					// if login fails, let the session provider handle the rest
-					RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-						public Void call() throws Exception {
-							usersession.logIn();
-							return null;
-						}
-					});
+					// logIn takes a write transaction only to store the session it gets from the server
+					usersession.logIn();
 					return usersession;
 				} catch (final ESException e) {
 					// ignore, session provider should try to login
@@ -118,31 +123,15 @@ public class SessionManager {
 			return ((ESUsersessionImpl) session).toInternalAPI();
 		}
 
-		// having isLoggedIn return true does not necessarily mean we have a
-		// session representation on the server side, which always must be the case
-		ESRunnableWrapperProvider.getInstance().embedInContext(new Runnable() {
-
-			public void run() {
-				RunESCommand.run(new Callable<Void>() {
-					public Void call() throws Exception {
-						try {
-							usersession.logIn();
-						} catch (final AccessControlException ex) {
-							WorkspaceUtil.logException(ex.getMessage(), ex);
-						} catch (final ESException ex) {
-							WorkspaceUtil.logException(ex.getMessage(), ex);
-						}
-						return null;
-					}
-				});
-			}
-		}).run();
-
+		// a session the client holds may have expired or been forgotten by a restarted server; the call then fails
+		// with SessionTimedOutException or UnknownSessionException and executeCall logs in again and retries, so
+		// there is no need to log in before every call
 		return usersession;
 	}
 
 	private boolean isLoggedIn(Usersession usersession) {
-		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager connectionManager = (owner != null ? owner : ESWorkspaceProviderImpl.getInstance())
+			.getConnectionManager();
 		return usersession.isLoggedIn() && connectionManager.isLoggedIn(usersession.getSessionId());
 	}
 

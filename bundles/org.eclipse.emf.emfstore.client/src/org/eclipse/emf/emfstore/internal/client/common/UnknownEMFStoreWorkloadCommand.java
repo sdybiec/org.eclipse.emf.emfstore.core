@@ -11,12 +11,6 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.common;
 
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
@@ -24,9 +18,12 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlExceptio
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
- * This class provides a way to indicate the progress of a command without knowing
- * the actual workload, i.e. the {@link IProgressMonitor} instance that is passed
- * to the run method is incremented every
+ * Runs work whose size is unknown, such as a call to the server, and reports it to a progress monitor.
+ * <p>
+ * The work runs on the calling thread. It used to run on a thread pool so that the monitor could be advanced while
+ * the call blocked; that lent the caller's editing domain transaction to a pool thread, which left transactions
+ * active under the wrong owner and deadlocked the transactional editing domain. The monitor now reports the work
+ * as one unit when it is done.
  *
  * @author emueller
  *
@@ -34,17 +31,8 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  */
 public abstract class UnknownEMFStoreWorkloadCommand<T> {
 
-	private static final int DEFAULT_POLLING_INTERVAL = 200;
 	private final IProgressMonitor monitor;
 	private int worked;
-	private double pollingInterval;
-
-	/**
-	 * Singleton.
-	 */
-	private static class SingletonHolder {
-		private static ScopedWorkspaceThreadPoolExecutor executor = new ScopedWorkspaceThreadPoolExecutor();
-	}
 
 	/**
 	 * Constructor.
@@ -54,76 +42,56 @@ public abstract class UnknownEMFStoreWorkloadCommand<T> {
 	 */
 	public UnknownEMFStoreWorkloadCommand(IProgressMonitor monitor) {
 		this.monitor = monitor;
-		this.pollingInterval = DEFAULT_POLLING_INTERVAL;
 		worked = 0;
 	}
 
 	/**
-	 * Executes the command.
+	 * Executes the command on the calling thread.
 	 *
-	 * @return the return value as determined by the run method
-	 * @throws ESException
-	 *             in case the command throws an exception
+	 * @return the result of the command
+	 * @throws ESException in case the execution of the command fails
 	 */
 	public T execute() throws ESException {
-
-		double factor = 1.05;
-		final Future<T> future = SingletonHolder.executor.submit(new Callable<T>() {
-			public T call() throws Exception {
-				return run(monitor);
-			}
-		});
-
-		T result = null;
-		boolean resultReceived = false;
-
-		while (!resultReceived) {
-
-			try {
-				result = future.get(new Double(pollingInterval).intValue(), TimeUnit.MILLISECONDS);
-				resultReceived = true;
-			} catch (final InterruptedException e) {
-				WorkspaceUtil.logException(e.getMessage(), e);
-				throw new ESException(Messages.UnknownEMFStoreWorkloadCommand_CommandInterrupted, e);
-			} catch (final ExecutionException e) {
-				if (AccessControlException.class.isInstance(e.getCause())) {
-					WorkspaceUtil.log(e.getCause().getMessage(), IStatus.WARNING);
-				} else {
-					WorkspaceUtil.logException(e.getMessage(), e);
-				}
-				if (e.getCause() instanceof ESException) {
-					throw (ESException) e.getCause();
-				}
-				throw new ESException(e.getCause().getMessage());
-			} catch (final TimeoutException e) {
-				// do nothing
-			}
-			pollingInterval = pollingInterval * factor;
-			factor += 0.002;
+		try {
+			return run(monitor);
+		} catch (final ESException e) {
+			log(e);
+			throw e;
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			log(e);
+			throw new ESException(e.getMessage(), e);
+		} finally {
 			monitor.worked(1);
 			worked++;
 		}
+	}
 
-		return result;
+	private static void log(Exception e) {
+		if (e instanceof AccessControlException) {
+			WorkspaceUtil.log(e.getMessage(), IStatus.WARNING);
+		} else {
+			WorkspaceUtil.logException(e.getMessage(), e);
+		}
 	}
 
 	/**
-	 * Returns how many ticks the command has incremented the monitor.
+	 * Returns how many units of work were reported to the progress monitor.
 	 *
-	 * @return amount of ticks that were incremented
+	 * @return the amount of work done
 	 */
 	public int getWorked() {
 		return worked;
 	}
 
 	/**
-	 * The actual behavior of the command that is meant to be implemented by clients.
+	 * The actual behavior of the command.
 	 *
 	 * @param monitor
-	 *            a progress monitor that is used to indicate
-	 * @return an optional value of type <code>T</code>
-	 * @throws ESException
-	 *             in case the command throws an exception
+	 *            the monitor that was passed to the command
+	 * @return the result of the command
+	 * @throws ESException in case the command fails
 	 */
 	public abstract T run(IProgressMonitor monitor) throws ESException;
 }

@@ -1,0 +1,239 @@
+# Features new in 2.0
+
+- [Sync](#sync)
+- [Conflicts](#conflicts)
+- [Commands that win or lose as a whole](#commands-that-win-or-lose-as-a-whole)
+- [Changing the model while an update runs](#changing-the-model-while-an-update-runs)
+- [Reading without a command](#reading-without-a-command)
+- [Undo after a commit or update](#undo-after-a-commit-or-update)
+- [Feature maps](#feature-maps)
+- [Directories in a project](#directories-in-a-project)
+- [Several workspaces in one process](#several-workspaces-in-one-process)
+- [Slow networks and troubleshooting](#slow-networks-and-troubleshooting)
+- [When something goes wrong](#when-something-goes-wrong)
+
+[Settings](settings.md) lists every option with its default.
+
+## Sync
+
+With `update()` and `commit()`, another client can commit between the two calls. Your commit is then refused, and you have
+to update again, any number of times. `sync()` does both as one step:
+
+```java
+ESSyncOptions options = new ESSyncOptions()
+	.setLogMessage("Chapter 3")
+	.setMaxLeaseWaitMs(30000)
+	.setUpdateCallback(mineWins);
+ESSyncResult result = project.sync(options, monitor);
+```
+
+The client first takes a **lease** on the project from the server. While it holds the lease, no other client can commit.
+Others wait in line, first come first served. The client renews the lease while it works. If the client disappears, the
+lease runs out after 30 seconds and the next one gets its turn.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `setMaxLeaseWaitMs` | 2 minutes | how long one attempt waits in line |
+| `setMaxAttempts` | 3 | attempts if the lease can't be taken in time or is lost |
+| `setRetryBackoffMs` | 500 ms | pause before the second attempt; doubles for each further one |
+| `setLogMessage` | a default text | message of the commit |
+| `setUpdateCallback` | no callback | decides conflicts, see below |
+
+- Call `sync()` outside any command, and not on a thread that must stay responsive: it may wait.
+- Canceling the monitor ends the wait with an `OperationCanceledException`.
+- If no attempt gets the lease, `sync()` throws an `ESLockTimeoutException`. Your changes stay local and pending.
+- Plain `commit()` still works. It waits up to two minutes for a sync of another client to finish.
+
+**Repairing the model.** An `ESSyncObserver`, registered at the extension point
+`org.eclipse.emf.emfstore.client.syncObserver`, runs after the update and before the commit. The project is then exactly at
+the latest version and nobody else can commit. This is the place to restore rules of your model that a merge can break, such
+as unique names: one client makes the repair and the others receive it. A repair may run more than once, so it must not
+change a model that is already correct.
+
+## Conflicts
+
+EMFStore 1.x compared recorded operations. 2.0 compares three versions of each **property**: the one both users started from,
+yours and theirs. There is a conflict only if both changed the same property to different values, if one deleted something
+the other changed, or if both changes together would break the model, for example by putting an element inside itself.
+
+Two changes that don't conflict are merged without asking. This includes changes to different properties of
+one element, elements that both users added to one list, and the same change made by both.
+
+Your `ESUpdateCallback` decides the conflicts. This one keeps the local side:
+
+```java
+ESUpdateCallback mineWins = new ESUpdateCallback() {
+	public boolean inspectChanges(ESLocalProject project, List<ESChangePackage> changes,
+		ESModelElementIdToEObjectMapping ids) {
+		return true;
+	}
+
+	public void noChangesOnServer() {
+	}
+
+	public boolean conflictOccurred(ESConflictSet conflicts, IProgressMonitor monitor) {
+		for (ESConflict conflict : conflicts.getConflicts()) {
+			conflict.resolveConflict(conflict.getLocalOperations(), conflict.getRemoteOperations());
+		}
+		return true;
+	}
+};
+```
+
+To keep their side, pass two empty sets. If you return `false`, the update stops and the project stays as it was.
+
+- **A conflict has two outcomes.** If you accept any of its local operations, your side wins; if you accept none, theirs does.
+- **`getLinkedElements()`** returns the ids of all elements a conflict decides. Show them as one choice, and don't work out
+  groups from the operations.
+- **The callback can be called again** in the same update, with conflicts that only arise from how the first were resolved.
+- **During a sync** the callback runs while others wait, so it should decide without asking a person.
+
+**Lists that both users reordered.** By default the order of the server wins, and elements that only you added follow. Set
+`-Demfstore.merge.order` to `mine-first` for the opposite, or to `report` to get a conflict.
+
+The merge of 1.x is still there: `-Demfstore.merge=operations`.
+
+## Commands that win or lose as a whole
+
+Suppose a command renames an element and updates a text that mentions it. If only the rename conflicts, a merge could
+keep one change and drop the other. Let the command implement `ESAtomicCommand`, which has no methods:
+
+```java
+public class RenameCommand extends ChangeCommand implements ESAtomicCommand {
+```
+
+Its changes are then recorded as one operation, and a conflict in any of them decides all of them. A compound command is
+atomic if any command in it is.
+
+## Changing the model while an update runs
+
+Many applications have listeners that react to a change with another change. If such a listener runs while an update applies
+the changes of others, its own change is neither recorded nor on the server. In 1.x the project then differed from the
+server without notice, and some later update failed with a checksum error.
+
+2.0 detects this. The update is undone completely, and an `ESForeignChangeException` names the class, the element and the
+feature. To fix the listener:
+
+- make values that can be computed `transient`, so they aren't part of the shared model, or
+- postpone the change until the update is done:
+
+```java
+public void notifyChanged(Notification notification) {
+	if (project.isApplyingChanges()) {
+		project.runAfterIncomingChanges(() -> updateSummary());
+	} else {
+		updateSummary();
+	}
+}
+```
+
+The postponed change is recorded like any other edit. `foreignChanges` sets what happens to other changes: `report`, the
+default, applies the incoming changes and then fails; `strict` fails at the first one, which gives the most useful stack trace;
+`off` doesn't look.
+
+Changing the model from another thread during an update fails too.
+
+## Reading without a command
+
+With a transactional editing domain, a command that only reads still opens a write transaction. It blocks others and can
+send notifications. Read like this:
+
+```java
+int size = RunESCommand.runReadOnly(() -> project.getModelElements().size());
+```
+
+This waits until another thread's write transaction has finished, and doesn't touch the undo history. Without a transactional
+editing domain it calls your code directly. An exception reaches the caller; `runWithResult` logs it instead.
+
+EMFStore's own API reads this way.
+
+## Undo after a commit or update
+
+By default the undo history is cleared after each commit and update, as in 1.x. Set `keepUndoAcrossSync` to `true` to keep it:
+
+```xml
+<extension point="org.eclipse.emf.emfstore.client.changeRecordingOptions">
+   <RecordingOptions keepUndoAcrossSync="true"/>
+</extension>
+```
+
+An undo is recorded as a new change, so it reaches the other users with the next commit. If an update brings in changes to
+something that a command touched, that command and all older ones leave the history, because undoing them could damage the
+model. An `ESUndoHistoryObserver` is told how many. The redo history is always cleared.
+
+## Feature maps
+
+EMFStore 1.x could share elements with filled feature maps but not record edits in them. 2.0 records, sends and merges such
+edits, including references to elements of other packages and mixed text. You don't need to configure anything. If you have data from 1.x
+with feature maps, read [the note in the migration guide](migrating-from-1.x.md#projects-with-feature-maps).
+
+## Directories in a project
+
+The optional feature *EMFStore Project Folders* (`org.eclipse.emf.emfstore.client.directory.feature`) adds a tree of named
+directories to a project. The tree is part of the model, so it has history, works offline and is merged like everything else.
+
+```java
+ProjectDirectories.ensureRoot(project);          // before you share the project
+project.shareProject(session, monitor);
+
+Directory reports = ProjectDirectories.mkdirs(project, "/reports/2026");
+ProjectDirectories.add(project, reports, "summary", document);
+Node node = ProjectDirectories.find(project, "/reports/2026/summary");
+ProjectDirectories.move(project, node, archive, null);
+```
+
+- Names are unique in a directory. Case matters. `/`, `.` and `..` aren't allowed as names.
+- `add` moves the model element into the tree; it keeps its id and references. `getUnfiled` lists top-level elements that
+  aren't in the tree.
+- Deleting a directory deletes the elements in it.
+- If two users create the same name offline, the next `sync()` renames one of them to `name (2)`. This happens in `sync()`
+  only, not after a plain `update()`.
+- **There are no access rights per directory.** Whoever may read a project may read all of it.
+
+`PrototypeMigration` converts trees made with an earlier prototype of this bundle.
+
+## Several workspaces in one process
+
+A server application such as a web app needs one client workspace per user. The classes for this are in an `internal`
+package, so they may still change between versions:
+
+```java
+ESWorkspaceProviderImpl workspace = ESWorkspaceProviderImpl.getInstance(userName).retain(); // at login
+
+try (ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(workspace)) {                // for each request
+	ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects();
+}
+
+workspace.release();                                                                        // at logout
+```
+
+- Each named workspace has its own folder, editing domain and command stack.
+- `ESWorkspaceProvider.INSTANCE` returns the workspace bound to the current thread. Threads don't inherit it; bind it again in
+  a thread you start.
+- Start the process with `-Dorg.eclipse.emf.emfstore.client.multipleWorkspaces=true`. A thread without a workspace then gets an error.
+  Otherwise it would use the default workspace, which could show one user another user's data.
+- `WorkspaceLocator.disposeUnused(idleMillis)` closes workspaces that nobody has retained. Call it now and then.
+- Let only one thread at a time change a workspace, or use a transactional editing domain.
+
+## Slow networks and troubleshooting
+
+Requests are compressed and streamed, and a client reuses its connection.
+
+- On a slow connection, `-Demfstore.connection.http.compression=9` on the client makes the data about 10% smaller than the
+  default, 6. On a fast local network, `0` saves processor time.
+- `-Demfstore.connection.http.encoding=xmi` on the client sends models as XML text in place of EMF's binary format, so you can
+  read them when you look into a problem. The server answers in the same way.
+
+## When something goes wrong
+
+| Exception | Meaning | What to do |
+|---|---|---|
+| `ESForeignChangeException` | Other code changed the model during an update. The update was undone. | Fix the listener it names, see [above](#changing-the-model-while-an-update-runs). |
+| `ESRecordingFailedException` | A command made a change that can't be recorded. If `isRolledBack()`, nothing was changed. | Fix the command. If it wasn't rolled back, see the next row. |
+| `ESUnrecordedChangesException` | The project has changes that were never recorded, so it can't be synced any more. | Check the project out again. Changes since the last commit are lost. |
+| `ESLockTimeoutException` | Others were syncing the whole time. | Try again later. Nothing is lost. |
+| `ESLockExpiredException`, `ESNotLockOwnerException` | The client lost its lease, for example after a pause of the computer. | `sync()` tries again itself. |
+| `ESException` about a checksum | The project differs from the server's. The update was undone. | Check the project out again, and please report how it happened. |
+
+A failed update restores the project, its element ids and its pending changes. A crash while files are written leaves either
+the old or the new files of a project, never a mix.

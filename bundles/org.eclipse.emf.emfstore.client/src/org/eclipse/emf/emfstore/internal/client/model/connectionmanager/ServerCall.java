@@ -12,9 +12,11 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.connectionmanager;
 
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.sessionprovider.ESServerCall;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
@@ -215,7 +217,24 @@ public abstract class ServerCall<U> implements APIDelegate<ESServerCall> {
 	 * @return the connection manager in use
 	 */
 	protected ConnectionManager getConnectionManager() {
-		return ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		return getWorkspaceProvider().getConnectionManager();
+	}
+
+	/**
+	 * Returns the workspace this call belongs to: the one that owns its project space, usersession or server, or
+	 * else the calling thread's workspace.
+	 *
+	 * @return the workspace
+	 */
+	protected ESWorkspaceProviderImpl getWorkspaceProvider() {
+		ESWorkspaceProviderImpl owner = ESWorkspaceProviderImpl.ownerOf(projectSpace);
+		if (owner == null) {
+			owner = ESWorkspaceProviderImpl.ownerOf(usersession);
+		}
+		if (owner == null) {
+			owner = ESWorkspaceProviderImpl.ownerOf(server);
+		}
+		return owner != null ? owner : ESWorkspaceProviderImpl.getInstance();
 	}
 
 	/**
@@ -267,7 +286,17 @@ public abstract class ServerCall<U> implements APIDelegate<ESServerCall> {
 	 *             in case any exception occurs during execution of the call
 	 */
 	public U execute() throws ESException {
-		ESWorkspaceProviderImpl.getInstance().getSessionManager().execute(this);
+		final ESWorkspaceProviderImpl provider = getWorkspaceProvider();
+		// the call runs for its own workspace, whichever thread runs it
+		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(provider);
+		// commands EMFStore runs for the call (applying an update, finishing a commit) are not the user's to undo
+		UndoHistory.enterServerCall();
+		try {
+			provider.getSessionManager().execute(this);
+		} finally {
+			UndoHistory.exitServerCall();
+			binding.close();
+		}
 		return ret;
 	}
 

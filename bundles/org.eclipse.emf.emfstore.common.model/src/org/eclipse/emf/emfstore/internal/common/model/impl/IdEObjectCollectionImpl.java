@@ -13,11 +13,15 @@ package org.eclipse.emf.emfstore.internal.common.model.impl;
 
 import java.io.IOException;
 import java.text.MessageFormat;
+import java.util.AbstractSet;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -36,6 +40,7 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionElement;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdGenerator;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
@@ -65,16 +70,70 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	public static final String MODELELEMENTID_GENERATOR_CLASS_ATTRIBUTE = "class"; //$NON-NLS-1$
 
 	// Caches
-	private Map<EObject, String> eObjectToIdMap;
+	// Each element holds its own id (ModelElementIdAdapter). The cache only maps ids to the elements in the
+	// collection. For a moment two elements may hold the same id, as when an undo has put a copy in an element's
+	// place and the original is put back before the copy is removed: the map finds the latest, and the others are
+	// kept here so that they still count as in the collection.
+	private final Map<EObject, String> shadowedEObjects = new LinkedHashMap<EObject, String>();
+	private final Set<EObject> eObjectsView = new AbstractSet<EObject>() {
+		@Override
+		public Iterator<EObject> iterator() {
+			final Iterator<EObject> mapped = idToEObjectMap.values().iterator();
+			final Iterator<EObject> shadowed = shadowedEObjects.keySet().iterator();
+			return new Iterator<EObject>() {
+				private Iterator<EObject> current = mapped;
+
+				public boolean hasNext() {
+					if (current == mapped && !mapped.hasNext()) {
+						current = shadowed;
+					}
+					return current.hasNext();
+				}
+
+				public EObject next() {
+					hasNext();
+					return current.next();
+				}
+
+				public void remove() {
+					throw new UnsupportedOperationException();
+				}
+			};
+		}
+
+		@Override
+		public int size() {
+			return idToEObjectMap.size() + shadowedEObjects.size();
+		}
+
+		@Override
+		public boolean contains(Object object) {
+			return object instanceof EObject && getCachedId((EObject) object) != null;
+		}
+	};
 	private Map<String, EObject> idToEObjectMap;
 
-	// These caches will be used to assign specific IDs to newly created EObjects.
-	// Additionally, IDs of deleted model elements will also be put into these caches, in case
-	// the deleted elements will be restored during a command.
-	private final Map<EObject, String> allocatedEObjectToIdMap;
+	// Elements that are not in the collection but whose ids are held for them: ids allocated for elements an
+	// operation is about to add, and the ids of elements removed during the current command, in case the command
+	// restores them. Each element also holds its id itself; this map only says which ids are held, and finds the
+	// element by its id. An element removed in an earlier command keeps the id it holds, so that an undo or redo
+	// that puts it back can give it the same id again.
 	private final Map<String, EObject> allocatedIdToEObjectMap;
+	// which marks on elements are current: ending a command releases every held id at once by moving it on
+	private long holdGeneration;
+
+	// how deep this thread is in undoing or redoing commands
+	private static final ThreadLocal<int[]> RESTORING = new ThreadLocal<int[]>() {
+		@Override
+		protected int[] initialValue() {
+			return new int[1];
+		}
+	};
 
 	private boolean cachesInitialized;
+
+	// moves on with every change to the contents or their ids, see getModificationCount
+	private volatile long modificationCount;
 
 	/**
 	 * A {@link ESModelElementIdGenerator} for other plugins to register a special ID generation.
@@ -85,10 +144,8 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * Constructor.
 	 */
 	public IdEObjectCollectionImpl() {
-		eObjectToIdMap = new LinkedHashMap<EObject, String>();
 		idToEObjectMap = new LinkedHashMap<String, EObject>();
 
-		allocatedEObjectToIdMap = new LinkedHashMap<EObject, String>();
 		allocatedIdToEObjectMap = new LinkedHashMap<String, EObject>();
 
 		initModelElementIdGenerator();
@@ -220,7 +277,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	public ModelElementId getDeletedModelElementId(EObject deletedModelElement) {
 
-		final String id = allocatedEObjectToIdMap.get(deletedModelElement);
+		final String id = getHeldIdOfRemoved(deletedModelElement);
 
 		if (id != null) {
 			final ModelElementId modelElementId = ModelFactory.eINSTANCE.createModelElementId();
@@ -247,8 +304,9 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			return null;
 		}
 
-		final EObject eObject = allocatedIdToEObjectMap.get(deletedModelElementId);
-		return eObject != null ? eObject : ModelUtil.getSingleton(deletedModelElementId);
+		// A removed element is not returned. The lookup here used to compare an id object with the held id strings
+		// and so never matched; operations rely on that, since a reference set to a removed element would dangle.
+		return ModelUtil.getSingleton(deletedModelElementId);
 	}
 
 	/**
@@ -266,7 +324,14 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			return modelElementId;
 		}
 
-		if (!eObjectToIdMap.containsKey(eObject) && !isCacheInitialized()) {
+		if (!isCacheInitialized() && ModelElementIdAdapter.getId(eObject) != null) {
+			// read from the resource before the cache was built
+			final ModelElementId modelElementId = getNewModelElementID(eObject);
+			modelElementId.setId(ModelElementIdAdapter.getId(eObject));
+			return modelElementId;
+		}
+
+		if (!isCacheInitialized()) {
 
 			// EObject contained in project, load ID from resource
 			try {
@@ -285,9 +350,14 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 				if (id != null) {
 					// change generated ID if one has been found in the resource
 					modelElementId.setId(id);
+				} else {
+					final EObject container = eObject.eContainer();
+					final ModelElementId containerId = container == null || container == this ? null
+						: getModelElementId(container);
+					return getIdForUnsavedId(eObject, containerId == null ? null : containerId.getId());
 				}
 
-				eObjectToIdMap.put(eObject, modelElementId.getId());
+				ModelElementIdAdapter.setId(eObject, modelElementId.getId());
 				return modelElementId;
 
 			} catch (final IOException e) {
@@ -295,7 +365,8 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			}
 		}
 
-		final String id = eObjectToIdMap.get(eObject);
+		// the element holds its own id; the cache only says whether it is in this collection
+		final String id = getCachedId(eObject);
 		final ModelElementId modelElementId = getNewModelElementID(eObject);
 		modelElementId.setId(id);
 
@@ -319,6 +390,9 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		}
 
 		final EObject eObject = getIdToEObjectCache().get(modelElementId.getId());
+		if (eObject != null) {
+			ModelElementIdAdapter.verify(eObject, modelElementId.getId());
+		}
 
 		return eObject != null ? eObject : ModelUtil.getSingleton(modelElementId);
 	}
@@ -435,10 +509,26 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 				objId.setId(id);
 				return objId;
 			}
+			final EObject container = modelElement.eContainer();
+			return getIdForUnsavedId(modelElement,
+				container == null || container == this ? null : ModelElementIdAdapter.getId(container));
 		}
 
 		// create new ID
 		return getNewModelElementID(modelElement);
+	}
+
+	private ModelElementId getIdForUnsavedId(EObject modelElement, String containerId) {
+		final ModelElementId modelElementId = getNewModelElementID(modelElement);
+		if (containerId != null && modelElementIdGenerator == null) {
+			final String id = ModelUtil.deriveUnsavedId(modelElement, containerId);
+			final EObject holder = idToEObjectMap.get(id);
+			if (holder == null || holder == modelElement) {
+				modelElementId.setId(id);
+			}
+		}
+		ModelElementIdAdapter.setId(modelElement, modelElementId.getId());
+		return modelElementId;
 	}
 
 	/**
@@ -452,7 +542,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			initMapping();
 		}
 
-		return Collections.unmodifiableSet(eObjectToIdMap.keySet());
+		return Collections.unmodifiableSet(eObjectsView);
 	}
 
 	/**
@@ -589,7 +679,33 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			initMapping();
 		}
 
-		return eObjectToIdMap.keySet();
+		return eObjectsView;
+	}
+
+	/**
+	 * Returns whether the id cache is there and no two elements in it have the same id.
+	 *
+	 * @return whether each id in the cache belongs to one element
+	 */
+	public boolean hasUniqueCachedIds() {
+		return isCacheInitialized() && shadowedEObjects.isEmpty();
+	}
+
+	/**
+	 * Returns the id of an element in the collection: the id it holds, if the cache has the element under it.
+	 *
+	 * @param element an element
+	 * @return its id, or {@code null} if the element is not in the cache
+	 */
+	public String getCachedId(EObject element) {
+		final String id = ModelElementIdAdapter.getId(element);
+		if (id == null) {
+			return null;
+		}
+		if (idToEObjectMap.get(id) == element) {
+			return id;
+		}
+		return id.equals(shadowedEObjects.get(element)) ? id : null;
 	}
 
 	/**
@@ -649,13 +765,17 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		for (final EObject child : containedModelElements) {
 
 			// first check whether ID should be reassigned
-			String childId = allocatedEObjectToIdMap.get(child);
+			String childId = getHeldIdOfRemoved(child);
 
-			if (childId == null) {
-				// if not, create a new ID
-				childId = getNewModelElementID(child).getId();
-			} else {
+			if (childId != null) {
 				removableIds.add(childId);
+			} else {
+				// an undo or redo gives an element it puts back the id the element still holds
+				childId = RESTORING.get()[0] > 0 ? ModelElementIdAdapter.getId(child) : null;
+				if (childId == null || isCacheInitialized() && idToEObjectMap.containsKey(childId)) {
+					// if not, or if another element has the id now, create a new ID
+					childId = getNewModelElementID(child).getId();
+				}
 			}
 
 			if (isCacheInitialized()) {
@@ -663,13 +783,13 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			}
 		}
 
-		// remove all IDs that are in use now
-		for (final String modelElementId : removableIds) {
-			final EObject eObject = allocatedIdToEObjectMap.get(modelElementId);
-			allocatedEObjectToIdMap.remove(eObject);
+		// the ids are in use now
+		for (final String id : removableIds) {
+			release(allocatedIdToEObjectMap.remove(id));
 		}
-
-		allocatedIdToEObjectMap.keySet().removeAll(removableIds);
+		for (final EObject child : containedModelElements) {
+			ModelElementIdAdapter.release(child);
+		}
 	}
 
 	/**
@@ -680,8 +800,12 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	public void initMapping(Map<EObject, String> eObjectToIdMap, Map<String, EObject> idToEObjectMap) {
 		cachesInitialized = true;
-		this.eObjectToIdMap = eObjectToIdMap;
+		modified();
 		this.idToEObjectMap = idToEObjectMap;
+		shadowedEObjects.clear();
+		for (final Map.Entry<EObject, String> entry : eObjectToIdMap.entrySet()) {
+			ModelElementIdAdapter.setId(entry.getKey(), entry.getValue());
+		}
 	}
 
 	/**
@@ -694,10 +818,42 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	protected void putIntoCaches(EObject modelElement, String modelElementId) {
 		// never overwrite existing IDs
-		if (!eObjectToIdMap.containsKey(modelElement)) {
-			eObjectToIdMap.put(modelElement, modelElementId);
-			idToEObjectMap.put(modelElementId, modelElement);
+		if (getCachedId(modelElement) == null) {
+			final EObject previous = idToEObjectMap.put(modelElementId, modelElement);
+			if (previous != null && previous != modelElement) {
+				shadowedEObjects.put(previous, modelElementId);
+			}
+			ModelElementIdAdapter.setId(modelElement, modelElementId);
+			modified();
 		}
+	}
+
+	/**
+	 * Notes that the contents of this collection or their ids changed.
+	 */
+	public void modified() {
+		modificationCount++;
+	}
+
+	/**
+	 * Returns a number that changes whenever the contents of this collection or their ids do, so that a caller can
+	 * tell whether what it derived from them is still current. It may also change when nothing did. It covers every
+	 * change EMF notifies about, whether or not the observers of this collection are told, as long as the collection
+	 * is observed; see {@link #isModificationCounted()}.
+	 *
+	 * @return the number
+	 */
+	public long getModificationCount() {
+		return modificationCount;
+	}
+
+	/**
+	 * Returns whether {@link #getModificationCount()} notices changes to the contents.
+	 *
+	 * @return {@code false} if only changes to the ids are counted
+	 */
+	public boolean isModificationCounted() {
+		return false;
 	}
 
 	/**
@@ -707,6 +863,133 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 *            a collection type
 	 * @return the copied collection instance
 	 */
+	/**
+	 * Returns the elements whose contents make up this collection.
+	 *
+	 * @return the top-level elements
+	 */
+	protected List<EObject> getIdCacheRoots() {
+		return getModelElements();
+	}
+
+	/**
+	 * Checks the id cache against the model. Every element contained in this collection must be in both id maps
+	 * under the id it holds, and nothing else may be in them. If they disagree, the cache is rebuilt from the model
+	 * and the ids on its elements, and the disagreement is reported as
+	 * {@value ModelElementIdAdapter#VERIFY_PROPERTY} says; with {@code off}, nothing is checked.
+	 *
+	 * @return the disagreements found; empty if the cache matched the model
+	 */
+	public List<String> checkIdCache() {
+		if (!isCacheInitialized() || ModelElementIdAdapter.isVerifyOff() || idCacheMatchesModel()) {
+			return Collections.emptyList();
+		}
+		final Map<EObject, String> expectedIds = new LinkedHashMap<EObject, String>();
+		final Map<String, EObject> expectedElements = new LinkedHashMap<String, EObject>();
+		final List<String> problems = new ArrayList<String>();
+		for (final EObject root : getIdCacheRoots()) {
+			for (final EObject element : elementsUnder(root)) {
+				String id = ModelElementIdAdapter.getId(element);
+				if (id == null) {
+					problems.add(describe(element) + " holds no id"); //$NON-NLS-1$
+				}
+				final EObject other = id == null ? null : expectedElements.get(id);
+				if (other != null && other != element) {
+					problems.add(describe(element) + " holds id " + id + ", as does " + describe(other)); //$NON-NLS-1$ //$NON-NLS-2$
+					id = null;
+				}
+				if (id == null) {
+					id = getNewModelElementID(element).getId();
+				}
+				expectedIds.put(element, id);
+				expectedElements.put(id, element);
+			}
+		}
+		for (final Map.Entry<EObject, String> entry : expectedIds.entrySet()) {
+			if (idToEObjectMap.get(entry.getValue()) != entry.getKey()) {
+				problems.add(describe(entry.getKey()) + " holds id " + entry.getValue() //$NON-NLS-1$
+					+ " but the cache does not find it by that id"); //$NON-NLS-1$
+			}
+		}
+		for (final EObject cached : shadowedEObjects.keySet()) {
+			if (!expectedIds.containsKey(cached)) {
+				problems.add(describe(cached) + " is in the cache but not in the collection"); //$NON-NLS-1$
+			}
+		}
+		for (final Map.Entry<String, EObject> entry : idToEObjectMap.entrySet()) {
+			if (expectedElements.get(entry.getKey()) != entry.getValue()) {
+				problems.add("id " + entry.getKey() + " finds " + describe(entry.getValue()) + " instead of " //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+					+ describe(expectedElements.get(entry.getKey())));
+			}
+		}
+		if (problems.isEmpty()) {
+			return problems;
+		}
+		modified();
+		shadowedEObjects.clear();
+		idToEObjectMap.clear();
+		idToEObjectMap.putAll(expectedElements);
+		for (final Map.Entry<EObject, String> entry : expectedIds.entrySet()) {
+			ModelElementIdAdapter.setId(entry.getKey(), entry.getValue());
+		}
+		ModelElementIdAdapter.reportDisagreement("Element id cache disagreed with the model and was rebuilt: " //$NON-NLS-1$
+			+ problems.size() + " problem(s), first: " + problems.get(0)); //$NON-NLS-1$
+		return problems;
+	}
+
+	/**
+	 * Checks, without allocating anything, that each element in the collection is in both maps under the id it
+	 * holds, and that the maps hold nothing else.
+	 */
+	private boolean idCacheMatchesModel() {
+		int count = 0;
+		for (final EObject root : getIdCacheRoots()) {
+			if (!inCacheUnderHeldId(root)) {
+				return false;
+			}
+			count++;
+			final TreeIterator<EObject> contents = root.eAllContents();
+			while (contents.hasNext()) {
+				final EObject element = contents.next();
+				if (!FeatureMaps.isSavedInContainer(element)) {
+					contents.prune();
+					continue;
+				}
+				if (!inCacheUnderHeldId(element)) {
+					return false;
+				}
+				count++;
+			}
+		}
+		return shadowedEObjects.isEmpty() && count == idToEObjectMap.size();
+	}
+
+	private boolean inCacheUnderHeldId(EObject element) {
+		final String id = ModelElementIdAdapter.getId(element);
+		return id != null && idToEObjectMap.get(id) == element;
+	}
+
+	/** The element and its contents, without the contents of transient containment features. */
+	private static List<EObject> elementsUnder(EObject root) {
+		final List<EObject> result = new ArrayList<EObject>();
+		result.add(root);
+		final TreeIterator<EObject> contents = root.eAllContents();
+		while (contents.hasNext()) {
+			final EObject element = contents.next();
+			if (!FeatureMaps.isSavedInContainer(element)) {
+				contents.prune();
+				continue;
+			}
+			result.add(element);
+		}
+		return result;
+	}
+
+	private static String describe(EObject element) {
+		return element == null ? "nothing" : element.eClass().getName() + "@" //$NON-NLS-1$ //$NON-NLS-2$
+			+ Integer.toHexString(System.identityHashCode(element));
+	}
+
 	@SuppressWarnings("unchecked")
 	public <T extends IdEObjectCollection> T copy() {
 		final Copier copier = new IdEObjectCollectionCopier();
@@ -723,7 +1006,8 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * @see org.eclipse.emf.emfstore.internal.common.ESDisposable#dispose()
 	 */
 	public void dispose() {
-		eObjectToIdMap.clear();
+		modified();
+		shadowedEObjects.clear();
 		idToEObjectMap.clear();
 		clearAllocatedCaches();
 		cachesInitialized = false;
@@ -737,7 +1021,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	protected void removeModelElementAndChildrenFromCache(EObject modelElement) {
 
-		if (allocatedEObjectToIdMap.containsKey(modelElement)) {
+		if (getHeldIdOfRemoved(modelElement) != null) {
 			return;
 		}
 
@@ -758,10 +1042,13 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		if (isCacheInitialized()) {
 			final ModelElementId id = getModelElementId(modelElement);
 
+			modified();
 			putIntoAllocatedCaches(modelElement, id);
 
-			getEObjectsCache().remove(modelElement);
-			getIdToEObjectCache().remove(id.getId());
+			shadowedEObjects.remove(modelElement);
+			// another element may have the id by now, as when an update is rolled back: the original element is
+			// put back before the copy that an undo created in its place is removed, and both have the same id
+			getIdToEObjectCache().remove(id.getId(), modelElement);
 		}
 	}
 
@@ -780,16 +1067,10 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 			// if model element to be allocated is different to
 			// model element with same ID in cache OR if model
 			// element ID is not yet in cache
+			// Only containment writes the id cache: an allocated id goes into the cache when the element is added
+			// to the collection, even if another element has the id now (as when a copy is added again).
 			if (alreadyContainedElement != modelElement) {
-				if (alreadyContainedElement != null) {
-					eObjectToIdMap.put(modelElement, modelElementId.getId());
-					idToEObjectMap.put(modelElementId.getId(), modelElement);
-				} else {
-					// do this even if the model element is already contained;
-					// this is the case when a copied instance of the model element gets
-					// added again
-					putIntoAllocatedCaches(modelElement, modelElementId);
-				}
+				putIntoAllocatedCaches(modelElement, modelElementId);
 			}
 		}
 	}
@@ -802,8 +1083,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	public void disallocateModelElementIds(Set<ModelElementId> modelElementIds) {
 		for (final ModelElementId modelElementId : modelElementIds) {
-			allocatedIdToEObjectMap.remove(modelElementId.getId());
-			allocatedEObjectToIdMap.values().remove(modelElementId.getId());
+			release(allocatedIdToEObjectMap.remove(modelElementId.getId()));
 		}
 	}
 
@@ -814,8 +1094,8 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * @see org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection#clearAllocatedCaches()
 	 */
 	public void clearAllocatedCaches() {
-		allocatedEObjectToIdMap.clear();
 		allocatedIdToEObjectMap.clear();
+		holdGeneration++;
 	}
 
 	/**
@@ -825,13 +1105,83 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * @see org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection#clearAllocatedCaches(java.util.Set)
 	 */
 	public void clearAllocatedCaches(Set<ModelElementId> modelElementIds) {
-		allocatedIdToEObjectMap.keySet().removeAll(modelElementIds);
-		allocatedEObjectToIdMap.values().removeAll(modelElementIds);
+		// The ids stay held until the command ends. This used to remove id objects from a set of id strings and so
+		// never removed anything, and rolling back a failed update relies on that: an element a delete removed
+		// during the update gets its id back when the rollback puts it back.
+	}
+
+	/**
+	 * Marks the start of an undo or redo on this thread: until the matching {@link #endRestoring()}, an element
+	 * that was removed in an earlier command and is added again gets back the id it had. Outside an undo or redo
+	 * such an element gets a new id, as before.
+	 */
+	public static void beginRestoring() {
+		RESTORING.get()[0]++;
+	}
+
+	/**
+	 * Marks the end of an undo or redo started with {@link #beginRestoring()}.
+	 */
+	public static void endRestoring() {
+		RESTORING.get()[0]--;
+	}
+
+	/**
+	 * Tells whether an undo or redo is running on this thread.
+	 *
+	 * @return {@code true} between {@link #beginRestoring()} and {@link #endRestoring()}
+	 */
+	public static boolean isRestoring() {
+		return RESTORING.get()[0] > 0;
+	}
+
+	/**
+	 * Returns the ids held for elements deleted during the current command, so that they can be restored with the
+	 * same ids. Outside a command this should be empty.
+	 *
+	 * @return an unmodifiable view of the held ids and their elements
+	 */
+	public Map<String, EObject> getAllocatedIdToEObjectMapping() {
+		return Collections.unmodifiableMap(allocatedIdToEObjectMap);
+	}
+
+	/**
+	 * Returns the elements deleted during the current command with the ids held for them.
+	 *
+	 * @return an unmodifiable view of the held elements and their ids
+	 */
+	public Map<EObject, String> getAllocatedEObjectToIdMapping() {
+		final Map<EObject, String> result = new LinkedHashMap<EObject, String>();
+		for (final Map.Entry<String, EObject> entry : allocatedIdToEObjectMap.entrySet()) {
+			if (getHeldIdOfRemoved(entry.getValue()) != null) {
+				result.put(entry.getValue(), entry.getKey());
+			}
+		}
+		return Collections.unmodifiableMap(result);
+	}
+
+	/**
+	 * Returns the id held for an element that is not in the collection: the id the element holds, if this
+	 * collection holds that id for it.
+	 */
+	private String getHeldIdOfRemoved(EObject modelElement) {
+		return modelElement != null && ModelElementIdAdapter.isHeld(modelElement, this, holdGeneration)
+			? ModelElementIdAdapter.getId(modelElement)
+			: null;
+	}
+
+	private static void release(EObject modelElement) {
+		if (modelElement != null) {
+			ModelElementIdAdapter.release(modelElement);
+		}
 	}
 
 	private void putIntoAllocatedCaches(EObject modelElement, ModelElementId modelElementId) {
-		allocatedEObjectToIdMap.put(modelElement, modelElementId.getId());
+		// several elements may hold the same id for a moment, as when an undo has put a copy in an element's place;
+		// each keeps its own mark, and the map finds the latest
 		allocatedIdToEObjectMap.put(modelElementId.getId(), modelElement);
+		ModelElementIdAdapter.setId(modelElement, modelElementId.getId());
+		ModelElementIdAdapter.hold(modelElement, this, holdGeneration);
 	}
 
 	private ModelElementId getNewModelElementID(EObject eObject) {
@@ -875,7 +1225,12 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 * @see org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection#getEObjectToIdMapping()
 	 */
 	public Map<EObject, String> getEObjectToIdMapping() {
-		return eObjectToIdMap;
+		// computed from the ids the elements hold; changing it changes nothing
+		final Map<EObject, String> result = new LinkedHashMap<EObject, String>();
+		for (final EObject element : getEObjectsCache()) {
+			result.put(element, ModelElementIdAdapter.getId(element));
+		}
+		return result;
 	}
 
 	/**

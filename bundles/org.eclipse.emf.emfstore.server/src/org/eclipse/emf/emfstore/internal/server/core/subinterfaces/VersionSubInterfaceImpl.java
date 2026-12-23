@@ -11,18 +11,17 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.core.subinterfaces;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
-import java.util.UUID;
+import java.util.concurrent.Callable;
 
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.emfstore.internal.common.APIUtil;
-import org.eclipse.emf.emfstore.internal.common.ESCollections;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -46,7 +45,6 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.AncestorVersion
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.DateVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.HeadVersionSpec;
@@ -62,12 +60,11 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Abst
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.auth.ESMethod;
 import org.eclipse.emf.emfstore.server.auth.ESMethod.MethodId;
+import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
-import org.eclipse.emf.emfstore.server.model.ESSessionId;
 import org.eclipse.emf.emfstore.server.model.ESUser;
 
-import com.google.common.base.Optional;
 
 /**
  * This subinterface implements all version related functionality.
@@ -252,101 +249,6 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	}
 
 	/**
-	 * Given a {@link ChangePackageEnvelope} which contains a change package fragment,
-	 * stores one or more fragments by attaching them to a session specific adapter.
-	 *
-	 * @param sessionId
-	 *            the {@link SessionId} belonging to the calling user
-	 * @param projectId
-	 *            the {@link ProjectId}
-	 * @param envelope
-	 *            the {@link ChangePackageEnvelope} containing the fragment
-	 * @return an ID identifying the stored fragment(s)
-	 * @throws ESException in case the fragment couldn't be stored
-	 */
-	@ESMethod(MethodId.UPLOADCHANGEPACKAGEFRAGMENT)
-	public String uploadChangePackageFragment(SessionId sessionId,
-		ProjectId projectId,
-		ChangePackageEnvelope envelope) throws ESException {
-
-		final String proxyId = generateProxyId(projectId.getId());
-
-		final ESSessionId resolvedSession = getAccessControl().getSessions().resolveSessionById(sessionId.getId());
-
-		if (resolvedSession == null) {
-			throw new ESException(
-				MessageFormat.format(
-					Messages.VersionSubInterfaceImpl_0, sessionId.getId()));
-		}
-
-		final SessionId session = APIUtil.toInternal(SessionId.class, resolvedSession);
-		final Optional<ChangePackageFragmentUploadAdapter> maybeAdapter = ESCollections.find(session.eAdapters(),
-			ChangePackageFragmentUploadAdapter.class);
-		ChangePackageFragmentUploadAdapter adapter;
-
-		if (!maybeAdapter.isPresent()) {
-			adapter = new ChangePackageFragmentUploadAdapter();
-			session.eAdapters().add(adapter);
-		} else {
-			adapter = maybeAdapter.get();
-		}
-
-		adapter.addFragment(proxyId, envelope.getFragment());
-		if (envelope.isLast()) {
-			adapter.markAsComplete(proxyId);
-		}
-
-		return proxyId;
-	}
-
-	/**
-	 * Fetches a single change package fragment.
-	 *
-	 * @param sessionId
-	 *            the {@link SessionId} representing the requesting user
-	 * @param projectId the {@link ProjectId} of the associated Project
-	 * @param proxyId
-	 *            the ID that identifies the list of stored fragments
-	 * @param fragmentIndex
-	 *            allows to request different change package fragments
-	 * @return a {@link ChangePackageEnvelope} containing the change package fragment
-	 * @throws ESException in case the mandatory session adapter is missing
-	 */
-	@ESMethod(MethodId.DOWNLOADCHANGEPACKAGEFRAGMENT)
-	public ChangePackageEnvelope downloadChangePackageFragment(SessionId sessionId, ProjectId projectId, String proxyId,
-		int fragmentIndex)
-		throws ESException {
-
-		final ESSessionId resolvedSession = getAccessControl().getSessions().resolveSessionById(sessionId.getId());
-		final SessionId session = APIUtil.toInternal(SessionId.class, resolvedSession);
-		final Optional<ChangePackageFragmentProviderAdapter> maybeAdapter = ESCollections.find(session.eAdapters(),
-			ChangePackageFragmentProviderAdapter.class);
-
-		if (!maybeAdapter.isPresent()) {
-			throw new ESException(Messages.VersionSubInterfaceImpl_ChangePackageFragmentProviderAdapterMissing
-				+ sessionId);
-		}
-
-		final ChangePackageFragmentProviderAdapter adapter = maybeAdapter.get();
-		final ChangePackageEnvelope envelope = VersioningFactory.eINSTANCE.createChangePackageEnvelope();
-		final List<String> fragment = adapter.getFragment(proxyId, fragmentIndex);
-
-		envelope.getFragment().addAll(fragment);
-		envelope.setFragmentCount(adapter.getFragmentSize(proxyId));
-		envelope.setFragmentIndex(fragmentIndex);
-
-		if (envelope.isLast()) {
-			adapter.markAsConsumed(proxyId);
-		}
-
-		return envelope;
-	}
-
-	private String generateProxyId(String projectId) {
-		return UUID.nameUUIDFromBytes(projectId.getBytes()).toString();
-	}
-
-	/**
 	 * Create a new version.
 	 *
 	 * @param sessionId
@@ -367,10 +269,54 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 * @throws ESException in case of failure
 	 */
 	@ESMethod(MethodId.CREATEVERSION)
-	public PrimaryVersionSpec createVersion(SessionId sessionId, ProjectId projectId,
+	public PrimaryVersionSpec createVersion(final SessionId sessionId, final ProjectId projectId,
+		final PrimaryVersionSpec baseVersionSpec, final AbstractChangePackage changePackage,
+		final BranchVersionSpec targetBranch, final PrimaryVersionSpec sourceVersion, final LogMessage logMessage)
+		throws ESException {
+		sanityCheckObjects(sessionId, projectId);
+		// waits in line behind a client that holds the project's lease between its update and commit
+		final LeaseSubInterfaceImpl lease = getSubInterface(LeaseSubInterfaceImpl.class);
+		return lease.getLeases().runUnderLease(projectId.getId(), sessionId.getId(), lease.getCommitWaitMs(),
+			new Callable<PrimaryVersionSpec>() {
+				public PrimaryVersionSpec call() throws ESException {
+					return doCreateVersion(sessionId, projectId, baseVersionSpec, changePackage, targetBranch,
+						sourceVersion, logMessage);
+				}
+			});
+	}
+
+	/**
+	 * Creates a version under a lease the caller holds. The lease ends when the version is created; it is
+	 * kept when the base version is not head, so that the caller can update and try again.
+	 *
+	 * @param sessionId the session that holds the lease
+	 * @param projectId the project
+	 * @param token the lease's token
+	 * @param baseVersionSpec the base version
+	 * @param changePackage the changes
+	 * @param targetBranch the target branch, or {@code null}
+	 * @param sourceVersion the merged version, or {@code null}
+	 * @param logMessage the log message
+	 * @return the new version
+	 * @throws ESException if the lease has ended or belongs to another session, if the base version is not
+	 *             head, or in case of failure
+	 */
+	@ESMethod(MethodId.CREATEVERSIONWITHLEASE)
+	public PrimaryVersionSpec createVersionWithLease(SessionId sessionId, ProjectId projectId, String token,
 		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
 		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
+		sanityCheckObjects(sessionId, projectId, token);
+		final ProjectLeaseManager leases = getSubInterface(LeaseSubInterfaceImpl.class).getLeases();
+		leases.check(projectId.getId(), sessionId.getId(), token);
+		final PrimaryVersionSpec result = doCreateVersion(sessionId, projectId, baseVersionSpec, changePackage,
+			targetBranch, sourceVersion, logMessage);
+		leases.release(projectId.getId(), sessionId.getId(), token);
+		return result;
+	}
 
+	private PrimaryVersionSpec doCreateVersion(SessionId sessionId, ProjectId projectId,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
 		getAccessControl().getSessions().isValid(sessionId.toAPI());
 		final ESUser rawUser = getAccessControl().getSessions().getRawUser(sessionId.toAPI());
 		final ACUser tmpUser = (ACUser) ESUserImpl.class.cast(rawUser).toInternalAPI();
@@ -572,7 +518,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 				/* move the temporary file to the project folder */
 				final URI uri = changePackage.eResource().getURI();
 				final URI normalizedUri = changePackage.eResource().getResourceSet().getURIConverter().normalize(uri);
-				final String filePath = normalizedUri.toFileString() + ".1"; //$NON-NLS-1$
+				final String filePath = changePackageFilePath(normalizedUri, projectId, newVersion.getPrimarySpec());
 				FileBasedChangePackage.class.cast(changePackage).move(filePath);
 				ModelUtil.saveResource(changePackage.eResource(), ModelUtil.getResourceLogger());
 			} catch (final IOException ex) {
@@ -584,6 +530,28 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 		newVersion.setProjectStateResource(newProjectState.eResource());
 		newVersion.setChangeResource(changePackage.eResource());
+	}
+
+	/**
+	 * Where a version's file-based change package keeps its operations: next to the change package's
+	 * resource when that is a file, otherwise in a file of its own under the server home. Without the
+	 * fallback, storage that is not file based (as with MongoDB, or the test server) put every version's
+	 * operations in the same file, "null.1", each overwriting the last.
+	 */
+	private static String changePackageFilePath(URI normalizedUri, ProjectId projectId, PrimaryVersionSpec version)
+		throws IOException {
+		final String resourceFile = normalizedUri.isFile() ? normalizedUri.toFileString() : null;
+		if (resourceFile != null) {
+			return resourceFile + ".1"; //$NON-NLS-1$
+		}
+		final File folder = new File(new File(ServerConfiguration.getServerHome(), "changepackages"), //$NON-NLS-1$
+			projectId.getId());
+		if (!folder.isDirectory() && !folder.mkdirs()) {
+			throw new IOException("Cannot create " + folder); //$NON-NLS-1$
+		}
+		final String branch = version.getBranch() == null ? "" //$NON-NLS-1$
+			: version.getBranch().replaceAll("[^A-Za-z0-9._-]", "_") + "-"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		return new File(folder, "changepackage-" + branch + version.getIdentifier() + ".1").getAbsolutePath(); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 
 	private BranchInfo createNewBranch(ProjectHistory projectHistory, PrimaryVersionSpec baseSpec,

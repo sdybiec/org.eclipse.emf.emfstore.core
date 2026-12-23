@@ -24,6 +24,7 @@ import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.Workspace;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 
@@ -54,6 +55,7 @@ public final class ResourceHelper {
 		Map<?, ?> options, int index) throws IOException {
 
 		final ResourceSetImpl resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.createResource(URI.createFileURI(absoluteFileName));
 
 		if (options != null) {
@@ -104,6 +106,7 @@ public final class ResourceHelper {
 	public static <T extends EObject> void putElementIntoNewResource(String absoluteFileName, T element)
 		throws IOException {
 		final ResourceSetImpl resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.createResource(URI.createFileURI(absoluteFileName));
 		resource.getContents().add(element);
 		ModelUtil.saveResource(resource, WorkspaceUtil.getResourceLogger());
@@ -121,6 +124,7 @@ public final class ResourceHelper {
 	public static <T extends EObject> void putElementIntoNewResourceWithProject(String absoluteFileName, T element,
 		Project project) throws IOException {
 		final ResourceSetImpl resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.createResource(URI.createFileURI(absoluteFileName));
 		resource.getContents().add(element);
 
@@ -147,6 +151,7 @@ public final class ResourceHelper {
 		throws IOException {
 
 		final ResourceSetImpl resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.createResource(URI.createFileURI(absoluteFileName));
 		resource.getContents().add(workSpace);
 

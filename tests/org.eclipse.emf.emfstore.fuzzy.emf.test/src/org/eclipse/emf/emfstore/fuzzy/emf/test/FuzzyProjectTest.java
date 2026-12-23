@@ -69,7 +69,7 @@ public abstract class FuzzyProjectTest {
 	private final Map<String, Object> options = new HashMap<String, Object>() {
 		{
 			put(ESEMFDataProvider.MUTATOR_EDITINGDOMAIN,
-				((ESWorkspaceProviderImpl) ESWorkspaceProvider.INSTANCE)
+				ESWorkspaceProviderImpl.getInstance()
 					.getEditingDomain());
 		}
 	};
@@ -181,7 +181,7 @@ public abstract class FuzzyProjectTest {
 		mmc.seteStructuralFeaturesToIgnore(util
 			.getEStructuralFeaturesToIgnore());
 		mmc.seteClassesToIgnore(util.getEClassesToIgnore());
-		mmc.setEditingDomain(((ESWorkspaceProviderImpl) ESWorkspaceProvider.INSTANCE)
+		mmc.setEditingDomain(ESWorkspaceProviderImpl.getInstance()
 			.getEditingDomain());
 		mmc.setMinObjectsCount(util.getMinObjectsCount());
 		return mmc;

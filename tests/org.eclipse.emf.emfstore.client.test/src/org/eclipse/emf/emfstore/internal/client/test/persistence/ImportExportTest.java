@@ -24,6 +24,7 @@ import org.eclipse.emf.emfstore.client.ESProject;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTest;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
 import org.eclipse.emf.emfstore.client.test.common.util.ProjectUtil;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.importexport.ExportImportControllerExecutor;
 import org.eclipse.emf.emfstore.internal.client.importexport.ExportImportControllerFactory;
 import org.eclipse.emf.emfstore.internal.client.importexport.impl.ExportImportDataUnits;
@@ -52,7 +53,10 @@ public class ImportExportTest extends ESTest {
 	public void testExportImportChangesController() throws IOException {
 		final ProjectSpace copiedProjectSpace = ESWorkspaceProviderImpl.getInstance().getWorkspace()
 			.createLocalProject("Copy").toInternalAPI();
-		copiedProjectSpace.setProject(ModelUtil.clone(getProject()));
+		RunESCommand.run(() -> {
+			copiedProjectSpace.setProject(ModelUtil.clone(getProject()));
+			return null;
+		});
 		final TestElement testElement = Create.testElement("A");
 		ProjectUtil.addElement(getLocalProject(), testElement);
 		assertTrue(getProjectSpace().getLocalChangePackage().size() > 0);
@@ -98,6 +102,28 @@ public class ImportExportTest extends ESTest {
 		}
 
 		assertTrue(newProjectSpace != null);
+	}
+
+	@Test
+	public void testExportImportProjectSpaceKeepsLocalChanges() throws IOException {
+		ProjectUtil.addElement(getLocalProject(), Create.testElement("A")); //$NON-NLS-1$
+		ProjectUtil.addElement(getLocalProject(), Create.testElement("B")); //$NON-NLS-1$
+		final int localChanges = getProjectSpace().getLocalChangePackage().size();
+		assertTrue(localChanges > 0);
+
+		temp = File.createTempFile("projectSpace", ExportImportDataUnits.ProjectSpace.getExtension()); //$NON-NLS-1$
+		new ExportImportControllerExecutor(temp, new NullProgressMonitor())
+			.execute(ExportImportControllerFactory.Export.getExportProjectSpaceController(getProjectSpace()));
+		new ExportImportControllerExecutor(temp, new NullProgressMonitor())
+			.execute(ExportImportControllerFactory.Import.getImportProjectSpaceController());
+
+		final ProjectSpace imported = ESWorkspaceProviderImpl.getInstance().getInternalWorkspace()
+			.getProjectSpaces().get(1);
+		// the import carries the local changes
+		assertEquals(localChanges, imported.getLocalChangePackage().size());
+		assertEquals(getProject().getModelElements().size(), imported.getProject().getModelElements().size());
+		// and the exporting project space keeps its own
+		assertEquals(localChanges, getProjectSpace().getLocalChangePackage().size());
 	}
 
 	@Test

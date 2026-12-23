@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.internal.server.accesscontrol;
 
 import java.text.MessageFormat;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionElement;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
@@ -58,6 +59,7 @@ public class LoginService {
 	private ESUserVerifier userVerifier;
 	private final VerifyRequestManager verifyRequestManager;
 	private final int delay;
+	private final List<LogoutListener> logoutListeners = new CopyOnWriteArrayList<LogoutListener>();
 
 	/**
 	 * Constructor.
@@ -153,8 +155,10 @@ public class LoginService {
 			if (existingSession == null) {
 				sessions.add(authInfo);
 			} else {
+				// The session id is contained in the answer to the user's first login. Setting the same object here would
+				// take it out of an answer that may still be on its way to another client of the user.
 				authenticationInformation.setSessionId(
-					ESSessionIdImpl.class.cast(existingSession).toInternalAPI());
+					ModelUtil.clone(ESSessionIdImpl.class.cast(existingSession).toInternalAPI()));
 			}
 
 			final ACUser resolvedUser = (ACUser) ESUserImpl.class.cast(
@@ -187,6 +191,29 @@ public class LoginService {
 			}
 			sessions.remove(sessionId);
 		}
+		for (final LogoutListener listener : logoutListeners) {
+			listener.loggedOut(sessionId);
+		}
+	}
+
+	/**
+	 * Told when a session logs out.
+	 *
+	 * @since 2.0
+	 */
+	public interface LogoutListener {
+		/**
+		 * @param sessionId the session that logged out
+		 */
+		void loggedOut(ESSessionId sessionId);
+	}
+
+	/**
+	 * @param listener told when a session logs out
+	 * @since 2.0
+	 */
+	public void addLogoutListener(LogoutListener listener) {
+		logoutListeners.add(listener);
 	}
 
 	/**

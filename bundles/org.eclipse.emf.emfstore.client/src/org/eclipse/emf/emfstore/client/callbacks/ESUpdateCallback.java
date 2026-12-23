@@ -53,6 +53,9 @@ public interface ESUpdateCallback {
 
 	/**
 	 * Called when local and remote changes overlap.
+	 * <p>
+	 * When an update merges by property, this may be called again in the same update, with conflicts that only arise from
+	 * how the earlier ones were resolved.
 	 *
 	 * @param changeConflict
 	 *            the {@link org.eclipse.emf.emfstore.internal.server.impl.api.ESConflictSetImpl} containing

@@ -23,6 +23,7 @@ import org.eclipse.emf.emfstore.internal.client.importexport.IExportImportContro
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
@@ -109,6 +110,7 @@ public class ExportProjectHistoryController extends ServerCall<Void> implements 
 
 	private void saveProjectHistory(ProjectHistory projectHistory, String absoluteFileName) throws IOException {
 		final ResourceSet resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.createResource(URI.createFileURI(absoluteFileName));
 		resource.getContents().add(projectHistory);
 		ModelUtil.saveResource(resource, WorkspaceUtil.getResourceLogger());

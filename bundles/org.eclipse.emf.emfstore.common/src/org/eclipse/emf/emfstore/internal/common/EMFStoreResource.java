@@ -17,14 +17,13 @@ import java.util.Map;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.xmi.XMLHelper;
-import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 
 /**
  * EMFStore Resource, inherits from XMIResource and sets intrinsic ID to EObjectMap optimization.
  *
  * @author emueller
  */
-public class EMFStoreResource extends XMIResourceImpl {
+public class EMFStoreResource extends FeatureMapResource {
 
 	/**
 	 * Default constructor.

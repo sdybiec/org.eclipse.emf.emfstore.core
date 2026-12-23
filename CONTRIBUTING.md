@@ -1,0 +1,57 @@
+# Contributing to EMFStore 2.0
+
+Bug reports, questions and pull requests are welcome in this repository. Please report security problems as
+[SECURITY.md](SECURITY.md) describes, not in an issue.
+
+This is a fork of an Eclipse project that reached end of life, and it is maintained independently. You don't need an
+Eclipse account or an Eclipse Contributor Agreement to contribute here. If a change is to go to the Eclipse project as
+well, its rules apply to you there.
+
+## Set up
+
+You need a JDK 21 and Git. The Maven wrapper downloads the right Maven version; newer 3.9 releases can't build the
+bundles with nested JARs.
+
+```bash
+./mvnw -f releng/emfstore-parent/pom.xml clean install -DskipTests -Dskip-scenarios=true
+```
+
+To work in Eclipse, install the Plug-in Development Environment, import all projects below `bundles`, `features`,
+`tests` and `releng`, then open `releng/_target/emfstore.target` and choose *Set as Active Target Platform*.
+
+[docs/architecture.md](docs/architecture.md) explains how the parts work together.
+
+## Test
+
+The tests start a real server on port 8080 and need a display. On Linux, `xvfb-run` provides one:
+
+```bash
+xvfb-run -a ./mvnw -f releng/emfstore-parent/pom.xml clean install
+```
+
+This also runs the client tests with a transactional editing domain and with change packages in memory and in files,
+which takes hours. To leave these variants out, as the first CI job does, add
+`-Demfstore.tests.variants.skip=true`. To run one test class after a full build, name its bundle:
+
+```bash
+xvfb-run -a ./mvnw -o -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.server.test -Dtest=SlotMergeTest
+```
+
+`TortureTest` runs random edits, syncs, crashes and restarts of several clients and compares the result with a simple
+model of what should have happened. When it fails it prints the seed and the shortest sequence of steps that still
+fails. Run it with more seeds if you touch recording, update, commit or merge.
+
+The performance workflow measures each push against 1.9.0. [releng/performance](releng/performance/README.md) explains
+how to run the full comparison.
+
+## Write
+
+- Follow the code around you. Checkstyle runs in the build and fails it.
+- Give each bug fix a test that fails without the fix, and list new test classes in the bundle's `All...Tests` suite.
+- Packages with `internal` in their name are not API. Changes to other packages have to be compatible within a major
+  version; mark additions with `@since`.
+- Data written by an older version must stay readable. `Emfstore1DataTest` opens data of 1.9.0.
+- New files start with the license header of their neighbors.
+- Describe changes that users notice in [CHANGELOG.md](CHANGELOG.md), and features and settings in [docs](docs/README.md).
+
+By contributing you agree to license your contribution under the [Eclipse Public License 1.0](LICENSE).

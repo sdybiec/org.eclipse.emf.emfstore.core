@@ -5,21 +5,21 @@
 
 	<groupId>org.eclipse.emf.emfstore</groupId>
 	<artifactId>emfstore-parent</artifactId>
-	<version>1.10.0-SNAPSHOT</version>
+	<version>2.0.0-SNAPSHOT</version>
 	<packaging>pom</packaging>
 
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-		<tycho-version>0.20.0</tycho-version>
+		<tycho-version>5.0.4</tycho-version>
 		<junit-version>4.8.2</junit-version>
-		<maven-checkstyle-version>2.10</maven-checkstyle-version>
-		<jacoco-version>0.7.4.201502262128</jacoco-version>
+		<maven-checkstyle-version>3.6.0</maven-checkstyle-version>
+		<checkstyle-version>14.5.0</checkstyle-version>
+		<jacoco-version>0.8.14</jacoco-version>
 		<javadoc-version>2.10.4</javadoc-version>
-		<javadoc-title>EMFStore 1.10.0 API</javadoc-title>
-		<emfstore-version>1.10.0-SNAPSHOT</emfstore-version>
+		<javadoc-title>EMFStore 2.0.0 API</javadoc-title>
+		<emfstore-version>2.0.0-SNAPSHOT</emfstore-version>
 		<jarsigner-version>1.1.4</jarsigner-version>
-		<maven.antrun.plugin.version>1.7</maven.antrun.plugin.version>
 		<!-- Properties to enable jacoco code coverage analysis with sonar -->
 		<sonar.core.codeCoveragePlugin>jacoco</sonar.core.codeCoveragePlugin>
 		<sonar.dynamicAnalysis>reuseReports</sonar.dynamicAnalysis>
@@ -28,14 +28,6 @@
 	</properties>
 
 	<profiles>
-		<profile>
-			<id>aggregateSites</id>
-			<activation>
-				<property>
-					<name>aggSite</name>
-				</property>
-			</activation>
-		</profile>
 		<profile>
 			<id>performance</id>
 			<activation>
@@ -134,24 +126,14 @@
 				<artifactId>target-platform-configuration</artifactId>
 				<version>${tycho-version}</version>
 				<configuration>
-					<resolver>p2</resolver>
-					<pomDependencies>consider</pomDependencies>
-					<includePackedArtifacts>true</includePackedArtifacts>
+					<dependency-resolution>
+						<optionalDependencies>ignore</optionalDependencies>
+					</dependency-resolution>
 					<environments>
 						<environment>
 							<os>linux</os>
 							<ws>gtk</ws>
-							<arch>x86</arch>
-						</environment>
-						<environment>
-							<os>linux</os>
-							<ws>gtk</ws>
 							<arch>x86_64</arch>
-						</environment>
-						<environment>
-							<os>win32</os>
-							<ws>win32</ws>
-							<arch>x86</arch>
 						</environment>
 						<environment>
 							<os>win32</os>
@@ -161,15 +143,11 @@
 						<environment>
 							<os>macosx</os>
 							<ws>cocoa</ws>
-							<arch>x86_64</arch>
+							<arch>aarch64</arch>
 						</environment>
 					</environments>
 					<target>
-						<artifact>
-							<groupId>org.eclipse.emf.emfstore</groupId>
-							<artifactId>emfstore</artifactId>
-							<version>${emfstore-version}</version>
-						</artifact>
+						<file>${maven.multiModuleProjectDirectory}/releng/_target/emfstore.target</file>
 					</target>
 				</configuration>
 			</plugin>
@@ -210,12 +188,22 @@
 						<phase>compile</phase>
 					</execution>
 				</executions>
+				<dependencies>
+					<dependency>
+						<groupId>com.puppycrawl.tools</groupId>
+						<artifactId>checkstyle</artifactId>
+						<version>${checkstyle-version}</version>
+					</dependency>
+				</dependencies>
 				<configuration>
 					<failOnViolation>false</failOnViolation>
-					<configLocation>http://download.eclipse.org/ecp/config/esmCheckstyle.xml</configLocation>
-					<suppressionsFileExpression>checkstyle.suppressions.file</suppressionsFileExpression>
-					<suppressionsLocation>http://download.eclipse.org/ecp/config/suppressions.xml</suppressionsLocation>
-					<propertyExpansion>samedir=${basedir}/../../EMFStoreDeveloper/coding</propertyExpansion>
+					<consoleOutput>false</consoleOutput>
+					<sourceDirectories>
+						<sourceDirectory>${project.basedir}/src</sourceDirectory>
+					</sourceDirectories>
+					<configLocation>${maven.multiModuleProjectDirectory}/releng/emfstore-parent/esmCheckstyle.xml</configLocation>
+					<propertyExpansion>samedir=${maven.multiModuleProjectDirectory}/EMFStoreDeveloper/coding
+checkstyle.suppressions.file=${maven.multiModuleProjectDirectory}/releng/emfstore-parent/checkstyle-suppressions.xml</propertyExpansion>
 				</configuration>
 			</plugin>
 

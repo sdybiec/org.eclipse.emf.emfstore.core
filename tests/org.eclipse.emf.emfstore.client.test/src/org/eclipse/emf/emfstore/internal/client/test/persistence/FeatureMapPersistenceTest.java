@@ -25,7 +25,6 @@ import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.junit.After;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -64,7 +63,6 @@ public class FeatureMapPersistenceTest extends ESTest {
 		super.after();
 	}
 
-	@Ignore
 	@Test
 	public void testFeatureMapPersistence() {
 		try {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE module PUBLIC "-//Puppy Crawl//DTD Check Configuration 1.3//EN" "http://www.puppycrawl.com/dtds/configuration_1_3.dtd">
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
 <!-- This configuration file was written by the eclipse-cs plugin configuration 
 	editor -->
 <!-- Checkstyle-Configuration: ESMStyle Description: none -->
@@ -8,13 +8,19 @@
 	<module name="TreeWalker">
 		<property name="tabWidth" value="4" />
 		<module name="JavadocMethod">
+			<property name="accessModifiers" value="public, protected, package" />
+		</module>
+		<module name="MissingJavadocMethod">
 			<property name="scope" value="package" />
+		</module>
+		<module name="MissingJavadocType">
+			<property name="scope" value="private" />
 		</module>
 		<module name="JavadocType">
 			<property name="allowUnknownTags" value="true" />
 		</module>
 		<module name="JavadocVariable">
-			<property name="scope" value="package" />
+			<property name="accessModifiers" value="public, protected, package" />
 		</module>
 		<module name="SuppressionCommentFilter">
 			<property name="offCommentFormat"
@@ -63,7 +69,8 @@
 				name="com.atlassw.tools.eclipse.checkstyle.comment"
 				value="High Complexity Code Warning Suppression" />
 		</module>
-		<module name="JavadocStyle" />
+		<!-- JavadocStyle was removed in Checkstyle 14; SummaryJavadoc keeps its first-sentence check -->
+		<module name="SummaryJavadoc" />
 		<module name="ConstantName" />
 		<module name="LocalFinalVariableName" />
 		<module name="LocalVariableName" />
@@ -77,11 +84,6 @@
 		<module name="IllegalImport" />
 		<module name="RedundantImport" />
 		<module name="UnusedImports" />
-		<module name="LineLength">
-			<property name="severity" value="ignore" />
-			<metadata name="net.sf.eclipsecs.core.lastEnabledSeverity"
-				value="inherit" />
-		</module>
 		<module name="MethodLength" />
 		<module name="ParameterNumber" />
 		<module name="EmptyForIteratorPad">
@@ -238,6 +240,11 @@
 			<property name="max" value="15" />
 		</module>
 	</module>
+	<module name="LineLength">
+		<property name="severity" value="ignore" />
+		<metadata name="net.sf.eclipsecs.core.lastEnabledSeverity"
+			value="inherit" />
+	</module>
 	<module name="FileLength">
 		<property name="severity" value="info" />
 	</module>
@@ -261,6 +268,6 @@
 	</module>
 	<module name="SuppressionFilter">
 		<property name="file"
-			value="http://download.eclipse.org/ecp/config/suppressionsNew.xml" />
+			value="${checkstyle.suppressions.file}" />
 	</module>
 </module>

@@ -11,7 +11,9 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.server.test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Collections;
@@ -27,7 +29,10 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStore
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.LoginService;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
+import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
+import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESAuthenticationInformationImpl;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.model.ESAuthenticationInformation;
 import org.eclipse.emf.emfstore.server.model.ESUser;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -44,11 +49,14 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 	private static final String GOOD_PASSWORD = "GoodPassword"; //$NON-NLS-1$
 	private static final String BAD_PASSWORD = "BadPassword"; //$NON-NLS-1$
 
+	/* checking a password is slow on purpose, so several checks must fit in */
+	private static final int DELAY = 2000;
+
 	private LoginService loginService;
 
 	@BeforeClass
 	public static void beforeClass() {
-		startEMFStore(Collections.singletonMap(ServerConfiguration.AUTHENTICATION_LOGIN_DELAY_FAILED_REQUESTS, "200")); //$NON-NLS-1$
+		startEMFStore(Collections.singletonMap(ServerConfiguration.AUTHENTICATION_LOGIN_DELAY_FAILED_REQUESTS, Integer.toString(DELAY))); //$NON-NLS-1$
 	}
 
 	@AfterClass
@@ -101,7 +109,7 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 		assertFalse(loginService.verifyUser(USER_HANS, goodPassword, new VersioningInfo().getClientVersion().toAPI()));
 
 		/* works again after delay */
-		Thread.sleep(200);
+		Thread.sleep(DELAY + 100);
 		assertTrue(loginService.verifyUser(USER_HANS, goodPassword, new VersioningInfo().getClientVersion().toAPI()));
 	}
 
@@ -117,6 +125,26 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 		assertFalse(loginService.verifyUser(USER_HANS, badPassword, new VersioningInfo().getClientVersion().toAPI()));
 		assertFalse(loginService.verifyUser(USER_HANS, badPassword, new VersioningInfo().getClientVersion().toAPI()));
 		assertTrue(loginService.verifyUser(USER_HANS, goodPassword, new VersioningInfo().getClientVersion().toAPI()));
+	}
+
+	/** A user's second client must not take the session id out of the answer to the first one. */
+	@Test
+	public void secondLoginOfAUserLeavesTheFirstAnswerIntact() throws AccessControlException {
+		final AuthenticationInformation first = logInWithGoodPassword();
+		final AuthenticationInformation second = logInWithGoodPassword();
+		final AuthenticationInformation third = logInWithGoodPassword();
+
+		assertNotNull(first.getSessionId());
+		assertNotNull(second.getSessionId());
+		assertEquals(first.getSessionId(), second.getSessionId());
+		assertEquals(first.getSessionId(), third.getSessionId());
+	}
+
+	private AuthenticationInformation logInWithGoodPassword() throws AccessControlException {
+		final ESAuthenticationInformation answer = loginService.logIn(USER_HANS,
+			KeyStoreManager.getInstance().encrypt(GOOD_PASSWORD, getServerInfo()),
+			new VersioningInfo().getClientVersion().toAPI());
+		return ((ESAuthenticationInformationImpl) answer).toInternalAPI();
 	}
 
 	private boolean login(final String badPassword) {
@@ -145,7 +173,7 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 		assertFalse(login(goodPassword));
 
 		/* works again after delay */
-		Thread.sleep(200);
+		Thread.sleep(DELAY + 100);
 		assertTrue(login(goodPassword));
 	}
 
@@ -171,7 +199,7 @@ public class LoginServiceTest extends ESTestWithLoggedInUserMock {
 
 		/* act */
 		assertFalse(login(badPassword));
-		Thread.sleep(200);
+		Thread.sleep(DELAY + 100);
 		assertFalse(login(badPassword));
 		assertFalse(login(badPassword));
 		assertFalse(login(badPassword));

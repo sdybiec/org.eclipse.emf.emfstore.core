@@ -11,6 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client.test.common.mocks;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,10 +22,12 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.Connecti
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.model.EMFStoreProperty;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.EMFStore;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
-import org.eclipse.emf.emfstore.internal.server.connection.xmlrpc.util.ShareProjectAdapter;
+import org.eclipse.emf.emfstore.internal.server.core.ShareProjectAdapter;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
@@ -44,7 +47,6 @@ import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESAuthenticationI
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryQuery;
@@ -52,6 +54,9 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersionSpec;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.ESAuthenticationInformation;
 import org.eclipse.emf.emfstore.server.model.ESSessionId;
@@ -116,17 +121,76 @@ public class ConnectionMock implements ConnectionManager {
 		final BranchVersionSpec targetBranch,
 		final PrimaryVersionSpec sourceVersion, final LogMessage logMessage)
 		throws ESException, InvalidVersionSpecException {
+		return createVersion(sessionId, projectId, null, baseVersionSpec, changePackage, targetBranch,
+			sourceVersion, logMessage);
+	}
+
+	public String acquireProjectLease(SessionId sessionId, ProjectId projectId, Long maxWaitMs)
+		throws ESException {
+		return emfStore.acquireProjectLease(checkSessionId(sessionId), ModelUtil.clone(projectId), maxWaitMs);
+	}
+
+	public Long renewProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException {
+		return emfStore.renewProjectLease(checkSessionId(sessionId), ModelUtil.clone(projectId), token);
+	}
+
+	public void releaseProjectLease(SessionId sessionId, ProjectId projectId, String token) throws ESException {
+		emfStore.releaseProjectLease(checkSessionId(sessionId), ModelUtil.clone(projectId), token);
+	}
+
+	public PrimaryVersionSpec createVersionWithLease(SessionId sessionId, ProjectId projectId, String token,
+		PrimaryVersionSpec baseVersionSpec, AbstractChangePackage changePackage, BranchVersionSpec targetBranch,
+		PrimaryVersionSpec sourceVersion, LogMessage logMessage) throws ESException {
+		if (token == null) {
+			throw new ESException("no lease token"); //$NON-NLS-1$
+		}
+		return createVersion(sessionId, projectId, token, baseVersionSpec, changePackage, targetBranch,
+			sourceVersion, logMessage);
+	}
+
+	private PrimaryVersionSpec createVersion(final SessionId sessionId, final ProjectId projectId,
+		final String leaseToken, final PrimaryVersionSpec baseVersionSpec, final AbstractChangePackage changePackage,
+		final BranchVersionSpec targetBranch, final PrimaryVersionSpec sourceVersion, final LogMessage logMessage)
+		throws ESException {
 
 		AbstractChangePackage cp = changePackage;
 		final SessionId clonedSessionId = checkSessionId(sessionId);
-
 		if (FileBasedChangePackage.class.isInstance(changePackage)) {
-			cp = FileBasedChangePackage.class.cast(changePackage).toInMemoryChangePackage();
+			final FileBasedChangePackage fileBased = FileBasedChangePackage.class.cast(changePackage);
+			if (ServerConfiguration.useFileBasedChangePackageOnServer()) {
+				// Like a real upload: the server gets its own file, never the client's.
+				cp = copyToNewFile(fileBased);
+			} else {
+				cp = fileBased.toInMemoryChangePackage();
+			}
 		}
 
+		if (leaseToken != null) {
+			return ModelUtil.clone(emfStore.createVersionWithLease(clonedSessionId, ModelUtil.clone(projectId),
+				leaseToken, ModelUtil.clone(baseVersionSpec), ModelUtil.clone(cp), ModelUtil.clone(targetBranch),
+				ModelUtil.clone(sourceVersion), ModelUtil.clone(logMessage)));
+		}
 		return ModelUtil.clone(emfStore.createVersion(clonedSessionId, ModelUtil.clone(projectId),
 			ModelUtil.clone(baseVersionSpec), ModelUtil.clone(cp), ModelUtil.clone(targetBranch),
 			ModelUtil.clone(sourceVersion), ModelUtil.clone(logMessage)));
+	}
+
+	/**
+	 * Copies a file-based change package into a new file, as a real transfer does, so that the
+	 * server and the clients never read, change or move each other's files.
+	 */
+	private static FileBasedChangePackage copyToNewFile(FileBasedChangePackage changePackage) {
+		final FileBasedChangePackage copy = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
+		copy.initialize(FileUtil.createLocationForTemporaryChangePackage());
+		final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+		try {
+			for (final AbstractOperation operation : operations.iterable()) {
+				copy.add(ModelUtil.clone(operation));
+			}
+		} finally {
+			operations.close();
+		}
+		return copy;
 	}
 
 	public PrimaryVersionSpec resolveVersionSpec(final SessionId sessionId, final ProjectId projectId,
@@ -149,7 +213,18 @@ public class ConnectionMock implements ConnectionManager {
 			ModelUtil.clone(projectId),
 			ModelUtil.clone(source),
 			ModelUtil.clone(target));
-		return ModelUtil.clone(changes);
+		// Like a real download: the client gets its own files, never the server's.
+		final List<AbstractChangePackage> copies = new ArrayList<AbstractChangePackage>(changes.size());
+		for (final AbstractChangePackage change : changes) {
+			if (FileBasedChangePackage.class.isInstance(change)) {
+				final FileBasedChangePackage copy = copyToNewFile(FileBasedChangePackage.class.cast(change));
+				copy.setLogMessage(ModelUtil.clone(change.getLogMessage()));
+				copies.add(copy);
+			} else {
+				copies.add(ModelUtil.clone(change));
+			}
+		}
+		return copies;
 	}
 
 	public List<BranchInfo> getBranches(final SessionId sessionId, final ProjectId projectId) throws ESException {
@@ -316,44 +391,6 @@ public class ConnectionMock implements ConnectionManager {
 		sessionId.setId(serverInfo.getUrl().toString() + "/defaultSession"); //$NON-NLS-1$
 		sessions.add(sessionId);
 		return emfStore.getVersion(sessionId);
-	}
-
-	/**
-	 * {@inheritDoc}
-	 *
-	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#uploadChangePackageFragment(org.eclipse.emf.emfstore.internal.server.model.SessionId,
-	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId,
-	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackageEnvelope)
-	 */
-	public String uploadChangePackageFragment(final SessionId sessionId, final ProjectId projectId,
-		final ChangePackageEnvelope envelope)
-		throws ESException {
-
-		final SessionId clonedSessionId = checkSessionId(sessionId);
-
-		return emfStore.uploadChangePackageFragment(
-			clonedSessionId,
-			ModelUtil.clone(projectId),
-			ModelUtil.clone(envelope));
-	}
-
-	/**
-	 *
-	 * {@inheritDoc}
-	 *
-	 * @see org.eclipse.emf.emfstore.internal.server.EMFStore#downloadChangePackageFragment(org.eclipse.emf.emfstore.internal.server.model.SessionId,
-	 *      org.eclipse.emf.emfstore.internal.server.model.ProjectId, java.lang.String, int)
-	 */
-	public ChangePackageEnvelope downloadChangePackageFragment(final SessionId sessionId, ProjectId projectId,
-		final String proxyId, final int fragmentIndex)
-		throws ESException {
-		final SessionId clonedSessionId = checkSessionId(sessionId);
-		return ModelUtil.clone(
-			emfStore.downloadChangePackageFragment(
-				clonedSessionId,
-				projectId,
-				proxyId,
-				fragmentIndex));
 	}
 
 	private SessionId checkSessionId(SessionId sessionId) throws ESException {

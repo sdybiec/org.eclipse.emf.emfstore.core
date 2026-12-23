@@ -6,13 +6,13 @@
   <parent>
     <groupId>org.eclipse.emf.emfstore</groupId>
     <artifactId>emfstore-tests-parent</artifactId>
-    <version>1.10.0-SNAPSHOT</version>
+    <version>2.0.0-SNAPSHOT</version>
     <relativePath>../../releng/org.eclipse.emf.emfstore.releng.tests</relativePath>
   </parent>
 
   <groupId>org.eclipse.emf.emfstore</groupId>
   <artifactId>org.eclipse.emf.emfstore.migration.edapt.test</artifactId>
-  <version>1.10.0-SNAPSHOT</version>
+  <version>2.0.0-SNAPSHOT</version>
   <packaging>eclipse-test-plugin</packaging>
   
   <build>
@@ -30,9 +30,11 @@
                     <testClass>org.eclipse.emf.emfstore.internal.migration.edapt.test.AllMigrationEdaptTests</testClass>
                     <useUIHarness>true</useUIHarness>
                     <useUIThread>false</useUIThread>
-                    <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
+                    <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m
                     </argLine>
-                    <testFailureIgnore>true</testFailureIgnore>
+                    <!-- The plain run must pass. -->
+                    <testFailureIgnore>false</testFailureIgnore>
+                    <skip>${emfstore.tests.default.skip}</skip>
                 </configuration>
             </plugin>
         </plugins>

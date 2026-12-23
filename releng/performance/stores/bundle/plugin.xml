@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- prepare.sh copies the model classes from Bindery's library example, without its editor. -->
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <package uri="http://www.humanfactor.com/bindery/examples/library/1.0.0"
+            class="com.humanfactor.emf.bindery.examples.library.LibraryPackage"/>
+   </extension>
+   <extension point="org.eclipse.emf.emfstore.server.locationProvider">
+      <LocationProvider providerClass="com.humanfactor.emf.bindery.benchmark.tests.ServerLocation"/>
+   </extension>
+   <extension id="client" point="org.eclipse.core.runtime.applications">
+      <application visible="true"><run class="com.humanfactor.emf.bindery.benchmark.tests.Client"/></application>
+   </extension>
+   <extension id="emfstoreServer" point="org.eclipse.core.runtime.applications">
+      <application visible="true"><run class="com.humanfactor.emf.bindery.benchmark.tests.EmfStoreServer"/></application>
+   </extension>
+</plugin>

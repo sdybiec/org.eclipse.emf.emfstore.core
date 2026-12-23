@@ -27,7 +27,7 @@ public class ACUserContainer {
 
 	private final ACUser acUser;
 	// private long firstActive;
-	private long lastActive;
+	private volatile long lastActive;
 
 	/**
 	 * Constructor.

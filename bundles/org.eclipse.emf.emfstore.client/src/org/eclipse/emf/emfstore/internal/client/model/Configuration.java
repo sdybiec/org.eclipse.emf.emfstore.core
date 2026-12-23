@@ -15,7 +15,7 @@ package org.eclipse.emf.emfstore.internal.client.model;
 import org.eclipse.emf.emfstore.internal.client.configuration.Behavior;
 import org.eclipse.emf.emfstore.internal.client.configuration.FileInfo;
 import org.eclipse.emf.emfstore.internal.client.configuration.VersioningInfo;
-import org.eclipse.emf.emfstore.internal.client.configuration.XMLRPC;
+import org.eclipse.emf.emfstore.internal.client.configuration.ConnectionTimeouts;
 
 /**
  * Represents the current Workspace Configuration.
@@ -25,7 +25,7 @@ import org.eclipse.emf.emfstore.internal.client.configuration.XMLRPC;
  */
 public final class Configuration {
 
-	private static XMLRPC xmlRpc = new XMLRPC();
+	private static ConnectionTimeouts connectionTimeouts = new ConnectionTimeouts();
 	private static VersioningInfo versioningInfo = new VersioningInfo();
 	private static Behavior clientBehaviour = new Behavior();
 	private static FileInfo fileInfo = new FileInfo();
@@ -71,14 +71,14 @@ public final class Configuration {
 	}
 
 	/**
-	 * Get the XML RPC configuration.
+	 * Get the timeouts of calls to the server.
 	 *
-	 * @return the configuration.
+	 * @return the timeouts
 	 */
-	public static XMLRPC getXMLRPC() {
-		if (xmlRpc == null) {
-			xmlRpc = new XMLRPC();
+	public static ConnectionTimeouts getConnectionTimeouts() {
+		if (connectionTimeouts == null) {
+			connectionTimeouts = new ConnectionTimeouts();
 		}
-		return xmlRpc;
+		return connectionTimeouts;
 	}
 }

@@ -1,0 +1,564 @@
+{
+ "settings": {
+  "stores": "vellum",
+  "elements": 1000,
+  "trials": 3,
+  "warmup": 10,
+  "history": 30,
+  "delay": 0,
+  "bandwidth": 0,
+  "users": 0,
+  "rounds": 20,
+  "pause": 1000,
+  "heap": "2g",
+  "fsync": true
+ },
+ "trials": [
+  {
+   "store": "vellum",
+   "trial": 0,
+   "measured": {
+    "share": {
+     "millis": 84.840315,
+     "clientCpuMillis": 130.0,
+     "serverCpuMillis": 100.00000000000142,
+     "allocated": 9413072,
+     "roundTrips": 5,
+     "up": 130931,
+     "down": 1067,
+     "result": "vellum://localhost:40485/main/main",
+     "disk": 442368
+    },
+    "checkout": {
+     "millis": 76.021803,
+     "clientCpuMillis": 100.0,
+     "serverCpuMillis": 119.99999999999922,
+     "allocated": 7626672,
+     "roundTrips": 6,
+     "up": 1509,
+     "down": 162584,
+     "result": "",
+     "heap": 827144
+    },
+    "edit 100": {
+     "millis": 1.750234,
+     "clientCpuMillis": 0.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 275832,
+     "roundTrips": 0,
+     "up": 0,
+     "down": 0,
+     "result": ""
+    },
+    "save": {
+     "millis": 8.510049,
+     "clientCpuMillis": 10.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 959224,
+     "roundTrips": 0,
+     "up": 0,
+     "down": 0,
+     "result": ""
+    },
+    "commit 10": {
+     "millis": 34.046035,
+     "clientCpuMillis": 30.0,
+     "serverCpuMillis": 20.00000000000135,
+     "allocated": 1183048,
+     "roundTrips": 2,
+     "up": 1918,
+     "down": 371,
+     "result": ""
+    },
+    "update 10": {
+     "millis": 14.965571,
+     "clientCpuMillis": 20.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 681072,
+     "roundTrips": 2,
+     "up": 498,
+     "down": 1539,
+     "result": ""
+    },
+    "commit 1000": {
+     "millis": 138.784303,
+     "clientCpuMillis": 230.0,
+     "serverCpuMillis": 439.9999999999995,
+     "allocated": 34757200,
+     "roundTrips": 2,
+     "up": 423925,
+     "down": 422,
+     "result": ""
+    },
+    "update 1000": {
+     "millis": 88.247269,
+     "clientCpuMillis": 130.0,
+     "serverCpuMillis": 259.9999999999998,
+     "allocated": 7065656,
+     "roundTrips": 2,
+     "up": 499,
+     "down": 64928,
+     "result": ""
+    },
+    "content": {
+     "result": "730354b9352a639d c5b52db9e73a268a aa179922d7325efe 7d6587c8e320eace 1111"
+    },
+    "sync, both changed": {
+     "millis": 63.062097,
+     "clientCpuMillis": 40.0,
+     "serverCpuMillis": 150.00000000000034,
+     "allocated": 1914824,
+     "roundTrips": 5,
+     "up": 2374,
+     "down": 1516,
+     "result": ""
+    },
+    "conflict found": {
+     "millis": 21.04947,
+     "clientCpuMillis": 30.0,
+     "serverCpuMillis": 9.999999999999787,
+     "allocated": 480432,
+     "roundTrips": 2,
+     "up": 502,
+     "down": 919,
+     "result": ""
+    },
+    "conflict, keep mine": {
+     "millis": 22.86383,
+     "clientCpuMillis": 20.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 850256,
+     "roundTrips": 2,
+     "up": 499,
+     "down": 644,
+     "result": "1"
+    },
+    "history": {
+     "millis": 30.779647827148438,
+     "disk": 2461696
+    },
+    "update, 30 versions": {
+     "millis": 34.587104,
+     "clientCpuMillis": 30.0,
+     "serverCpuMillis": 79.9999999999983,
+     "allocated": 1654944,
+     "roundTrips": 2,
+     "up": 499,
+     "down": 13082,
+     "result": ""
+    },
+    "checkout, long history": {
+     "millis": 67.163873,
+     "clientCpuMillis": 140.0,
+     "serverCpuMillis": 120.000000000001,
+     "allocated": 8483864,
+     "roundTrips": 6,
+     "up": 1517,
+     "down": 188696,
+     "result": ""
+    },
+    "open after restart": {
+     "millis": 608.137932,
+     "clientCpuMillis": 1610.0,
+     "serverCpuMillis": 80.00000000000007,
+     "allocated": 18714816,
+     "roundTrips": 10,
+     "up": 2820,
+     "down": 4185,
+     "result": ""
+    },
+    "server": {
+     "heap": 35112208
+    }
+   },
+   "orderDiffers": [
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "checkout with history: authors of a book",
+    "checkout with history: books of an author"
+   ]
+  },
+  {
+   "store": "vellum",
+   "trial": 1,
+   "measured": {
+    "share": {
+     "millis": 118.497589,
+     "clientCpuMillis": 230.0,
+     "serverCpuMillis": 120.000000000001,
+     "allocated": 9388144,
+     "roundTrips": 5,
+     "up": 130712,
+     "down": 1046,
+     "result": "vellum://localhost:45513/main/main",
+     "disk": 442368
+    },
+    "checkout": {
+     "millis": 54.425422,
+     "clientCpuMillis": 70.0,
+     "serverCpuMillis": 89.99999999999986,
+     "allocated": 7612104,
+     "roundTrips": 6,
+     "up": 1518,
+     "down": 162440,
+     "result": "",
+     "heap": 826752
+    },
+    "edit 100": {
+     "millis": 2.457187,
+     "clientCpuMillis": 0.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 275832,
+     "roundTrips": 0,
+     "up": 0,
+     "down": 0,
+     "result": ""
+    },
+    "save": {
+     "millis": 8.07788,
+     "clientCpuMillis": 10.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 958728,
+     "roundTrips": 0,
+     "up": 0,
+     "down": 0,
+     "result": ""
+    },
+    "commit 10": {
+     "millis": 24.99318,
+     "clientCpuMillis": 40.0,
+     "serverCpuMillis": 30.000000000001137,
+     "allocated": 1182744,
+     "roundTrips": 2,
+     "up": 1918,
+     "down": 348,
+     "result": ""
+    },
+    "update 10": {
+     "millis": 15.076398,
+     "clientCpuMillis": 20.0,
+     "serverCpuMillis": 9.999999999999787,
+     "allocated": 682040,
+     "roundTrips": 2,
+     "up": 500,
+     "down": 1560,
+     "result": ""
+    },
+    "commit 1000": {
+     "millis": 199.790797,
+     "clientCpuMillis": 310.0,
+     "serverCpuMillis": 429.9999999999997,
+     "allocated": 34749888,
+     "roundTrips": 3,
+     "up": 423923,
+     "down": 421,
+     "result": ""
+    },
+    "update 1000": {
+     "millis": 89.468901,
+     "clientCpuMillis": 100.0,
+     "serverCpuMillis": 459.9999999999991,
+     "allocated": 7031744,
+     "roundTrips": 2,
+     "up": 501,
+     "down": 64870,
+     "result": ""
+    },
+    "content": {
+     "result": "730354b9352a639d c5b52db9e73a268a aa179922d7325efe 7d6587c8e320eace 1111"
+    },
+    "sync, both changed": {
+     "millis": 65.746147,
+     "clientCpuMillis": 30.0,
+     "serverCpuMillis": 240.00000000000023,
+     "allocated": 1914040,
+     "roundTrips": 5,
+     "up": 2381,
+     "down": 1539,
+     "result": ""
+    },
+    "conflict found": {
+     "millis": 21.016414,
+     "clientCpuMillis": 20.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 480720,
+     "roundTrips": 2,
+     "up": 505,
+     "down": 897,
+     "result": ""
+    },
+    "conflict, keep mine": {
+     "millis": 21.745466,
+     "clientCpuMillis": 20.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 851000,
+     "roundTrips": 2,
+     "up": 502,
+     "down": 668,
+     "result": "1"
+    },
+    "history": {
+     "millis": 31.235241889953613,
+     "disk": 1978368
+    },
+    "update, 30 versions": {
+     "millis": 39.396435,
+     "clientCpuMillis": 20.0,
+     "serverCpuMillis": 60.0000000000005,
+     "allocated": 1653960,
+     "roundTrips": 2,
+     "up": 502,
+     "down": 13040,
+     "result": ""
+    },
+    "checkout, long history": {
+     "millis": 73.814549,
+     "clientCpuMillis": 160.0,
+     "serverCpuMillis": 130.0000000000008,
+     "allocated": 8450544,
+     "roundTrips": 6,
+     "up": 1518,
+     "down": 188695,
+     "result": ""
+    },
+    "open after restart": {
+     "millis": 557.565139,
+     "clientCpuMillis": 1490.0,
+     "serverCpuMillis": 80.00000000000007,
+     "allocated": 18721136,
+     "roundTrips": 10,
+     "up": 2816,
+     "down": 4184,
+     "result": ""
+    },
+    "server": {
+     "heap": 34992936
+    }
+   },
+   "orderDiffers": [
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "checkout with history: authors of a book",
+    "checkout with history: books of an author"
+   ]
+  },
+  {
+   "store": "vellum",
+   "trial": 2,
+   "measured": {
+    "share": {
+     "millis": 85.865307,
+     "clientCpuMillis": 130.0,
+     "serverCpuMillis": 180.00000000000148,
+     "allocated": 9386584,
+     "roundTrips": 5,
+     "up": 130762,
+     "down": 1068,
+     "result": "vellum://localhost:34005/main/main",
+     "disk": 442368
+    },
+    "checkout": {
+     "millis": 58.722398,
+     "clientCpuMillis": 80.0,
+     "serverCpuMillis": 69.99999999999851,
+     "allocated": 7508104,
+     "roundTrips": 6,
+     "up": 1516,
+     "down": 162468,
+     "result": "",
+     "heap": 827368
+    },
+    "edit 100": {
+     "millis": 2.384726,
+     "clientCpuMillis": 0.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 275832,
+     "roundTrips": 0,
+     "up": 0,
+     "down": 0,
+     "result": ""
+    },
+    "save": {
+     "millis": 8.246081,
+     "clientCpuMillis": 20.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 959368,
+     "roundTrips": 0,
+     "up": 0,
+     "down": 0,
+     "result": ""
+    },
+    "commit 10": {
+     "millis": 24.110161,
+     "clientCpuMillis": 30.0,
+     "serverCpuMillis": 9.999999999999787,
+     "allocated": 1183088,
+     "roundTrips": 2,
+     "up": 1921,
+     "down": 349,
+     "result": ""
+    },
+    "update 10": {
+     "millis": 14.729848,
+     "clientCpuMillis": 10.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 681656,
+     "roundTrips": 2,
+     "up": 501,
+     "down": 1538,
+     "result": ""
+    },
+    "commit 1000": {
+     "millis": 189.754139,
+     "clientCpuMillis": 310.0,
+     "serverCpuMillis": 490.0000000000002,
+     "allocated": 34762104,
+     "roundTrips": 3,
+     "up": 423923,
+     "down": 422,
+     "result": ""
+    },
+    "update 1000": {
+     "millis": 67.126844,
+     "clientCpuMillis": 90.0,
+     "serverCpuMillis": 240.00000000000023,
+     "allocated": 7031848,
+     "roundTrips": 2,
+     "up": 501,
+     "down": 64913,
+     "result": ""
+    },
+    "content": {
+     "result": "730354b9352a639d c5b52db9e73a268a aa179922d7325efe 7d6587c8e320eace 1111"
+    },
+    "sync, both changed": {
+     "millis": 61.765043,
+     "clientCpuMillis": 50.0,
+     "serverCpuMillis": 169.99999999999994,
+     "allocated": 1915056,
+     "roundTrips": 5,
+     "up": 2380,
+     "down": 1516,
+     "result": ""
+    },
+    "conflict found": {
+     "millis": 18.466946,
+     "clientCpuMillis": 10.0,
+     "serverCpuMillis": 9.999999999999787,
+     "allocated": 477816,
+     "roundTrips": 2,
+     "up": 504,
+     "down": 919,
+     "result": ""
+    },
+    "conflict, keep mine": {
+     "millis": 23.880205,
+     "clientCpuMillis": 30.0,
+     "serverCpuMillis": 0.0,
+     "allocated": 849712,
+     "roundTrips": 2,
+     "up": 501,
+     "down": 644,
+     "result": "1"
+    },
+    "history": {
+     "millis": 33.198277155558266,
+     "disk": 1978368
+    },
+    "update, 30 versions": {
+     "millis": 54.154946,
+     "clientCpuMillis": 40.0,
+     "serverCpuMillis": 269.99999999999955,
+     "allocated": 1653992,
+     "roundTrips": 2,
+     "up": 502,
+     "down": 13062,
+     "result": ""
+    },
+    "checkout, long history": {
+     "millis": 70.388735,
+     "clientCpuMillis": 160.0,
+     "serverCpuMillis": 60.0000000000005,
+     "allocated": 8451848,
+     "roundTrips": 6,
+     "up": 1517,
+     "down": 188560,
+     "result": ""
+    },
+    "open after restart": {
+     "millis": 637.008293,
+     "clientCpuMillis": 1650.0,
+     "serverCpuMillis": 70.00000000000028,
+     "allocated": 18711888,
+     "roundTrips": 10,
+     "up": 2814,
+     "down": 4182,
+     "result": ""
+    },
+    "server": {
+     "heap": 35047800
+    }
+   },
+   "orderDiffers": [
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "warm-up: authors of a book",
+    "warm-up: books of an author",
+    "checkout with history: authors of a book",
+    "checkout with history: books of an author"
+   ]
+  }
+ ]
+}

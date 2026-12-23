@@ -95,7 +95,7 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	 * @see org.eclipse.emf.emfstore.client.ESProject#getGlobalProjectId()
 	 */
 	public ESGlobalProjectId getGlobalProjectId() {
-		return RunESCommand.runWithResult(new Callable<ESGlobalProjectId>() {
+		return RunESCommand.runReadOnly(new Callable<ESGlobalProjectId>() {
 			public ESGlobalProjectId call() throws Exception {
 				return getProjectInfo().getProjectId().toAPI();
 			}
@@ -109,7 +109,7 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	 * @see org.eclipse.emf.emfstore.client.ESProject#getProjectName()
 	 */
 	public String getProjectName() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnly(new Callable<String>() {
 			public String call() throws Exception {
 				return getProjectInfo().getName();
 			}
@@ -243,25 +243,18 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 		final ESHistoryQuery<? extends ESHistoryQuery<?>> query,
 		final IProgressMonitor monitor) throws ESException {
 
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<List<ESHistoryInfo>>() {
-			public List<ESHistoryInfo> call() throws Exception {
-				final Usersession usersession = ((ESUsersessionImpl) session).toInternalAPI();
-				final ESHistoryQueryImpl<?, ?> queryImpl = (ESHistoryQueryImpl<?, ?>) query;
-
-				final List<HistoryInfo> historyInfos = new ServerCall<List<HistoryInfo>>(usersession,
-					monitor) {
-					@Override
-					protected List<HistoryInfo> run() throws ESException {
-						return getConnectionManager().getHistoryInfo(
-							getUsersession().getSessionId(),
-							getProjectInfo().getProjectId(),
-							queryImpl.toInternalAPI());
-					}
-				}.execute();
-
-				return APIUtil.mapToAPI(ESHistoryInfo.class, historyInfos);
+		final Usersession usersession = ((ESUsersessionImpl) session).toInternalAPI();
+		final ESHistoryQueryImpl<?, ?> queryImpl = (ESHistoryQueryImpl<?, ?>) query;
+		final List<HistoryInfo> historyInfos = new ServerCall<List<HistoryInfo>>(usersession, monitor) {
+			@Override
+			protected List<HistoryInfo> run() throws ESException {
+				return getConnectionManager().getHistoryInfo(
+					getUsersession().getSessionId(),
+					getProjectInfo().getProjectId(),
+					queryImpl.toInternalAPI());
 			}
-		});
+		}.execute();
+		return APIUtil.mapToAPI(ESHistoryInfo.class, historyInfos);
 
 	}
 
@@ -280,21 +273,17 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 		final ESPrimaryVersionSpecImpl primaryVersionSpecImpl = (ESPrimaryVersionSpecImpl) primaryVersionSpec;
 		final ESTagVersionSpecImpl tagVersionSpecImpl = (ESTagVersionSpecImpl) tagVersionSpec;
 
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				return new ServerCall<Void>(getServerInfo(), monitor) {
-					@Override
-					protected Void run() throws ESException {
-						getConnectionManager().addTag(
-							getUsersession().getSessionId(),
-							getProjectInfo().getProjectId(),
-							primaryVersionSpecImpl.toInternalAPI(),
-							tagVersionSpecImpl.toInternalAPI());
-						return null;
-					}
-				}.execute();
+		new ServerCall<Void>(getServerInfo(), monitor) {
+			@Override
+			protected Void run() throws ESException {
+				getConnectionManager().addTag(
+					getUsersession().getSessionId(),
+					getProjectInfo().getProjectId(),
+					primaryVersionSpecImpl.toInternalAPI(),
+					tagVersionSpecImpl.toInternalAPI());
+				return null;
 			}
-		});
+		}.execute();
 	}
 
 	/**
@@ -312,23 +301,17 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 		final ESPrimaryVersionSpecImpl versionSpecImpl = (ESPrimaryVersionSpecImpl) versionSpec;
 		final ESTagVersionSpecImpl tagVersionSpecImpl = (ESTagVersionSpecImpl) tag;
 
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-
-			public Void call() throws Exception {
-				new ServerCall<Void>(getServerInfo(), monitor) {
-					@Override
-					protected Void run() throws ESException {
-						getConnectionManager().removeTag(
-							getUsersession().getSessionId(),
-							projectInfo.getProjectId(),
-							versionSpecImpl.toInternalAPI(),
-							tagVersionSpecImpl.toInternalAPI());
-						return null;
-					}
-				}.execute();
+		new ServerCall<Void>(getServerInfo(), monitor) {
+			@Override
+			protected Void run() throws ESException {
+				getConnectionManager().removeTag(
+					getUsersession().getSessionId(),
+					projectInfo.getProjectId(),
+					versionSpecImpl.toInternalAPI(),
+					tagVersionSpecImpl.toInternalAPI());
 				return null;
 			}
-		});
+		}.execute();
 	}
 
 	/**
@@ -340,16 +323,12 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	 */
 	public ESLocalProjectImpl checkout(final String name, final IProgressMonitor monitor)
 		throws ESException {
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<ESLocalProjectImpl>() {
-			public ESLocalProjectImpl call() throws Exception {
-				return new ServerCall<ESLocalProjectImpl>(getServerInfo()) {
-					@Override
-					protected ESLocalProjectImpl run() throws ESException {
-						return checkout(name, getUsersession().toAPI(), monitor);
-					}
-				}.execute();
+		return new ServerCall<ESLocalProjectImpl>(getServerInfo()) {
+			@Override
+			protected ESLocalProjectImpl run() throws ESException {
+				return checkout(name, getUsersession().toAPI(), monitor);
 			}
-		});
+		}.execute();
 	}
 
 	/**
@@ -362,13 +341,9 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	public ESLocalProjectImpl checkout(final String name, final ESUsersession usersession,
 		final IProgressMonitor monitor)
 		throws ESException {
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<ESLocalProjectImpl>() {
-			public ESLocalProjectImpl call() throws Exception {
-				final ESPrimaryVersionSpec primaryVersionSpec = resolveVersionSpec(usersession, Versions.createHEAD()
-					.toAPI(), monitor);
-				return checkout(name, usersession, primaryVersionSpec, monitor);
-			}
-		});
+		final ESPrimaryVersionSpec primaryVersionSpec = resolveVersionSpec(usersession, Versions.createHEAD()
+			.toAPI(), monitor);
+		return checkout(name, usersession, primaryVersionSpec, monitor);
 	}
 
 	/**
@@ -391,35 +366,27 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 
 		projectInfoCopy.setVersion(primaryVersionSpecImpl.toInternalAPI());
 
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<ESLocalProjectImpl>() {
-
-			public ESLocalProjectImpl call() throws Exception {
-
-				Project project = null;
-
-				final SubMonitor childMonitor = parentMonitor.newChild(40);
-				parentMonitor.subTask(Messages.ESRemoteProjectImpl_Fetching_Project);
-				project = new UnknownEMFStoreWorkloadCommand<Project>(childMonitor) {
+		// no command: the fetched project goes into a project space with its own resource set, which
+		// joins the workspace only in addToWorkspace
+		final SubMonitor childMonitor = parentMonitor.newChild(40);
+		parentMonitor.subTask(Messages.ESRemoteProjectImpl_Fetching_Project);
+		final Project project = new UnknownEMFStoreWorkloadCommand<Project>(childMonitor) {
+			@Override
+			public Project run(IProgressMonitor monitor) throws ESException {
+				return new ServerCall<Project>(usersession) {
 					@Override
-					public Project run(IProgressMonitor monitor) throws ESException {
-						return new ServerCall<Project>(usersession) {
-							@Override
-							protected Project run() throws ESException {
-								return getConnectionManager().getProject(usersession.getSessionId(),
-									getProjectInfo().getProjectId(),
-									projectInfoCopy.getVersion());
-							}
-						}.execute();
+					protected Project run() throws ESException {
+						return getConnectionManager().getProject(usersession.getSessionId(),
+							getProjectInfo().getProjectId(),
+							projectInfoCopy.getVersion());
 					}
 				}.execute();
-
-				if (project == null) {
-					throw new ESException(Messages.ESRemoteProjectImpl_Server_Returned_Null_Project);
-				}
-
-				return initProjectSpace(usersession, projectInfoCopy, project, name).toAPI();
 			}
-		});
+		}.execute();
+		if (project == null) {
+			throw new ESException(Messages.ESRemoteProjectImpl_Server_Returned_Null_Project);
+		}
+		return initProjectSpace(usersession, projectInfoCopy, project, name).toAPI();
 	}
 
 	/**
@@ -436,9 +403,14 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 		throws ESException {
 		final ESLocalProjectImpl project = fetch(name, session, versionSpec, progressMonitor);
 		project.addToWorkspace(progressMonitor);
-		ESWorkspaceProviderImpl.getObserverBus().notify(ESCheckoutObserver.class)
-			.checkoutDone(project);
-
+		// observers may change the model, as they could when checkout ran inside a command
+		RunESCommand.WithException.run(RuntimeException.class, new Callable<Void>() {
+			public Void call() throws Exception {
+				ESWorkspaceProviderImpl.getObserverBus().notify(ESCheckoutObserver.class)
+					.checkoutDone(project);
+				return null;
+			}
+		});
 		return project;
 	}
 
@@ -472,15 +444,10 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	 * @see org.eclipse.emf.emfstore.client.ESRemoteProject#delete(org.eclipse.core.runtime.IProgressMonitor)
 	 */
 	public void delete(final IProgressMonitor monitor) throws ESException {
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				getDeleteProjectServerCall()
-					.setProgressMonitor(monitor)
-					.setServer(getServerInfo())
-					.execute();
-				return null;
-			}
-		});
+		getDeleteProjectServerCall()
+			.setProgressMonitor(monitor)
+			.setServer(getServerInfo())
+			.execute();
 	}
 
 	/**
@@ -492,15 +459,10 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	 */
 	public void delete(ESUsersession session, final IProgressMonitor monitor) throws ESException {
 		final Usersession usersession = ((ESUsersessionImpl) session).toInternalAPI();
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				getDeleteProjectServerCall()
-					.setProgressMonitor(monitor)
-					.setUsersession(usersession)
-					.execute();
-				return null;
-			}
-		});
+		getDeleteProjectServerCall()
+			.setProgressMonitor(monitor)
+			.setUsersession(usersession)
+			.execute();
 	}
 
 	/**
@@ -510,7 +472,7 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	 * @see org.eclipse.emf.emfstore.client.ESRemoteProject#getServer()
 	 */
 	public ESServerImpl getServer() {
-		return RunESCommand.runWithResult(new Callable<ESServerImpl>() {
+		return RunESCommand.runReadOnly(new Callable<ESServerImpl>() {
 			public ESServerImpl call() throws Exception {
 				return getServerInfo().toAPI();
 			}
@@ -525,11 +487,7 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	 * @see org.eclipse.emf.emfstore.client.ESRemoteProject#getHeadVersion(org.eclipse.core.runtime.IProgressMonitor)
 	 */
 	public ESPrimaryVersionSpec getHeadVersion(final IProgressMonitor monitor) throws ESException {
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<ESPrimaryVersionSpec>() {
-			public ESPrimaryVersionSpec call() throws Exception {
-				return resolveVersionSpec(Versions.createHEAD().toAPI(), monitor);
-			}
-		});
+		return resolveVersionSpec(Versions.createHEAD().toAPI(), monitor);
 	}
 
 	private boolean canDeleteFiles(ACOrgUnit<?> orgUnit, ProjectId projectId) {

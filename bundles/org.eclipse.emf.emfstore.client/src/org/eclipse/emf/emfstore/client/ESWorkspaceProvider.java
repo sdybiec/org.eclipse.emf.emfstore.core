@@ -29,7 +29,25 @@ public interface ESWorkspaceProvider {
 	/**
 	 * Singleton instance of the workspace provider.
 	 */
-	ESWorkspaceProvider INSTANCE = ESWorkspaceProviderImpl.getInstance();
+	ESWorkspaceProvider INSTANCE = new ESWorkspaceProvider() {
+		public ESWorkspace getWorkspace() {
+			return ESWorkspaceProviderImpl.getInstance().getWorkspace();
+		}
+
+		public void setSessionProvider(ESAbstractSessionProvider sessionProvider) {
+			ESWorkspaceProviderImpl.getInstance().setSessionProvider(sessionProvider);
+		}
+	};
+
+	/**
+	 * Returns the workspace provider bound to the calling thread, or the default one.
+	 * {@link #INSTANCE} forwards to it on every call.
+	 *
+	 * @return the workspace provider
+	 */
+	static ESWorkspaceProvider get() {
+		return ESWorkspaceProviderImpl.getInstance();
+	}
 
 	/**
 	 * Returns the current workspace.

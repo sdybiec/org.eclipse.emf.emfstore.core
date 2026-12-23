@@ -30,6 +30,8 @@ public class ApplyOperationsRunnable implements Runnable {
 	private final ProjectSpaceBase projectSpace;
 	private final Iterable<AbstractOperation> operations;
 	private final boolean addOperations;
+	private boolean keepOnFailure;
+	private RuntimeException keptFailure;
 
 	/**
 	 * Constructor.
@@ -49,11 +51,33 @@ public class ApplyOperationsRunnable implements Runnable {
 	}
 
 	/**
+	 * Makes the operations be kept as local operations even if applying one fails, for operations that are the
+	 * client's own edits being put back on top of a new base version. An exception thrown while an operation is
+	 * applied usually comes from a listener, after the model changed, so the operation is recorded, the remaining
+	 * operations are applied, and the first failure is kept for {@link #getKeptFailure()} instead of thrown.
+	 *
+	 * @return this runnable
+	 */
+	public ApplyOperationsRunnable keepOnFailure() {
+		keepOnFailure = true;
+		return this;
+	}
+
+	/** @return the first failure while applying, with {@link #keepOnFailure()}; {@code null} if none */
+	public RuntimeException getKeptFailure() {
+		return keptFailure;
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @see java.lang.Runnable#run()
 	 */
 	public void run() {
+		// During an update a failure must not leave the command below as a failed command: EMFStore's
+		// command-failed handling would then act on the half-applied project before the update rolls it
+		// back. So the failure is kept, the command ends normally and the failure is thrown afterwards.
+		final RuntimeException[] failure = new RuntimeException[1];
 		new EMFStoreCommand() {
 			@Override
 			protected void doRun() {
@@ -64,8 +88,33 @@ public class ApplyOperationsRunnable implements Runnable {
 							operation.apply(projectSpace.getProject());
 							// BEGIN SUPRESS CATCH EXCEPTION
 						} catch (final RuntimeException e) {
-							WorkspaceUtil.handleException(e);
 							// END SUPRESS CATCH EXCEPTION
+							if (keepOnFailure) {
+								if (keptFailure == null) {
+									keptFailure = e;
+								}
+								if (addOperations) {
+									projectSpace.addOperations(
+										Collections.singletonList(
+											ModelUtil.clone(operation)));
+								}
+								continue;
+							}
+							if (projectSpace.isApplyingChanges()) {
+								// a skipped operation leaves the project out of step with the server, so an
+								// update fails whatever exception observers say; it is then rolled back
+								failure[0] = e;
+								return;
+							}
+							WorkspaceUtil.handleException(e);
+						}
+						try {
+							projectSpace.checkForeignChangesAfterOperation();
+							// BEGIN SUPRESS CATCH EXCEPTION
+						} catch (final RuntimeException e) {
+							// END SUPRESS CATCH EXCEPTION
+							failure[0] = e;
+							return;
 						}
 						if (addOperations) {
 							projectSpace.addOperations(
@@ -80,5 +129,8 @@ public class ApplyOperationsRunnable implements Runnable {
 				}
 			}
 		}.run(false);
+		if (failure[0] != null) {
+			throw failure[0];
+		}
 	}
 }

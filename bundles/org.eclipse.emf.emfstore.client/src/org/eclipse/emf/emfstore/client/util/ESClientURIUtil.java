@@ -12,6 +12,8 @@
 package org.eclipse.emf.emfstore.client.util;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.common.model.IdentifiableElement;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
 
@@ -84,7 +86,17 @@ public final class ESClientURIUtil {
 	 * @return the EMFStore URI
 	 */
 	public static URI createWorkspaceURI() {
-		return URI.createURI(getClientPrefix() + WORKSPACE_SEGMENT);
+		return createWorkspaceURI(ESServerURIUtil.getProfile());
+	}
+
+	/**
+	 * Creates the workspace URI of the given profile.
+	 *
+	 * @param profile the profile, see {@link ESWorkspaceProviderImpl#getProfile()}
+	 * @return the workspace URI
+	 */
+	public static URI createWorkspaceURI(String profile) {
+		return URI.createURI(getClientPrefix(profile) + WORKSPACE_SEGMENT);
 	}
 
 	/**
@@ -123,12 +135,60 @@ public final class ESClientURIUtil {
 		return URI.createURI(getProjectspacesPrefix(projectSpace) + PROJECTSPACE_SEGMENT);
 	}
 
-	private static String getClientPrefix() {
-		return SCHEME + "://" + CLIENT_SEGMENT + "/" + ESServerURIUtil.getProfile() + "/"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+	private static String getClientPrefix(String profile) {
+		return SCHEME + "://" + CLIENT_SEGMENT + "/" + profile + "/"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 	}
 
 	private static String getProjectspacesPrefix(IdentifiableElement projectSpace) {
-		return getClientPrefix() + PROJECTSPACES_SEGMENT + "/" + projectSpace.getIdentifier() + "/"; //$NON-NLS-1$ //$NON-NLS-2$
+		return getProjectspacesPrefix(projectSpace, profileOf(projectSpace));
+	}
+
+	private static String getProjectspacesPrefix(IdentifiableElement projectSpace, String profile) {
+		return getClientPrefix(profile) + PROJECTSPACES_SEGMENT + "/" + projectSpace.getIdentifier() + "/"; //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	/**
+	 * Returns the profile of the workspace a project space belongs to: the one that owns it, or else the calling
+	 * thread's workspace, or else the default profile.
+	 *
+	 * @param projectSpace the project space
+	 * @return the profile
+	 */
+	public static String profileOf(IdentifiableElement projectSpace) {
+		return ESWorkspaceProviderImpl.profileOf(projectSpace instanceof EObject ? (EObject) projectSpace : null);
+	}
+
+	/**
+	 * Creates the project URI of a project space in the given profile.
+	 *
+	 * @param projectSpace the project space
+	 * @param profile the profile
+	 * @return the URI
+	 */
+	public static URI createProjectURI(IdentifiableElement projectSpace, String profile) {
+		return URI.createURI(getProjectspacesPrefix(projectSpace, profile) + PROJECT_SEGMENT);
+	}
+
+	/**
+	 * Creates the operations URI of a project space in the given profile.
+	 *
+	 * @param projectSpace the project space
+	 * @param profile the profile
+	 * @return the URI
+	 */
+	public static URI createOperationsURI(IdentifiableElement projectSpace, String profile) {
+		return URI.createURI(getProjectspacesPrefix(projectSpace, profile) + OPERATIONS_SEGMENT);
+	}
+
+	/**
+	 * Creates the project space URI of a project space in the given profile.
+	 *
+	 * @param projectSpace the project space
+	 * @param profile the profile
+	 * @return the URI
+	 */
+	public static URI createProjectSpaceURI(IdentifiableElement projectSpace, String profile) {
+		return URI.createURI(getProjectspacesPrefix(projectSpace, profile) + PROJECTSPACE_SEGMENT);
 	}
 
 }

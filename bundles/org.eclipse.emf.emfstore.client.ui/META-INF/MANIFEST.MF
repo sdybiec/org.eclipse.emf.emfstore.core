@@ -2,60 +2,58 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: EMFStore Client UI
 Bundle-SymbolicName: org.eclipse.emf.emfstore.client.ui;singleton:=true
-Bundle-Version: 1.10.0.qualifier
+Bundle-Version: 2.0.0.qualifier
 Bundle-Activator: org.eclipse.emf.emfstore.internal.client.ui.Activator
 Require-Bundle: org.eclipse.core.expressions;bundle-version="[3.4.0,4.0.0)",
- org.eclipse.emf.emfstore.client.model.edit;bundle-version="[1.10.0,2.0.0)",
+ org.eclipse.emf.emfstore.client.model.edit;bundle-version="[2.0.0,3.0.0)",
  org.eclipse.core.runtime;bundle-version="[3.5.0,4.0.0)",
  org.eclipse.emf.edit;bundle-version="[2.5.0,3.0.0)",
- org.eclipse.emf.emfstore.server.model.edit;bundle-version="[1.10.0,2.0.0)",
+ org.eclipse.emf.emfstore.server.model.edit;bundle-version="[2.0.0,3.0.0)",
  org.eclipse.emf.emfstore.server.model
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: J2SE-1.5
+Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-Vendor: Eclipse Modeling Project
 Bundle-ClassPath: .,
  lib/dmp.jar
-Export-Package: org.eclipse.emf.emfstore.client.ui;version="1.10.0"; u
+Export-Package: org.eclipse.emf.emfstore.client.ui;version="2.0.0"; u
  ses:="org.eclipse.emf.ecore,  org.eclipse.emf.emfstore.client,  org.e
  clipse.swt.widgets,  org.eclipse.emf.emfstore.server.model.versionspe
- c",org.eclipse.emf.emfstore.internal.client.ui;version="1.10.0";x-int
+ c",org.eclipse.emf.emfstore.internal.client.ui;version="2.0.0";x-int
  ernal:=true,org.eclipse.emf.emfstore.internal.client.ui.common;versio
- n="1.10.0";x-friends:="org.eclipse.emf.emfstore.client.test.ui,org.ec
+ n="2.0.0";x-friends:="org.eclipse.emf.emfstore.client.test.ui,org.ec
  lipse.emf.ecp.emfstore.ui",org.eclipse.emf.emfstore.internal.client.u
- i.controller;version="1.10.0";x-friends:="org.eclipse.emf.emfstore.cl
+ i.controller;version="2.0.0";x-friends:="org.eclipse.emf.emfstore.cl
  ient.test.ui,org.eclipse.emf.ecp.emfstore.ui",org.eclipse.emf.emfstor
- e.internal.client.ui.decorators;version="1.10.0";x-internal:=true,org
- .eclipse.emf.emfstore.internal.client.ui.dialogs;version="1.10.0";x-i
+ e.internal.client.ui.decorators;version="2.0.0";x-internal:=true,org
+ .eclipse.emf.emfstore.internal.client.ui.dialogs;version="2.0.0";x-i
  nternal:=true,org.eclipse.emf.emfstore.internal.client.ui.dialogs.adm
- in;version="1.10.0";x-internal:=true,org.eclipse.emf.emfstore.interna
- l.client.ui.dialogs.admin.acimport;version="1.10.0";x-internal:=true,
+ in;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.interna
+ l.client.ui.dialogs.admin.acimport;version="2.0.0";x-internal:=true,
  org.eclipse.emf.emfstore.internal.client.ui.dialogs.admin.acimport.wi
- zard;version="1.10.0";x-internal:=true,org.eclipse.emf.emfstore.inter
- nal.client.ui.dialogs.admin.action;version="1.10.0";x-internal:=true,
- org.eclipse.emf.emfstore.internal.client.ui.dialogs.login;version="1.
- 10.0";x-internal:=true,org.eclipse.emf.emfstore.internal.client.ui.di
- alogs.merge;version="1.10.0";x-internal:=true,org.eclipse.emf.emfstor
- e.internal.client.ui.dialogs.merge.ui;version="1.10.0";x-internal:=tr
+ zard;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.inter
+ nal.client.ui.dialogs.admin.action;version="2.0.0";x-internal:=true,
+ org.eclipse.emf.emfstore.internal.client.ui.dialogs.login;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.internal.client.ui.di
+ alogs.merge;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstor
+ e.internal.client.ui.dialogs.merge.ui;version="2.0.0";x-internal:=tr
  ue,org.eclipse.emf.emfstore.internal.client.ui.dialogs.merge.ui.compo
- nents;version="1.10.0";x-internal:=true,org.eclipse.emf.emfstore.inte
- rnal.client.ui.dialogs.merge.ui.widgets;version="1.10.0";x-internal:=
+ nents;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.inte
+ rnal.client.ui.dialogs.merge.ui.widgets;version="2.0.0";x-internal:=
  true,org.eclipse.emf.emfstore.internal.client.ui.dialogs.merge.util;v
- ersion="1.10.0";x-internal:=true,org.eclipse.emf.emfstore.internal.cl
- ient.ui.epackages;version="1.10.0";x-internal:=true,org.eclipse.emf.e
- mfstore.internal.client.ui.exceptions;version="1.10.0";x-internal:=tr
- ue,org.eclipse.emf.emfstore.internal.client.ui.handlers;version="1.10
- .0";x-internal:=true,org.eclipse.emf.emfstore.internal.client.ui.hand
- lers.exportimport;version="1.10.0";x-internal:=true,org.eclipse.emf.e
- mfstore.internal.client.ui.testers;version="1.10.0";x-internal:=true,
- org.eclipse.emf.emfstore.internal.client.ui.util;version="1.10.0";x-i
+ ersion="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.internal.cl
+ ient.ui.epackages;version="2.0.0";x-internal:=true,org.eclipse.emf.e
+ mfstore.internal.client.ui.exceptions;version="2.0.0";x-internal:=tr
+ ue,org.eclipse.emf.emfstore.internal.client.ui.handlers;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.internal.client.ui.hand
+ lers.exportimport;version="2.0.0";x-internal:=true,org.eclipse.emf.e
+ mfstore.internal.client.ui.testers;version="2.0.0";x-internal:=true,
+ org.eclipse.emf.emfstore.internal.client.ui.util;version="2.0.0";x-i
  nternal:=true,org.eclipse.emf.emfstore.internal.client.ui.views.chang
- es;version="1.10.0";x-internal:=true,org.eclipse.emf.emfstore.interna
- l.client.ui.views.emfstorebrowser.views;version="1.10.0";x-friends:="
+ es;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.interna
+ l.client.ui.views.emfstorebrowser.views;version="2.0.0";x-friends:="
  org.eclipse.emf.ecp.emfstore.ui",org.eclipse.emf.emfstore.internal.cl
- ient.ui.views.historybrowserview;version="1.10.0";x-internal:=true,or
+ ient.ui.views.historybrowserview;version="2.0.0";x-internal:=true,or
  g.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview.gr
- aph;version="1.10.0";x-internal:=true,org.eclipse.emf.emfstore.intern
- al.client.ui.views.scm;version="1.10.0";x-internal:=true,org.eclipse.
+ aph;version="2.0.0";x-internal:=true,org.eclipse.emf.emfstore.intern
+ al.client.ui.views.scm;version="2.0.0";x-internal:=true,org.eclipse.
  wb.swt;version="1.10.0";x-internal:=true;uses:="org.eclipse.jface.res
  ource,org.eclipse.swt.graphics"
 Import-Package: org.eclipse.core.commands;version="0.0.0",

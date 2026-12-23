@@ -14,8 +14,9 @@ package org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persisten
 import java.io.File;
 import java.io.IOException;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 
-import org.apache.commons.lang.NotImplementedException;
+import org.apache.commons.lang3.NotImplementedException;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 
 import com.google.common.base.Optional;
@@ -62,23 +63,25 @@ public class OperationIterator implements Iterator<AbstractOperation> {
 	 * @see java.util.Iterator#hasNext()
 	 */
 	public boolean hasNext() {
+		// Read ahead at most one operation and keep it until next() hands it out, so that calling
+		// hasNext() again does not skip an operation.
+		if (operation != null) {
+			return operation.isPresent();
+		}
 		if (!isInitialized) {
 			init();
 		}
 		try {
 			operation = operationEmitter.tryEmit();
-			final boolean hasNext = operation.isPresent();
-			if (!hasNext) {
-				close();
-			}
-			return hasNext;
 		} catch (final IOException ex) {
-			// TODO
-			// replace operations file
-			ex.printStackTrace();
+			// stopping here as if the file had ended would silently drop this operation and all after it
+			close();
+			throw new IllegalStateException("Cannot read the operation file " + operationsFilePath, ex); //$NON-NLS-1$
 		}
-
-		return false;
+		if (!operation.isPresent()) {
+			close();
+		}
+		return operation.isPresent();
 	}
 
 	/**
@@ -88,10 +91,12 @@ public class OperationIterator implements Iterator<AbstractOperation> {
 	 * @see java.util.Iterator#next()
 	 */
 	public AbstractOperation next() {
-		if (operation == null) {
-			hasNext();
+		if (!hasNext()) {
+			throw new NoSuchElementException();
 		}
-		return operation.get();
+		final AbstractOperation next = operation.get();
+		operation = null;
+		return next;
 	}
 
 	/**

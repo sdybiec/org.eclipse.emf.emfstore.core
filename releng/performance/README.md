@@ -1,0 +1,106 @@
+# Performance against EMFStore 1.9.0
+
+There are two comparisons:
+
+1. **[EMFStore by itself](scenarios)**, described here. It runs the same test code against 1.9.0 and this fork.
+2. **[Through an application](stores/README.md)**: the same comparison through the Bindery client library, with a server
+   and clients in processes of their own, up to ten users, and with the Vellum model repository as a third store. It
+   needs access to repositories that aren't public.
+
+## Results of December 23, 2026
+
+Median milliseconds, 1.9.0 → fork. [All numbers](scenarios/results/2026-12-23/README.md), with ranges, network traffic
+and memory, are in the results folder, together with every measured round as JSON.
+
+| Scenario | 1,000 elements | 10,000 elements | 100,000 elements | 1,000 elements, slow network |
+|---|---:|---:|---:|---:|
+| Share a project | 105 → 73 | 461 → 220 | 4,534 → 1,801 | 3,224 → 1,020 |
+| Check it out | 80 → 40 | 226 → 143 | 2,309 → 1,406 | 3,630 → 567 |
+| Commit 10 changes | 149 → 66 | 503 → 208 | 4,718 → 2,164 | 2,806 → 698 |
+| Update with 10 changes | 85 → 44 | 267 → 133 | 3,080 → 1,310 | 1,876 → 471 |
+| Commit 1,000 changes | 385 → 129 | 756 → 277 | 5,236 → 2,320 | 6,860 → 900 |
+| Update with 1,000 changes | 123 → 74 | 312 → 144 | 3,209 → 795 | 5,719 → 648 |
+| Update, nothing new | 34 → 6 | 35 → 6 | 40 → 5 | 1,343 → 215 |
+| Update, then commit; both sides changed 10 elements | 253 → 112 | 721 → 384 | 7,839 → 3,980 | 4,719 → 1,395 |
+| Merge 10 changes with 10 others | 125 → 56 | 305 → 195 | 3,318 → 1,937 | 1,909 → 489 |
+| The same with conflicts | 135 → 57 | 316 → 190 | 3,185 → 1,858 | 1,918 → 488 |
+| Merge 1,000 changes with 1,000 others | 28,060 → 441 | 28,706 → 679 | not run | not run |
+| The same with conflicts | 42,286 → 629 | 43,109 → 798 | not run | not run |
+| Revert 1,000 changes | 22,631 → 72 | 22,899 → 89 | 23,746 → 125 | 23,622 → 127 |
+
+In short:
+
+- The median of the fork is lower in every scenario, on every project size and network measured.
+- **Large merges and reverts** gain most: from 20 to 40 seconds to less than one.
+- **On a slow network** the fork needs a third of the time or less, because it makes less than half as many round trips
+  and sends about a tenth of the data or less.
+- **Large projects** still cost time in proportion to their size: a commit of 10 changes takes 2 seconds with 100,000
+  elements. The project's checksum is computed on both sides, and saving writes the whole project.
+- **Memory** that a checked out project keeps hardly changed: 81 MB against 85 MB for 100,000 elements. The fork
+  allocates less while it works.
+
+At 1,000 elements without network delay, the slowest rounds of the fork overlap with the fastest of 1.9.0 in several
+scenarios. The results folder marks them. The medians differ clearly there too, but don't read much into the exact
+factor.
+
+## Method
+
+**What is compared.** 1.9.0 is the branch `baseline-1.9.0` (`44be6c2`): the sources of the tag 1.9.0, with the changes
+needed to build and run them on Java 21 and with the test harness. The released 1.9.0 ran on older Java versions, so
+this is not a measurement of the original download. The fork is `e5d0a8b`. Both use the same Eclipse and EMF libraries.
+
+**What is measured.** `ScenarioPerformanceTest` creates a project of elements in groups of ten, with one name, one more
+attribute and one cross-reference each. It then goes through the scenarios in the order of the table with two copies of
+the project and a fixed random seed. Only the named step is timed. After each merge the test checks that an
+element has the same name in both copies. A merge keeps the local change in each conflict, without a user.
+
+**How often.** Each run is a new JVM with an empty workspace and an empty server. Its first round is a warm-up and is
+dropped. The two versions take turns, and the one that starts changes from run to run.
+
+| Elements | Network | JVMs of each version | Measured rounds in each |
+|---:|---|---:|---:|
+| 1,000 | none | 5 | 5 |
+| 1,000 | wide area, slow | 3 | 3 |
+| 10,000 | none | 3 | 3 |
+| 100,000 | none | 3 | 2 |
+
+Large merges take 1.9.0 more than a minute, so each JVM measures them once.
+
+**Network.** A proxy between client and server delays and throttles the traffic: 25 ms each way and 1 MB/s for *wide
+area*, 100 ms and 128 KB/s for *slow*. It works on whole connections, so it doesn't imitate lost packets. It also counts
+the bytes and the times the direction of the traffic changes, which is the number of round trips. On a fast network it
+sees more changes of direction for the same calls.
+
+**Machine.** A virtual machine with 4 cores of an Intel Xeon at 2.1 GHz and 15 GB of memory, with Linux, Java 21 and
+heaps of 4 GB. No other program used much of the CPU at the time.
+
+## What the numbers don't say
+
+- Client and server share one JVM, so times contain both, and allocated memory is the sum.
+- One user works at a time.
+- The model is synthetic: small elements, few attributes, only renames. There are no feature maps, which 1.9.0 can't
+  record, no deletions and no attachments.
+- There is no user interface and no transactional editing domain.
+- Two versions of the software differ in more than one way. The table doesn't show which change caused which gain.
+
+## Run it yourself
+
+You need Java 21, Python 3, Git, `xvfb-run`, 3 GB of disk and access to Maven Central and download.eclipse.org.
+
+```bash
+releng/performance/scenarios/prepare.sh /tmp/perf
+```
+
+```bash
+releng/performance/scenarios/run.py /tmp/perf lan-1000.json --elements 1000 --runs 5 --repetitions 5 --large 1
+```
+
+```bash
+releng/performance/scenarios/report.py lan-1000.json
+```
+
+`prepare.sh` builds both versions, which takes some minutes. The settings of each published result are in its JSON file.
+Close other programs, and leave the machine alone while it measures. The harness uses port 8080.
+
+The workflow `performance.yml` runs a shorter comparison on GitHub for each push. Its machines vary too much for exact
+numbers, but it shows when something gets much slower.

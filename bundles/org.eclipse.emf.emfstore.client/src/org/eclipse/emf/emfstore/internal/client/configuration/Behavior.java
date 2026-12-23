@@ -11,8 +11,10 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.configuration;
 
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.ecore.EObject;
@@ -31,9 +33,10 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStore
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.DefaultCopier;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.ChecksumErrorHandler;
+import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotMerge;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 
-import com.google.common.base.Optional;
 
 /**
  * Configuration options that influence the behavior of the client.
@@ -85,11 +88,6 @@ public class Behavior {
 	public static final String USE_IN_MEMORY_CHANGE_PACKAGE = "useInMemoryChangePackage"; //$NON-NLS-1$
 
 	/**
-	 * Change package fragment size option identifier.
-	 */
-	public static final String CHANGEPACKAGE_FRAGMENT_SIZE = "changePackageFragmentationSize"; //$NON-NLS-1$
-
-	/**
 	 * Operation modifier option identifier.
 	 */
 	public static final String OPERATION_MODIFIER = "operationModifier"; //$NON-NLS-1$
@@ -99,16 +97,74 @@ public class Behavior {
 	 */
 	public static final String COPIER = "copier"; //$NON-NLS-1$
 
+	/**
+	 * Name of the attribute that sets what an update does about model changes it did not make.
+	 */
+	public static final String FOREIGN_CHANGES = "foreignChanges"; //$NON-NLS-1$
+
+	/**
+	 * System property consulted when no extension sets {@link #FOREIGN_CHANGES}.
+	 */
+	public static final String FOREIGN_CHANGES_PROPERTY = "emfstore.foreignChanges"; //$NON-NLS-1$
+
+	/**
+	 * Name of the attribute that keeps the undo history across sync.
+	 */
+	public static final String KEEP_UNDO_ACROSS_SYNC = "keepUndoAcrossSync"; //$NON-NLS-1$
+
+	/**
+	 * System property consulted when no extension sets {@link #KEEP_UNDO_ACROSS_SYNC}.
+	 */
+	public static final String KEEP_UNDO_ACROSS_SYNC_PROPERTY = "emfstore.keepUndoAcrossSync"; //$NON-NLS-1$
+
+	/**
+	 * System property that sets how an update merges local with incoming changes: {@code slots}, which is
+	 * the default, or {@code operations}.
+	 */
+	public static final String MERGE_PROPERTY = "emfstore.merge"; //$NON-NLS-1$
+
+	/**
+	 * System property that sets what {@link MergeMode#SLOTS} does when both sides changed the order of the same list:
+	 * {@code theirs-first}, {@code mine-first} or {@code report}.
+	 */
+	public static final String MERGE_ORDER_PROPERTY = "emfstore.merge.order"; //$NON-NLS-1$
+
+	/**
+	 * How an update merges local with incoming changes.
+	 */
+	public enum MergeMode {
+		/** Accept or reject whole operations, as EMFStore 1.9.0 does. */
+		OPERATIONS,
+		/** Merge each property of each element on its own, and report a conflict only where two changes really clash. */
+		SLOTS
+	}
+
+	/**
+	 * What an update does when code other than EMFStore changes the model while incoming or reverted
+	 * operations are applied, for example a listener that reacts to a notification by changing the model.
+	 * Such a change is neither recorded nor on the server, so it would otherwise surface later as a
+	 * checksum error.
+	 */
+	public enum ForeignChangeMode {
+		/** Fail the update right after the operation whose notification led to the change. */
+		STRICT,
+		/** Finish applying the incoming operations, then fail the update before the checksum. */
+		REPORT,
+		/** Do not look for such changes. */
+		OFF
+	}
 	private static Boolean isAutoSaveActive;
 	private static Boolean isRerecordingActive;
 	private static Boolean isCutOffIncomingCrossReferencesActive;
 	private static Boolean isForceCommandsActive;
 	private static Boolean isDenyAddCutElementsToModelElementsFeatureActive;
 	private static Boolean isUseMemoryChangePackageActive;
-	private static Optional<Integer> changePackageFragmentSize;
 	private static ESOperationModifier operationModifier;
 	private static List<ESCopier> copierList;
-
+	private static ForeignChangeMode foreignChangeMode;
+	private static Boolean keepUndoAcrossSync;
+	private static MergeMode mergeMode;
+	private static SlotMerge.OrderMode mergeOrder;
 	private ESChecksumErrorHandler checksumErrorHandler;
 
 	/**
@@ -254,6 +310,133 @@ public class Behavior {
 	}
 
 	/**
+	 * What an update does about model changes made by other code while it applies operations.
+	 * Set by the {@value #FOREIGN_CHANGES} attribute ({@code strict}, {@code report} or {@code off}),
+	 * else by the {@value #FOREIGN_CHANGES_PROPERTY} system property; {@link ForeignChangeMode#REPORT}
+	 * if neither is set.
+	 *
+	 * @return the mode
+	 */
+	public ForeignChangeMode getForeignChangeMode() {
+		if (foreignChangeMode == null) {
+			String configured = new ESExtensionPoint(RESOURCE_OPTIONS_EXTENSION_POINT_NAME)
+				.getAttribute(FOREIGN_CHANGES);
+			if (configured == null) {
+				configured = System.getProperty(FOREIGN_CHANGES_PROPERTY);
+			}
+			foreignChangeMode = parseForeignChangeMode(configured);
+		}
+		return foreignChangeMode;
+	}
+
+	/**
+	 * Sets what an update does about model changes made by other code while it applies operations.
+	 *
+	 * @param mode the mode, or {@code null} to go back to the configured one
+	 */
+	public void setForeignChangeMode(ForeignChangeMode mode) {
+		foreignChangeMode = mode;
+	}
+
+	/**
+	 * Whether the editing domain's undo history survives update, commit and sync. Set by the
+	 * {@value #KEEP_UNDO_ACROSS_SYNC} attribute, else by the {@value #KEEP_UNDO_ACROSS_SYNC_PROPERTY} system
+	 * property; {@code false} if neither is set, which clears the history after each update and commit as upstream
+	 * EMFStore does.
+	 *
+	 * @return whether the undo history is kept
+	 */
+	public boolean isKeepUndoAcrossSync() {
+		if (keepUndoAcrossSync == null) {
+			String configured = new ESExtensionPoint(RESOURCE_OPTIONS_EXTENSION_POINT_NAME)
+				.getAttribute(KEEP_UNDO_ACROSS_SYNC);
+			if (configured == null) {
+				configured = System.getProperty(KEEP_UNDO_ACROSS_SYNC_PROPERTY);
+			}
+			keepUndoAcrossSync = Boolean.valueOf(configured != null && Boolean.parseBoolean(configured.trim()));
+		}
+		return keepUndoAcrossSync.booleanValue();
+	}
+
+	/**
+	 * Sets whether the editing domain's undo history survives update, commit and sync.
+	 *
+	 * @param keep whether to keep it, or {@code null} to go back to the configured setting
+	 */
+	public void setKeepUndoAcrossSync(Boolean keep) {
+		keepUndoAcrossSync = keep;
+	}
+
+	/**
+	 * How an update merges local with incoming changes. Set by the {@value #MERGE_PROPERTY} system property;
+	 * {@link MergeMode#SLOTS} if it is not set.
+	 *
+	 * @return the mode
+	 */
+	public MergeMode getMergeMode() {
+		if (mergeMode == null) {
+			mergeMode = parse(MergeMode.class, MERGE_PROPERTY, MergeMode.SLOTS);
+		}
+		return mergeMode;
+	}
+
+	/**
+	 * Sets how an update merges local with incoming changes.
+	 *
+	 * @param mode the mode, or {@code null} to go back to the configured one
+	 */
+	public void setMergeMode(MergeMode mode) {
+		mergeMode = mode;
+	}
+
+	/**
+	 * What {@link MergeMode#SLOTS} does when both sides changed the order of the same list. Set by the
+	 * {@value #MERGE_ORDER_PROPERTY} system property; their order comes first if it is not set.
+	 *
+	 * @return the mode
+	 */
+	public SlotMerge.OrderMode getMergeOrder() {
+		if (mergeOrder == null) {
+			mergeOrder = parse(SlotMerge.OrderMode.class, MERGE_ORDER_PROPERTY, SlotMerge.OrderMode.THEIRS_FIRST);
+		}
+		return mergeOrder;
+	}
+
+	/**
+	 * Sets what {@link MergeMode#SLOTS} does when both sides changed the order of the same list.
+	 *
+	 * @param mode the mode, or {@code null} to go back to the configured one
+	 */
+	public void setMergeOrder(SlotMerge.OrderMode mode) {
+		mergeOrder = mode;
+	}
+
+	private static <T extends Enum<T>> T parse(Class<T> type, String property, T defaultValue) {
+		final String value = System.getProperty(property);
+		if (value == null || value.trim().length() == 0) {
+			return defaultValue;
+		}
+		try {
+			return Enum.valueOf(type, value.trim().replace('-', '_').toUpperCase(Locale.ROOT));
+		} catch (final IllegalArgumentException e) {
+			WorkspaceUtil.logWarning(MessageFormat.format("Unknown value ''{0}'' for {1}; using {2}", value, property, //$NON-NLS-1$
+				defaultValue), e);
+			return defaultValue;
+		}
+	}
+
+	private static ForeignChangeMode parseForeignChangeMode(String value) {
+		if (value == null || value.trim().length() == 0) {
+			return ForeignChangeMode.REPORT;
+		}
+		try {
+			return ForeignChangeMode.valueOf(value.trim().toUpperCase(Locale.ROOT));
+		} catch (final IllegalArgumentException e) {
+			return ForeignChangeMode.REPORT;
+		}
+	}
+
+	/**
 	 * Whether the in-memory change package should be used.
 	 *
 	 * @return {@code true}, if the in-memory change package should be used, {@code false} otherwise
@@ -269,25 +452,6 @@ public class Behavior {
 			}
 		}
 		return isUseMemoryChangePackageActive;
-	}
-
-	/**
-	 * Returns the change package fragments size.
-	 *
-	 * @return the fragment size in operations, or absent, if none configured
-	 */
-	public Optional<Integer> getChangePackageFragmentSize() {
-		if (changePackageFragmentSize == null) {
-			final Integer fragmentSize = new ESExtensionPoint(RESOURCE_OPTIONS_EXTENSION_POINT_NAME)
-				.getInteger(CHANGEPACKAGE_FRAGMENT_SIZE);
-			if (fragmentSize == null) {
-				changePackageFragmentSize = Optional.absent();
-			} else {
-				changePackageFragmentSize = Optional.of(fragmentSize);
-			}
-		}
-
-		return changePackageFragmentSize;
 	}
 
 	/**
@@ -335,16 +499,6 @@ public class Behavior {
 		}
 
 		return selectedCopier;
-	}
-
-	/**
-	 * Sets the fragment size to be used when splitting change packages.
-	 *
-	 * @param fragmentSize
-	 *            the fragment size (operation count)
-	 */
-	public void setChangePackageFragmentSize(Optional<Integer> fragmentSize) {
-		changePackageFragmentSize = fragmentSize;
 	}
 
 	/**

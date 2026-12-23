@@ -493,7 +493,11 @@ public class VersionImpl extends EObjectImpl implements Version {
 			eObjectToIdMap = new BasicEMap<EObject, String>(xmiResource.getContents().size());
 
 			for (final EObject eObject : modelElements) {
-				final String objId = xmiResource.getID(eObject);
+				String objId = xmiResource.getID(eObject);
+				if (objId == null) {
+					// containers come before their contents
+					objId = ModelUtil.deriveUnsavedId(eObject, eObjectToIdMap.get(eObject.eContainer()));
+				}
 				if (objId != null) {
 					eObjectToIdMap.put(eObject, objId);
 				}

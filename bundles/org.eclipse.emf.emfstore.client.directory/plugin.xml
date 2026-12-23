@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <package
+            uri="http://eclipse.org/emf/emfstore/client/directory/1.0"
+            class="org.eclipse.emf.emfstore.client.directory.DirectoryPackage"/>
+   </extension>
+   <extension point="org.eclipse.emf.emfstore.client.syncObserver">
+      <observer
+            syncObserver="org.eclipse.emf.emfstore.client.directory.impl.DirectorySyncRepair"/>
+   </extension>
+</plugin>

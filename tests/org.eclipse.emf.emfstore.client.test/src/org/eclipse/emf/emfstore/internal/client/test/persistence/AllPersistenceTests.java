@@ -25,6 +25,7 @@ import org.junit.runners.Suite;
 	PersistenceTest.class,
 	FeatureMapPersistenceTest.class,
 	ResourcePersisterTest.class,
+	UnchangedProjectSaveTest.class,
 	ProjectLastUpdatedTest.class,
 	ResourceCrossContainmentTest.class
 })

@@ -15,13 +15,16 @@ package org.eclipse.emf.emfstore.internal.client.model.impl.api;
 
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESServerFactory;
+import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
 import org.eclipse.emf.emfstore.client.exceptions.ESServerStartFailedException;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
+import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 
 /**
  * Implementation of a factory for creating {@link ESServer} instances.
@@ -83,14 +86,22 @@ public final class ESServerFactoryImpl implements ESServerFactory {
 				throw new ESServerStartFailedException(e);
 			}
 		}
-		final String port = ServerConfiguration.getProperties().getProperty(
-			ServerConfiguration.XML_RPC_PORT,
-			ServerConfiguration.XML_RPC_PORT_DEFAULT);
 		final ESServer server = createServer(LOCAL_SERVER_NAME,
 			LOCALHOST,
-			Integer.parseInt(port),
-			KeyStoreManager.DEFAULT_CERTIFICATE);
+			ServerConfiguration.getPort(),
+			trustLocalServer());
 		return server;
+	}
+
+	private static String trustLocalServer() throws ESServerStartFailedException {
+		try {
+			return KeyStoreManager.getInstance()
+				.trustLocalServer(ServerKeyStoreManager.getInstance().getServerCertificate());
+		} catch (final ServerKeyStoreException ex) {
+			throw new ESServerStartFailedException(ex);
+		} catch (final ESCertificateException ex) {
+			throw new ESServerStartFailedException(ex);
+		}
 	}
 
 	/**

@@ -14,11 +14,13 @@ package org.eclipse.emf.emfstore.internal.client.model.impl;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -28,14 +30,25 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.command.Command;
+import org.eclipse.emf.common.command.CommandStack;
+import org.eclipse.emf.common.notify.Adapter;
+import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.notify.Notifier;
+import org.eclipse.emf.common.notify.impl.NotificationImpl;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature.Setting;
+import org.eclipse.emf.ecore.change.ChangeDescription;
+import org.eclipse.emf.ecore.change.util.ChangeRecorder;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
@@ -46,9 +59,12 @@ import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
+import org.eclipse.emf.emfstore.client.exceptions.ESForeignChangeException;
+import org.eclipse.emf.emfstore.client.exceptions.ESUnrecordedChangesException;
 import org.eclipse.emf.emfstore.client.handler.ESRunnableContext;
 import org.eclipse.emf.emfstore.client.observer.ESLoginObserver;
 import org.eclipse.emf.emfstore.client.observer.ESMergeObserver;
+import org.eclipse.emf.emfstore.client.observer.ESUndoHistoryObserver;
 import org.eclipse.emf.emfstore.client.util.ESClientURIUtil;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
@@ -61,6 +77,7 @@ import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
+import org.eclipse.emf.emfstore.internal.client.model.changeTracking.ForeignChangeGuard;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.merging.ConflictResolver;
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.notification.recording.NotificationRecorder;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
@@ -76,18 +93,26 @@ import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadS
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileInformation;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
+import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
+import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.client.observers.DeleteProjectSpaceObserver;
 import org.eclipse.emf.emfstore.internal.client.properties.PropertyManager;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.ExtensionRegistry;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdentifiableElementImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
+import org.eclipse.emf.emfstore.internal.server.conflictDetection.ContainmentCycles;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictBucket;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictDetector;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FileTransferException;
@@ -143,11 +168,25 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	private final Map<String, OrgUnitProperty> propertyMap;
 
 	private ResourceSet resourceSet;
+
+	private final ReentrantLock syncLock = new ReentrantLock(true);
 	private ResourcePersister resourcePersister;
+
+	/**
+	 * System property that turns the inverse cross-reference cache off when set to {@code false}, like the
+	 * {@code org.eclipse.emf.emfstore.client.inverseCrossReferenceCache} extension point.
+	 */
+	public static final String INVERSE_CROSS_REFERENCE_CACHE_PROPERTY = "emfstore.client.inverseCrossReferenceCache"; //$NON-NLS-1$
 
 	private ECrossReferenceAdapter crossReferenceAdapter;
 	private ESRunnableContext runnableContext;
 
+	private boolean applyingChanges;
+	/** System property for tests: {@code fail} to fail an update whose merged version was not written exactly. */
+	private static final String MERGE_VERIFY_PROPERTY = "emfstore.merge.verify"; //$NON-NLS-1$
+
+	private ForeignChangeGuard foreignChangeGuard;
+	private final List<Runnable> afterIncomingChanges = new ArrayList<Runnable>();
 	/**
 	 * Constructor.
 	 */
@@ -211,7 +250,11 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			ops.add(operation);
 		}
 
-		getLocalChangePackage().addAll(ops);
+		UndoExemptWriter.Lookup.run(this, new Runnable() {
+			public void run() {
+				getLocalChangePackage().addAll(ops);
+			}
+		});
 
 		updateDirtyState();
 
@@ -228,7 +271,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec)
 	 */
 	public void addTag(PrimaryVersionSpec versionSpec, TagVersionSpec tag) throws ESException {
-		final ConnectionManager cm = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager cm = getWorkspaceProvider().getConnectionManager();
 		cm.addTag(getUsersession().getSessionId(), getProjectId(), versionSpec, tag);
 	}
 
@@ -253,24 +296,434 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public void applyChanges(PrimaryVersionSpec baseSpec, List<AbstractChangePackage> incomingChangePackages,
 		AbstractChangePackage myChanges, IProgressMonitor progressMonitor, boolean runChecksumCheckOnBaseSpec)
 		throws ESException {
+		applyChanges(baseSpec, incomingChangePackages, myChanges, null, progressMonitor, runChecksumCheckOnBaseSpec);
+	}
 
-		// revert local changes
-		notifyPreRevertMyChanges(getLocalChangePackage());
-		revert();
-		notifyPostRevertMyChanges();
+	/**
+	 * Applies incoming changes like
+	 * {@link #applyChanges(PrimaryVersionSpec, List, AbstractChangePackage, IProgressMonitor, boolean)}, and merges
+	 * the local changes with them property by property.
+	 *
+	 * @param baseSpec
+	 *            new base version
+	 * @param incomingChangePackages
+	 *            changes from the current branch
+	 * @param myChanges
+	 *            a copy of the local changes
+	 * @param merge
+	 *            merges the changes; {@code null} to apply {@code myChanges} as they are
+	 * @param progressMonitor
+	 *            an {@link IProgressMonitor} to inform about the progress
+	 * @param runChecksumCheckOnBaseSpec
+	 *            whether the checksum check is performed while applying the changes
+	 *
+	 * @throws ESException if the update failed; it is rolled back
+	 */
+	public void applyChanges(PrimaryVersionSpec baseSpec, List<AbstractChangePackage> incomingChangePackages,
+		AbstractChangePackage myChanges, ProjectMerge merge, IProgressMonitor progressMonitor,
+		boolean runChecksumCheckOnBaseSpec) throws ESException {
 
-		// apply changes from repo. incoming (aka theirs)
-		applyChangePackages(incomingChangePackages, false);
-		if (runChecksumCheckOnBaseSpec) {
-			runChecksumTests(baseSpec, incomingChangePackages, progressMonitor);
+		// everything the update does to the project is recorded, so a failed update can put the project
+		// back exactly as it was, including changes that other code made in response to notifications
+		final Project project = getProject();
+		final List<AbstractOperation> localOperations = copyLocalOperations();
+		final ChangeRecorder recorder = new FirstChangeRecorder(project);
+		final ForeignChangeGuard guard = new ForeignChangeGuard(
+			Configuration.getClientBehavior().getForeignChangeMode());
+		project.addIdEObjectCollectionChangeObserver(guard);
+		foreignChangeGuard = guard;
+		applyingChanges = true;
+		try {
+			// revert local changes
+			notifyPreRevertMyChanges(getLocalChangePackage());
+			guard.watch(ForeignChangeGuard.Step.REVERT_LOCAL);
+			revert();
+			guard.watch(null);
+			guard.check(false);
+			notifyPostRevertMyChanges();
+
+			// apply changes from repo. incoming (aka theirs)
+			guard.watch(ForeignChangeGuard.Step.APPLY_INCOMING);
+			applyChangePackages(incomingChangePackages, false);
+			guard.watch(null);
+			guard.check(true);
+			if (runChecksumCheckOnBaseSpec) {
+				runChecksumTests(baseSpec, progressMonitor);
+			}
+			notifyPostApplyTheirChanges(incomingChangePackages);
+
+			if (merge == null) {
+				reapplyLocalChanges(myChanges);
+				notifyPostApplyMergedChanges(myChanges);
+			} else {
+				applyMergedChanges(merge);
+				notifyPostApplyMergedChanges(getLocalChangePackage());
+			}
+			// a change from another thread fails the update even if this thread did not notice it so far
+			guard.check(false);
+
+			applyingChanges = false;
+			runQueuedWork();
+
+			setBaseVersion(baseSpec);
+			save();
+			checkUndoHistory(incomingChangePackages, localOperations);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final ForeignChangeAbort e) {
+			// END SUPRESS CATCH EXCEPTION
+			final ESException failure = preferOtherThread(guard, e.getCause());
+			rollBack(project, recorder, guard, localOperations, failure);
+			throw failure;
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			final ESException failure = preferOtherThread(guard, new ESException(MessageFormat.format(
+				"Update stopped: applying the incoming changes failed ({0}). The update was rolled back.", //$NON-NLS-1$
+				e), e));
+			rollBack(project, recorder, guard, localOperations, failure);
+			// thrown as a checked exception so that an enclosing transaction keeps the rolled-back state
+			// instead of rolling back again from its own record, which a throwing listener may have cut short
+			throw failure;
+		} catch (final ESException e) {
+			final ESException failure = preferOtherThread(guard, e);
+			rollBack(project, recorder, guard, localOperations, failure);
+			throw failure;
+		} finally {
+			applyingChanges = false;
+			afterIncomingChanges.clear();
+			foreignChangeGuard = null;
+			project.removeIdEObjectCollectionChangeObserver(guard);
+			recorder.dispose();
 		}
-		notifyPostApplyTheirChanges(incomingChangePackages);
+	}
 
-		reapplyLocalChanges(myChanges);
-		notifyPostApplyMergedChanges(myChanges);
+	/**
+	 * A change made by another thread explains any failure that follows it (a broken operation, a checksum
+	 * error), so it is reported in place of that failure, which is kept as a suppressed exception.
+	 */
+	private static ESException preferOtherThread(ForeignChangeGuard guard, ESException failure) {
+		final ESException otherThread = guard.firstFromOtherThreadAsException();
+		if (otherThread == null || otherThread == failure
+			|| failure instanceof ESForeignChangeException
+				&& ((ESForeignChangeException) failure).getChangedBy() != null
+				&& ((ESForeignChangeException) failure).getChangedBy().startsWith("thread ")) { //$NON-NLS-1$
+			return failure;
+		}
+		otherThread.addSuppressed(failure);
+		return otherThread;
+	}
 
-		setBaseVersion(baseSpec);
-		save();
+	/**
+	 * After incoming changes, cuts the undo history through the newest command whose undo is no longer safe: one
+	 * that touched an element the incoming changes involve, or an element the update took back and created again
+	 * (it comes back as a new object), or that holds an object which is no longer the live one.
+	 */
+	private void checkUndoHistory(List<AbstractChangePackage> incomingChangePackages,
+		List<AbstractOperation> localOperations) {
+		if (!Configuration.getClientBehavior().isKeepUndoAcrossSync() || incomingChangePackages.isEmpty()) {
+			return;
+		}
+		final Set<String> changedIds = new LinkedHashSet<String>();
+		for (final AbstractChangePackage changePackage : incomingChangePackages) {
+			final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+			try {
+				UndoHistory.collectInvolvedIds(operations.iterable(), changedIds);
+			} finally {
+				operations.close();
+			}
+		}
+		if (changedIds.isEmpty()) {
+			return;
+		}
+		UndoHistory.collectCreatedOrDeletedIds(localOperations, changedIds);
+		final ESWorkspaceProviderImpl provider = getWorkspaceProvider();
+		final CommandStack stack = provider.getEditingDomain().getCommandStack();
+		final Command stale = UndoHistory.findStale(stack, this, changedIds);
+		if (stale == null) {
+			return;
+		}
+		final int removed = ((UndoHistory.EditableHistory) stack).truncateThrough(stale);
+		if (removed > 0) {
+			ESWorkspaceProviderImpl.getObserverBus().notify(ESUndoHistoryObserver.class)
+				.undoHistoryTruncated(toAPI(), removed);
+		}
+	}
+
+	/**
+	 * Whether an update or merge is applying operations to this project space. While it is, a change
+	 * made by other code, for example a listener reacting to a notification, is neither recorded nor
+	 * sent; use {@link #runAfterIncomingChanges(Runnable)} for such work.
+	 *
+	 * @return {@code true} while operations are applied
+	 */
+	public boolean isApplyingChanges() {
+		return applyingChanges;
+	}
+
+	/**
+	 * Runs the given work once incoming changes have been applied and local changes reapplied, with
+	 * change recording on, so the changes it makes become local changes. Outside an update the work runs
+	 * at once. The work runs on the updating thread, inside the update's command.
+	 *
+	 * @param work the work
+	 */
+	public void runAfterIncomingChanges(Runnable work) {
+		if (applyingChanges) {
+			afterIncomingChanges.add(work);
+		} else {
+			work.run();
+		}
+	}
+
+	/**
+	 * Lets the operation-applying loop stop an update in strict mode right after the operation whose
+	 * notification led to a foreign change.
+	 *
+	 * @throws ForeignChangeAbort if the update must stop now
+	 */
+	void checkForeignChangesAfterOperation() {
+		final ForeignChangeGuard guard = foreignChangeGuard;
+		if (guard == null) {
+			return;
+		}
+		try {
+			guard.check(false);
+		} catch (final ESForeignChangeException e) {
+			throw new ForeignChangeAbort(e);
+		}
+	}
+
+	private void runQueuedWork() {
+		while (!afterIncomingChanges.isEmpty()) {
+			final List<Runnable> work = new ArrayList<Runnable>(afterIncomingChanges);
+			afterIncomingChanges.clear();
+			for (final Runnable runnable : work) {
+				runnable.run();
+			}
+		}
+	}
+
+	private List<AbstractOperation> copyLocalOperations() {
+		final List<AbstractOperation> copies = new ArrayList<AbstractOperation>();
+		final ESCloseableIterable<AbstractOperation> operations = getLocalChangePackage().operations();
+		try {
+			for (final AbstractOperation operation : operations.iterable()) {
+				copies.add(ModelUtil.clone(operation));
+			}
+		} finally {
+			operations.close();
+		}
+		return copies;
+	}
+
+	/**
+	 * Puts the project and the local changes back as they were before the update. Changes made by other
+	 * code while restoring are reported as suppressed exceptions of the failure.
+	 */
+	private void rollBack(Project project, ChangeRecorder recorder, ForeignChangeGuard guard,
+		List<AbstractOperation> localOperations, Exception failure) {
+		final int seenBefore = guard.getChanges().size();
+		stopChangeRecording();
+		try {
+			final ChangeDescription changes = recorder.endRecording();
+			guard.watch(ForeignChangeGuard.Step.ROLLBACK);
+			changes.apply();
+			guard.watch(null);
+			getLocalChangePackage().clear();
+			for (final AbstractOperation operation : localOperations) {
+				getLocalChangePackage().add(operation);
+			}
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			failure.addSuppressed(e);
+		} finally {
+			guard.watch(null);
+			if (operationManager != null) {
+				startChangeRecording();
+			}
+		}
+		if (guard.getChanges().size() > seenBefore) {
+			failure.addSuppressed(new ESException(MessageFormat.format(
+				"Rolling back the update was not exact: {0} other change(s) were made while restoring the project, " //$NON-NLS-1$
+					+ "the first by {1}", //$NON-NLS-1$
+				guard.getChanges().size() - seenBefore, guard.getChanges().get(seenBefore).getChangedBy())));
+		}
+		updateDirtyState();
+	}
+
+	/**
+	 * Records the changes an update makes so that a failed update can be undone exactly. It puts itself
+	 * first among each object's adapters, so it sees every change even if a later listener throws and
+	 * stops the delivery of that notification.
+	 * <p>
+	 * One change can send a chain of notifications: moving an element sends one from the element, that
+	 * its container changed, then one from the old container, that its list lost the element. A listener
+	 * that throws on the first stops the rest of the chain, so the recorder records the whole chain when
+	 * its first notification arrives, and skips the others when they arrive.
+	 */
+	private static final class FirstChangeRecorder extends ChangeRecorder {
+		private static final Field NEXT = nextField();
+		// notifications recorded ahead of their delivery, by identity
+		private final Set<Notification> recordedAhead = Collections
+			.newSetFromMap(new IdentityHashMap<Notification, Boolean>());
+
+		FirstChangeRecorder(Project project) {
+			super(project);
+		}
+
+		private static Field nextField() {
+			try {
+				final Field field = NotificationImpl.class.getDeclaredField("next"); //$NON-NLS-1$
+				field.setAccessible(true);
+				return field;
+				// BEGIN SUPRESS CATCH EXCEPTION
+			} catch (final Exception e) {
+				// END SUPRESS CATCH EXCEPTION
+				// without it, a throwing listener can still stop the rest of a chain from being recorded
+				return null;
+			}
+		}
+
+		@Override
+		public void notifyChanged(Notification notification) {
+			if (recordedAhead.remove(notification)) {
+				return;
+			}
+			super.notifyChanged(notification);
+			if (NEXT == null || !(notification instanceof NotificationImpl)) {
+				return;
+			}
+			try {
+				for (Object next = NEXT.get(notification); next instanceof NotificationImpl; next = NEXT.get(next)) {
+					final Notification pending = (Notification) next;
+					if (pending.getNotifier() instanceof Notifier
+						&& ((Notifier) pending.getNotifier()).eAdapters().contains(this)
+						&& recordedAhead.add(pending)) {
+						super.notifyChanged(pending);
+					}
+				}
+			} catch (final IllegalAccessException e) {
+				// cannot happen: the field was made accessible
+			}
+		}
+
+		@Override
+		public ChangeDescription endRecording() {
+			recordedAhead.clear();
+			return super.endRecording();
+		}
+
+		@Override
+		protected void addAdapter(Notifier notifier) {
+			super.addAdapter(notifier);
+			final EList<Adapter> adapters = notifier.eAdapters();
+			final int index = adapters.indexOf(this);
+			if (index > 0) {
+				adapters.move(0, index);
+			}
+		}
+	}
+
+	/**
+	 * Carries a foreign change report out of the operation-applying loop, which may only throw
+	 * unchecked exceptions.
+	 */
+	static final class ForeignChangeAbort extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		ForeignChangeAbort(ESForeignChangeException cause) {
+			super(cause.getMessage(), cause);
+		}
+
+		@Override
+		public synchronized ESForeignChangeException getCause() {
+			return (ESForeignChangeException) super.getCause();
+		}
+	}
+
+	/**
+	 * Changes the project, which has the incoming changes, into the merged version. The changes this takes are
+	 * recorded and become the local changes.
+	 */
+	private void applyMergedChanges(final ProjectMerge merge) {
+		final String unexpected = merge.readTheirs(getProject());
+		if (unexpected != null) {
+			// a listener or another thread changed the project since the merge was worked out
+			reportMergeProblem("The project changed during the update; merging again: {0}", unexpected); //$NON-NLS-1$
+		}
+
+		// as in ApplyOperationsRunnable, a failure must not leave a failed command: the update rolls back itself
+		final RuntimeException[] failure = new RuntimeException[1];
+		executeRunnable(new Runnable() {
+			public void run() {
+				new EMFStoreCommand() {
+					@Override
+					protected void doRun() {
+						failure[0] = recordMergedChanges(merge);
+					}
+				}.run(false);
+			}
+		});
+		if (failure[0] != null) {
+			throw failure[0];
+		}
+		final String difference = merge.verify(getProject());
+		if (difference != null) {
+			// a listener that changes the model in response leads here too; its change is recorded, so go on
+			reportMergeProblem("The project differs from the merged version: {0}", difference); //$NON-NLS-1$
+		}
+	}
+
+	/**
+	 * Logs that a merge by property did not go as expected, or throws if {@value #MERGE_VERIFY_PROPERTY} is
+	 * {@code fail}.
+	 *
+	 * @param message the message, with a place for the detail
+	 * @param detail the detail
+	 */
+	public static void reportMergeProblem(String message, String detail) {
+		final String text = MessageFormat.format(message, detail);
+		if ("fail".equals(System.getProperty(MERGE_VERIFY_PROPERTY))) { //$NON-NLS-1$
+			throw new IllegalStateException(text);
+		}
+		WorkspaceUtil.logWarning(text, null);
+	}
+
+	private RuntimeException recordMergedChanges(ProjectMerge merge) {
+		RuntimeException failure = null;
+		operationManager.commandStarted(null);
+		try {
+			merge.write(getProject());
+			merge.applyAddedOperations(getProject());
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			failure = e;
+		}
+		try {
+			operationManager.commandCompleted(null, true);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			failure = failure == null ? e : failure;
+		}
+		final RecordingFailures.RecordingFailure recordingFailure = RecordingFailures.take();
+		if (recordingFailure != null) {
+			return recordingFailure.rolledBack();
+		}
+		if (failure != null) {
+			return failure;
+		}
+		final List<AbstractOperation> recorded = copyLocalOperations();
+		final List<AbstractOperation> regrouped = merge.regroup(recorded);
+		if (regrouped != recorded) {
+			final AbstractChangePackage changePackage = ChangePackageUtil.createChangePackage(
+				Configuration.getClientBehavior().useInMemoryChangePackage());
+			changePackage.addAll(regrouped);
+			changePackage.attachToProjectSpace(this);
+		}
+		return null;
 	}
 
 	private void reapplyLocalChanges(AbstractChangePackage myChangePackage) {
@@ -286,8 +739,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		}
 	}
 
-	private void runChecksumTests(PrimaryVersionSpec baseSpec, List<AbstractChangePackage> incomingChangePackages,
-		IProgressMonitor progressMonitor)
+	private void runChecksumTests(PrimaryVersionSpec baseSpec, IProgressMonitor progressMonitor)
 		throws ESException {
 
 		progressMonitor.subTask(Messages.ProjectSpaceBase_Computing_Checksum);
@@ -299,19 +751,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 				.execute(toAPI(), baseSpec.toAPI(), progressMonitor);
 
 			if (!errorHandled) {
-				// rollback
-				for (int i = incomingChangePackages.size() - 1; i >= 0; i--) {
-					final ESCloseableIterable<AbstractOperation> reversedOperations = incomingChangePackages.get(i)
-						.reversedOperations();
-					try {
-						applyChangePackage(reversedOperations.iterable(), false);
-					} finally {
-						reversedOperations.close();
-					}
-				}
-				// TODO
-				// applyChangePackage(getLocalChangePackage2().iterator(), true);
-
+				// applyChanges rolls back the project and the local changes
 				throw new ESException(Messages.ProjectSpaceBase_Update_Cancelled_Invalid_Checksum);
 			}
 		}
@@ -372,6 +812,19 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 *            the list of operations to be applied upon the project space
 	 *
 	 */
+	/**
+	 * Puts the client's own operations back on top of the project and keeps them as local operations, even if a
+	 * listener fails while one is applied. See {@link ApplyOperationsRunnable#keepOnFailure()}.
+	 *
+	 * @param operations the operations
+	 * @return the first failure while applying, or {@code null}
+	 */
+	public RuntimeException reapplyLocalOperations(Iterable<AbstractOperation> operations) {
+		final ApplyOperationsRunnable runnable = new ApplyOperationsRunnable(this, operations, true).keepOnFailure();
+		executeRunnable(runnable);
+		return runnable.getKeptFailure();
+	}
+
 	public void applyOperationsWithRerecording(Iterable<AbstractOperation> operations) {
 		executeRunnable(new ApplyOperationsAndRecordRunnable(this, operations));
 	}
@@ -489,7 +942,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public List<AbstractChangePackage> getChanges(VersionSpec sourceVersion, VersionSpec targetVersion)
 		throws InvalidVersionSpecException, ESException {
 		// TODO: is this a server call?
-		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager connectionManager = getWorkspaceProvider().getConnectionManager();
 		final List<AbstractChangePackage> changes = connectionManager.getChanges(getUsersession().getSessionId(),
 			getProjectId(),
 			sourceVersion, targetVersion);
@@ -618,6 +1071,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public void importLocalChanges(String fileName) throws IOException {
 
 		final ResourceSetImpl resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.getResource(URI.createFileURI(fileName), true);
 		final EList<EObject> directContents = resource.getContents();
 		// sanity check
@@ -649,7 +1103,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public void init() {
 		initCrossReferenceAdapter();
 
-		final ESCommandStack commandStack = (ESCommandStack) ESWorkspaceProviderImpl.getInstance().getEditingDomain()
+		final ESCommandStack commandStack = (ESCommandStack) getWorkspaceProvider().getEditingDomain()
 			.getCommandStack();
 
 		fileTransferManager = new FileTransferManager(this);
@@ -659,7 +1113,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 		initPropertyMap();
 
-		final URI localChangePackageUri = ESClientURIUtil.createOperationsURI(this);
+		final URI localChangePackageUri = ESClientURIUtil.createOperationsURI(this, getProfile());
 		final AbstractChangePackage localChangePackage = getLocalChangePackage();
 
 		if (localChangePackage == null) {
@@ -667,11 +1121,13 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		} else if (localChangePackage.eIsProxy()) {
 			setChangePackage(createChangePackage(localChangePackageUri, false));
 		} else {
-			if (!Configuration.getClientBehavior().useInMemoryChangePackage()) {
-				final FileBasedChangePackage changePackage = (FileBasedChangePackage) getLocalChangePackage();
+			// the kind that was saved, which can differ from the one the client is now configured to use
+			if (localChangePackage instanceof FileBasedChangePackage) {
+				final FileBasedChangePackage changePackage = (FileBasedChangePackage) localChangePackage;
 				if (changePackage.eResource() == eResource()) {
 					migrateFileBasedChangePackageIntoDedicatedResource(localChangePackageUri, changePackage);
 				} else {
+					useOwnOperationsFile(changePackage, localChangePackageUri);
 					// TODO: move to FileBasedChangePackage
 					try {
 						FileUtils.copyFile(
@@ -701,6 +1157,18 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 		startChangeRecording();
 		cleanCutElements();
+	}
+
+	/*
+	 * The path of the operations is saved as an absolute path. In a workspace that was copied, moved or restored it still
+	 * names the file of the original workspace, whose changes this one must neither show nor overwrite.
+	 */
+	private void useOwnOperationsFile(FileBasedChangePackage changePackage, URI localChangePackageUri) {
+		final String ownPath = getResourceSet().getURIConverter().normalize(localChangePackageUri).toFileString()
+			+ FileBasedChangePackageImpl.FILE_OP_INDEX;
+		if (!ownPath.equals(changePackage.getFilePath()) && new File(ownPath).exists()) {
+			changePackage.setFilePath(ownPath);
+		}
 	}
 
 	private AbstractChangePackage createChangePackage(URI localChangePackageUri, boolean initialize) {
@@ -802,8 +1270,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 	private void initCrossReferenceAdapter() {
 
-		// default
-		boolean useCrossReferenceAdapter = true;
+		// default; the system property, if set, overrides it as the extension point does
+		boolean useCrossReferenceAdapter = Boolean.parseBoolean(
+			System.getProperty(INVERSE_CROSS_REFERENCE_CACHE_PROPERTY, Boolean.TRUE.toString()));
 
 		for (final ESExtensionElement element : new ESExtensionPoint(
 			"org.eclipse.emf.emfstore.client.inverseCrossReferenceCache") //$NON-NLS-1$
@@ -812,7 +1281,14 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		}
 
 		if (useCrossReferenceAdapter) {
-			crossReferenceAdapter = new ECrossReferenceAdapter();
+			crossReferenceAdapter = new ECrossReferenceAdapter() {
+				@Override
+				protected boolean isIncluded(EReference reference) {
+					// a reference kept in a feature map is derived from it, but nothing else leads to its target
+					return super.isIncluded(reference)
+						|| reference.getEOpposite() == null && FeatureMaps.getStore(reference) != null;
+				}
+			};
 			getProject().eAdapters().add(crossReferenceAdapter);
 		}
 	}
@@ -840,6 +1316,34 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	}
 
 	/**
+	 * Returns the lock that lets one sync of this project space run at a time.
+	 *
+	 * @return the lock
+	 */
+	public ReentrantLock getSyncLock() {
+		return syncLock;
+	}
+
+	/**
+	 * Returns the workspace this project space belongs to: the one that owns its resource set, or else the calling
+	 * thread's workspace.
+	 *
+	 * @return the workspace
+	 */
+	public ESWorkspaceProviderImpl getWorkspaceProvider() {
+		ESWorkspaceProviderImpl owner = ESWorkspaceProviderImpl.ownerOf(resourceSet);
+		if (owner == null) {
+			owner = ESWorkspaceProviderImpl.ownerOf(this);
+		}
+		return owner != null ? owner : ESWorkspaceProviderImpl.getInstance();
+	}
+
+	private String getProfile() {
+		final ESWorkspaceProviderImpl owner = ESWorkspaceProviderImpl.ownerOf(resourceSet);
+		return owner != null ? owner.getProfile() : ESWorkspaceProviderImpl.profileOf(this);
+	}
+
+	/**
 	 *
 	 * {@inheritDoc}
 	 *
@@ -849,9 +1353,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		this.resourceSet = resourceSet;
 		initCompleted = true;
 
-		final URI projectSpaceURI = ESClientURIUtil.createProjectSpaceURI(this);
-		final URI operationsURI = ESClientURIUtil.createOperationsURI(this);
-		final URI projectURI = ESClientURIUtil.createProjectURI(this);
+		final URI projectSpaceURI = ESClientURIUtil.createProjectSpaceURI(this, getProfile());
+		final URI operationsURI = ESClientURIUtil.createOperationsURI(this, getProfile());
+		final URI projectURI = ESClientURIUtil.createProjectURI(this, getProfile());
 
 		setResourceCount(0);
 
@@ -876,12 +1380,19 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		resources.add(projectSpaceResource);
 
 		// save all resources that have been created
-		for (final Resource currentResource : resources) {
-			try {
-				ModelUtil.saveResource(currentResource, WorkspaceUtil.getResourceLogger());
-			} catch (final IOException e) {
-				WorkspaceUtil.logException(Messages.ProjectSpaceBase_Resource_Init_Failed, e);
+		final AtomicFileGroup group = beginSave();
+		try {
+			for (final Resource currentResource : resources) {
+				try {
+					ModelUtil.saveResource(currentResource, WorkspaceUtil.getResourceLogger());
+				} catch (final IOException e) {
+					AtomicFileGroup.fail();
+					WorkspaceUtil.logException(Messages.ProjectSpaceBase_Resource_Init_Failed, e);
+				}
 			}
+			commitSave(group);
+		} finally {
+			group.close();
 		}
 
 		init();
@@ -908,7 +1419,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			FileBasedChangePackageImpl.class.cast(getLocalChangePackage()).delete();
 		} else {
 			// LCP - no change package in memory anymore, hence no resource available
-			final URI localChangePackageUri = ESClientURIUtil.createOperationsURI(this);
+			final URI localChangePackageUri = ESClientURIUtil.createOperationsURI(this, getProfile());
 			final URI normalizedUri = getResourceSet().getURIConverter().normalize(localChangePackageUri);
 			final String fileString = normalizedUri.toFileString();
 			final File operationsFile = new File(fileString);
@@ -926,7 +1437,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 		// TODO: remove project space from workspace, this is not the case if delete
 		// is performed via Workspace#deleteProjectSpace
-		ESWorkspaceProviderImpl.getInstance().getInternalWorkspace().getProjectSpaces().remove(this);
+		getWorkspaceProvider().getInternalWorkspace().getProjectSpaces().remove(this);
 
 		dispose();
 	}
@@ -1121,34 +1632,64 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		// add all remaining operations in acceptedMineSet (they have been generated during merge)
 		acceptedMineList.addAll(accceptedMineSet);
 
-		final List<AbstractOperation> rejectedTheirsList = new LinkedList<AbstractOperation>();
-		for (final AbstractChangePackage theirCP : theirChangePackages) {
-			final ESCloseableIterable<AbstractOperation> operations = theirCP.operations();
-			try {
-				for (final AbstractOperation theirOperation : operations.iterable()) {
-
-					if (containsOp(rejectedTheirsSet, theirOperation)) {
-						rejectedTheirsList.add(theirOperation);
+		final List<AbstractOperation> theirOperations = flatten(theirChangePackages);
+		List<AbstractOperation> mergeResult = mergeResult(theirOperations, rejectedTheirsSet, acceptedMineList);
+		if (!rejectedTheirsSet.isEmpty()) {
+			// Moving rejected incoming changes back can close a containment cycle with incoming moves that were
+			// accepted. The resolver chose the local side here, so those moves are rejected too.
+			final List<AbstractOperation> localOperations = flatten(myChangePackages);
+			boolean grew = true;
+			while (grew) {
+				grew = false;
+				for (final ContainmentCycles.Cycle cycle : ContainmentCycles.find(localOperations, theirOperations,
+					mergeResult, conflictSet.getIdToEObjectMapping())) {
+					for (final AbstractOperation theirOperation : cycle.getTheirOperations()) {
+						if (!containsOp(rejectedTheirsSet, theirOperation)) {
+							rejectedTheirsSet.add(theirOperation);
+							grew = true;
+						}
 					}
 				}
-			} finally {
-				operations.close();
+				if (grew) {
+					WorkspaceUtil.log(Messages.ProjectSpaceBase_Containment_Cycle_Rejected, IStatus.WARNING);
+					mergeResult = mergeResult(theirOperations, rejectedTheirsSet, acceptedMineList);
+				}
 			}
 		}
-
-		final List<AbstractOperation> mergeResult = new ArrayList<AbstractOperation>(rejectedTheirsList.size()
-			+ acceptedMineList.size());
-		for (final AbstractOperation operationToReverse : rejectedTheirsList) {
-			mergeResult.add(0, operationToReverse.reverse());
-		}
-
-		mergeResult.addAll(acceptedMineList);
 		final AbstractChangePackage result = ChangePackageUtil.createChangePackage(
 			Configuration.getClientBehavior().useInMemoryChangePackage());
 
 		// dup op in mergeResult
 		result.addAll(mergeResult);
 
+		return result;
+	}
+
+	/** The reversed rejected incoming operations, newest first, then the accepted local ones. */
+	private static List<AbstractOperation> mergeResult(List<AbstractOperation> theirOperations,
+		Set<AbstractOperation> rejectedTheirsSet, List<AbstractOperation> acceptedMineList) {
+		final List<AbstractOperation> mergeResult = new ArrayList<AbstractOperation>();
+		for (final AbstractOperation theirOperation : theirOperations) {
+			if (containsOp(rejectedTheirsSet, theirOperation)) {
+				mergeResult.add(0, theirOperation.reverse());
+			}
+		}
+		mergeResult.addAll(acceptedMineList);
+		return mergeResult;
+	}
+
+	private static List<AbstractOperation> flatten(List<AbstractChangePackage> changePackages) {
+		final List<AbstractOperation> result = new ArrayList<AbstractOperation>();
+		for (final AbstractChangePackage changePackage : changePackages) {
+			final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+			try {
+				for (final AbstractOperation operation : operations.iterable()) {
+					result.add(operation);
+				}
+			} finally {
+				operations.close();
+			}
+		}
 		return result;
 	}
 
@@ -1185,7 +1726,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		return new ServerCall<List<BranchInfo>>(this) {
 			@Override
 			protected List<BranchInfo> run() throws ESException {
-				final ConnectionManager cm = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+				final ConnectionManager cm = getWorkspaceProvider().getConnectionManager();
 				return cm.getBranches(getSessionId(), getProjectId());
 			}
 		}.execute();
@@ -1199,7 +1740,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 *      org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec)
 	 */
 	public void removeTag(PrimaryVersionSpec versionSpec, TagVersionSpec tag) throws ESException {
-		final ConnectionManager cm = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final ConnectionManager cm = getWorkspaceProvider().getConnectionManager();
 		cm.removeTag(getUsersession().getSessionId(), getProjectId(), versionSpec, tag);
 	}
 
@@ -1255,16 +1796,65 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 * Saves the project space itself only, no containment children.
 	 */
 	public void saveProjectSpaceOnly() {
-		saveResource(eResource());
+		final AtomicFileGroup group = beginSave();
+		try {
+			saveResource(eResource());
+			commitSave(group);
+		} finally {
+			group.close();
+		}
 	}
 
 	/**
 	 * Saves the project space.
 	 */
 	public void save() {
-		saveProjectSpaceOnly();
-		saveChangePackage();
-		resourcePersister.saveDirtyResources(true);
+		final AtomicFileGroup group = beginSave();
+		try {
+			saveProjectSpaceOnly();
+			saveChangePackage();
+			resourcePersister.saveDirtyResources(true);
+			commitSave(group);
+		} finally {
+			group.close();
+		}
+	}
+
+	/**
+	 * Begins saving this project space's files as one group, so that after a crash the directory holds either all
+	 * of the group's new files or none of them. Saves of this project space started before the group is committed
+	 * join it.
+	 *
+	 * @return the group, to commit with {@link #commitSave(AtomicFileGroup)} and then close
+	 */
+	public AtomicFileGroup beginSave() {
+		final Resource resource = eResource();
+		if (isTransient || resource == null || resource.getURI() == null || resource.getResourceSet() == null) {
+			return AtomicFileGroup.begin(null);
+		}
+		final URI uri = resource.getResourceSet().getURIConverter().normalize(resource.getURI());
+		if (!uri.isFile()) {
+			return AtomicFileGroup.begin(null);
+		}
+		return AtomicFileGroup.begin(new File(uri.toFileString()).getAbsoluteFile().getParentFile());
+	}
+
+	/**
+	 * Commits a group begun with {@link #beginSave()}, logging a failure. After a failure the project space's files
+	 * on disk are those of the last save that succeeded.
+	 *
+	 * @param group the group
+	 * @return whether the group's files were written
+	 */
+	public boolean commitSave(AtomicFileGroup group) {
+		try {
+			group.commit();
+			return true;
+		} catch (final IOException e) {
+			WorkspaceUtil.logException(Messages.ProjectSpaceBase_Error_During_Save
+				+ Messages.ProjectSpaceBase_Delete_Project_And_Checkout_Again, e);
+			return false;
+		}
 	}
 
 	/**
@@ -1286,6 +1876,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		try {
 			getLocalChangePackage().save();
 		} catch (final IOException e) {
+			AtomicFileGroup.fail();
 			WorkspaceUtil.logException(Messages.ProjectSpaceBase_Error_During_Save
 				+ Messages.ProjectSpaceBase_Delete_Project_And_Checkout_Again, e);
 		}
@@ -1308,6 +1899,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			}
 			ModelUtil.saveResource(resource, WorkspaceUtil.getResourceLogger());
 		} catch (final IOException e) {
+			AtomicFileGroup.fail();
 			WorkspaceUtil.logException(Messages.ProjectSpaceBase_Error_During_Save
 				+ Messages.ProjectSpaceBase_Delete_Project_And_Checkout_Again, e);
 		}
@@ -1340,12 +1932,12 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 				if (changedProperty.getName().equals(property.getName())
 					&& changedProperty.getProject().equals(getProjectId())) {
 					changedProperty.setValue(property.getValue());
-					ESWorkspaceProviderImpl.getInstance().getWorkspace().toInternalAPI().save();
+					getWorkspaceProvider().getWorkspace().toInternalAPI().save();
 					return;
 				}
 			}
 			getUsersession().getChangedProperties().add(property);
-			ESWorkspaceProviderImpl.getInstance().getWorkspace().toInternalAPI().save();
+			getWorkspaceProvider().getWorkspace().toInternalAPI().save();
 		}
 	}
 
@@ -1486,6 +2078,42 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		return new UpdateController(this, version, callback, progress).execute();
 	}
 
+	private volatile Throwable unrecordedChangesCause;
+
+	/**
+	 * Marks this project space as holding changes that EMFStore could not record. Commit, update and sync then
+	 * refuse to run, because the model no longer matches the local changes.
+	 *
+	 * @param cause the recording failure
+	 */
+	public void markUnrecordedChanges(Throwable cause) {
+		if (unrecordedChangesCause == null) {
+			unrecordedChangesCause = cause;
+		}
+	}
+
+	/**
+	 * @return the recording failure that left changes unrecorded, or {@code null} if all changes were recorded
+	 */
+	public Throwable getUnrecordedChangesCause() {
+		return unrecordedChangesCause;
+	}
+
+	/**
+	 * Refuses to go on if this project space holds changes that EMFStore could not record.
+	 *
+	 * @throws ESUnrecordedChangesException if it does
+	 */
+	public void checkNoUnrecordedChanges() throws ESUnrecordedChangesException {
+		final Throwable cause = unrecordedChangesCause;
+		if (cause != null) {
+			throw new ESUnrecordedChangesException(
+				"The local project holds changes that EMFStore could not record, so it cannot be synced " //$NON-NLS-1$
+					+ "without a checksum error. Check the project out again. Recording failed with: " + cause, //$NON-NLS-1$
+				cause);
+		}
+	}
+
 	/**
 	 * Updates the dirty state of the project space.
 	 */
@@ -1521,7 +2149,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			getProject().eAdapters().remove(crossReferenceAdapter);
 		}
 
-		final ESCommandStack commandStack = (ESCommandStack) ESWorkspaceProviderImpl.getInstance().getEditingDomain()
+		final ESCommandStack commandStack = (ESCommandStack) getWorkspaceProvider().getEditingDomain()
 			.getCommandStack();
 		commandStack.removeCommandStackObserver(operationManager);
 		commandStack.removeCommandStackObserver(resourcePersister);

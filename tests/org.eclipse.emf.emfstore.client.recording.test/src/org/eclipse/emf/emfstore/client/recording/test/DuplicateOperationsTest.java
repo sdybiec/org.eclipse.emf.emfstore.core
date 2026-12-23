@@ -17,6 +17,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.Callable;
 
@@ -45,7 +46,6 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.ESChangePackage;
 import org.junit.Test;
 
-import com.google.common.collect.Iterables;
 
 /**
  * @author emueller
@@ -99,7 +99,9 @@ public class DuplicateOperationsTest extends ESTest {
 			.operations();
 		try {
 			for (final AbstractOperation operation : operations.iterable()) {
-				cp.add(operation);
+				// Add copies: adding the operation itself would move it out of the project's
+				// in-memory change package, outside any transaction.
+				cp.add(ModelUtil.clone(operation));
 			}
 		} finally {
 			operations.close();
@@ -128,8 +130,11 @@ public class DuplicateOperationsTest extends ESTest {
 		final ESCloseableIterable<AbstractOperation> operations = getProjectSpace().getLocalChangePackage()
 			.operations();
 		final Iterable<AbstractOperation> operationIterable = operations.iterable();
-		final AbstractOperation firstOp = Iterables.get(operationIterable, 0);
-		final AbstractOperation secondOp = Iterables.get(operationIterable, 0);
+		// One iterator for both: a file-based iterable can be iterated only once, an in-memory one
+		// starts again on each call, so separate lookups would pick different operations.
+		final Iterator<AbstractOperation> operationIterator = operationIterable.iterator();
+		final AbstractOperation firstOp = operationIterator.next();
+		final AbstractOperation secondOp = operationIterator.next();
 		cp.getOperations().add(ModelUtil.clone(firstOp));
 		cp.getOperations().add(ModelUtil.clone(secondOp));
 		operations.close();
@@ -171,8 +176,12 @@ public class DuplicateOperationsTest extends ESTest {
 		assertFalse(hasBeenRemoved);
 	}
 
-	@Test(expected = IllegalStateException.class)
-	public void testIllegalIncominggetLocalChangePackage() throws ESException {
+	/**
+	 * A commit reached the server, and the client crashed before saving its last edit: the local operations hold
+	 * only the first part of the version. Used to throw on every update, so the client could never update again.
+	 */
+	@Test
+	public void testLocalChangesHoldOnlyTheFirstPartOfTheVersion() throws ESException {
 		final UpdateController updateController = createDummyUpdateController();
 		final AbstractOperation a = createOperation(A);
 		final AbstractOperation b = createOperation(B);
@@ -180,11 +189,16 @@ public class DuplicateOperationsTest extends ESTest {
 		final ChangePackage cp = createChangePackage(a, b, c);
 		final ChangePackage localCP = createChangePackage(
 			ModelUtil.clone(a), ModelUtil.clone(b));
-		updateController.removeDuplicateOperations(cp, localCP);
+		final AbstractChangePackage[] rest = new AbstractChangePackage[1];
+		assertFalse(updateController.removeDuplicateOperations(cp, localCP, rest));
+		assertEquals(1, rest[0].size());
+		assertEquals(c.getIdentifier(), rest[0].get(0).getIdentifier());
+		assertEquals(0, getProjectSpace().getLocalChangePackage().size());
 	}
 
-	@Test(expected = IllegalStateException.class)
-	public void testIllegalLocalgetLocalChangePackage() throws ESException {
+	/** As above, with a new local edit after the restart. */
+	@Test
+	public void testLocalChangesHoldTheFirstPartOfTheVersionAndANewEdit() throws ESException {
 		final UpdateController updateController = createDummyUpdateController();
 		final AbstractOperation a = createOperation(A);
 		final AbstractOperation b = createOperation(B);
@@ -192,7 +206,12 @@ public class DuplicateOperationsTest extends ESTest {
 		final ChangePackage cp = createChangePackage(a, b);
 		final ChangePackage localCP = createChangePackage(
 			ModelUtil.clone(a), c);
-		updateController.removeDuplicateOperations(cp, localCP);
+		final AbstractChangePackage[] rest = new AbstractChangePackage[1];
+		assertFalse(updateController.removeDuplicateOperations(cp, localCP, rest));
+		assertEquals(1, rest[0].size());
+		assertEquals(b.getIdentifier(), rest[0].get(0).getIdentifier());
+		assertEquals(1, getProjectSpace().getLocalChangePackage().size());
+		assertEquals(c.getIdentifier(), getProjectSpace().getLocalChangePackage().get(0).getIdentifier());
 	}
 
 	@Test
@@ -206,7 +225,7 @@ public class DuplicateOperationsTest extends ESTest {
 			.operations();
 		try {
 			for (final AbstractOperation op : operations.iterable()) {
-				changePackage.add(op);
+				changePackage.add(ModelUtil.clone(op));
 			}
 		} finally {
 			operations.close();
@@ -236,12 +255,13 @@ public class DuplicateOperationsTest extends ESTest {
 		final ESCloseableIterable<AbstractOperation> operations = getProjectSpace().getLocalChangePackage()
 			.operations();
 		final Iterable<AbstractOperation> iterable = operations.iterable();
-		final AbstractOperation firstOp = Iterables.get(iterable, 0);
-		final AbstractOperation secondOp = Iterables.get(iterable, 0);
+		final Iterator<AbstractOperation> operationIterator = iterable.iterator();
+		final AbstractOperation firstOp = operationIterator.next();
+		final AbstractOperation secondOp = operationIterator.next();
 		final AbstractOperation thirdOp = createOperation("fooOp"); //$NON-NLS-1$
 		operations.close();
-		cp.add(firstOp);
-		cp.add(secondOp);
+		cp.add(ModelUtil.clone(firstOp));
+		cp.add(ModelUtil.clone(secondOp));
 
 		final ChangePackage cp2 = VersioningFactory.eINSTANCE.createChangePackage();
 		cp2.getOperations().add(thirdOp);

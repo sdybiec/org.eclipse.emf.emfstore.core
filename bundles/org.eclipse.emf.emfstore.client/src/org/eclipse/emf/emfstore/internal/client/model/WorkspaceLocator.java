@@ -12,101 +12,158 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
-import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
- * This class maintains a mapping for each workspace provider to its ID.
+ * Keeps the named workspaces of this process, each under the directory name derived from its id.
+ * <p>
+ * The registry is safe to use from many threads: concurrent first access to the same id creates one workspace,
+ * and a workspace is initialized at most once. Two ids that differ only in case are different workspaces with
+ * different directories, also on case-insensitive file systems.
+ * </p>
  */
 public final class WorkspaceLocator {
 
+	private static final ConcurrentMap<String, ESWorkspaceProviderImpl> WORKSPACE_PROVIDER_MAP = new ConcurrentHashMap<String, ESWorkspaceProviderImpl>();
+
+	private static final char ESCAPE = '~';
+
 	private WorkspaceLocator() {
-
-	}
-
-	private static final Map<String, ESWorkspaceProviderImpl> WORKSPACE_PROVIDER_MAP = new LinkedHashMap<String, ESWorkspaceProviderImpl>();
-
-	/**
-	 * Creates a workspace and associates it with the given ID.
-	 *
-	 * @param workspaceProviderId
-	 *            the identifier that will be associated with the workspace
-	 * @return the created workspace
-	 */
-	public static ESWorkspaceProviderImpl createWorkspaceProviderFor(String workspaceProviderId) {
-		final ESWorkspaceProviderImpl ws = createWorkspace(workspaceProviderId);
-		WORKSPACE_PROVIDER_MAP.put(workspaceProviderId, ws);
-		return ws;
 	}
 
 	/**
-	 * Removes a workspace which is no longer needed.
+	 * Returns the directory name used for the workspace with the given id.
+	 * <p>
+	 * Lower-case ASCII letters, digits, '-' and '_' are kept; every other character, upper-case letters included,
+	 * is written as '~' followed by the two hex digits of each of its UTF-8 bytes. The result is never empty,
+	 * contains no path separator or '.', and differs for any two different ids.
+	 * </p>
 	 *
-	 * @param token
+	 * @param workspaceProviderId the workspace id, for example a user name
+	 * @return the directory name
+	 * @throws IllegalArgumentException if the id is <code>null</code> or empty
 	 */
-	public static void removeWorkspaceProviderFor(String workspaceProviderId) {
-		// TODO Auto-generated method stub
-		WORKSPACE_PROVIDER_MAP.remove(workspaceProviderId);
-	}
-
-	/**
-	 * Creates a workspace with a particular ID.
-	 *
-	 * @param workspaceProviderId
-	 *            the workspace identifier
-	 * @return the created workspace
-	 */
-	private static ESWorkspaceProviderImpl createWorkspace(String workspaceProviderId) {
-		final ESWorkspaceProviderImpl ws = new ESWorkspaceProviderImpl();
-		ws.setName(workspaceProviderId);
-		try {
-			ws.initialize();
-			// BEGIN SUPRESS CATCH EXCEPTION
-		} catch (final RuntimeException e) {
-			// END SURPRESS CATCH EXCEPTION
-			ModelUtil.logException(Messages.ESWorkspaceProviderImpl_WorkspaceInit_Failed, e);
-			throw e;
+	public static String toDirectoryName(String workspaceProviderId) {
+		if (workspaceProviderId == null || workspaceProviderId.length() == 0) {
+			throw new IllegalArgumentException("A workspace id must not be null or empty."); //$NON-NLS-1$
 		}
-		ws.notifyPostWorkspaceInitiators();
-		return ws;
-	}
-
-	/**
-	 * Checks whether a workspace provider exists for the given identifier.
-	 *
-	 * @param workspaceProviderId
-	 *            the workspace provider identifier
-	 * @return the resulting boolean
-	 */
-	public static boolean hasId(String workspaceProviderId) {
-		for (final String id : WORKSPACE_PROVIDER_MAP.keySet()) {
-			if (id.equals(workspaceProviderId)) {
-				return true;
+		final StringBuilder name = new StringBuilder();
+		for (final byte b : workspaceProviderId.getBytes(StandardCharsets.UTF_8)) {
+			final char c = (char) (b & 0xFF);
+			if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+				name.append(c);
+			} else {
+				name.append(ESCAPE).append(Character.forDigit(c >> 4 & 0xF, 16))
+					.append(Character.forDigit(c & 0xF, 16));
 			}
 		}
-
-		return false;
+		return name.toString();
 	}
 
 	/**
-	 * Retrieves the workspace associated with the given ID.
-	 * If no such workspace can be found, one will be created.
+	 * Returns the workspace with the given id, creating and initializing it on first use.
 	 *
-	 * @param workspaceProviderId
-	 *            the workspace ID
-	 * @return the associated workspace provider, if any
+	 * @param workspaceProviderId the workspace id
+	 * @return the initialized workspace
 	 */
 	public static ESWorkspaceProviderImpl getWorkspaceById(String workspaceProviderId) {
-		for (final Map.Entry<String, ESWorkspaceProviderImpl> entry : WORKSPACE_PROVIDER_MAP.entrySet()) {
-			final String id = entry.getKey();
-			if (id.equals(workspaceProviderId)) {
-				return entry.getValue();
+		final String directoryName = toDirectoryName(workspaceProviderId);
+		for (;;) {
+			ESWorkspaceProviderImpl provider = WORKSPACE_PROVIDER_MAP.get(directoryName);
+			if (provider == null) {
+				final ESWorkspaceProviderImpl created = new ESWorkspaceProviderImpl(workspaceProviderId,
+					directoryName);
+				provider = WORKSPACE_PROVIDER_MAP.putIfAbsent(directoryName, created);
+				if (provider == null) {
+					provider = created;
+				}
 			}
+			if (provider.ensureInitialized()) {
+				return provider;
+			}
+			// disposed between lookup and use: drop it and create a fresh one
+			WORKSPACE_PROVIDER_MAP.remove(directoryName, provider);
 		}
-
-		return createWorkspaceProviderFor(workspaceProviderId);
 	}
 
+	/**
+	 * Same as {@link #getWorkspaceById(String)}.
+	 *
+	 * @param workspaceProviderId the workspace id
+	 * @return the initialized workspace
+	 */
+	public static ESWorkspaceProviderImpl createWorkspaceProviderFor(String workspaceProviderId) {
+		return getWorkspaceById(workspaceProviderId);
+	}
+
+	/**
+	 * Returns the workspace with the given id if it is open, without creating it.
+	 *
+	 * @param workspaceProviderId the workspace id
+	 * @return the workspace, or <code>null</code>
+	 */
+	public static ESWorkspaceProviderImpl find(String workspaceProviderId) {
+		final ESWorkspaceProviderImpl provider = WORKSPACE_PROVIDER_MAP.get(toDirectoryName(workspaceProviderId));
+		return provider == null || provider.isDisposed() ? null : provider;
+	}
+
+	/**
+	 * Whether a workspace with the given id is open.
+	 *
+	 * @param workspaceProviderId the workspace id
+	 * @return <code>true</code> if it is open
+	 */
+	public static boolean hasId(String workspaceProviderId) {
+		return find(workspaceProviderId) != null;
+	}
+
+	/**
+	 * Removes the workspace with the given id from the registry without disposing it.
+	 *
+	 * @param workspaceProviderId the workspace id
+	 */
+	public static void removeWorkspaceProviderFor(String workspaceProviderId) {
+		WORKSPACE_PROVIDER_MAP.remove(toDirectoryName(workspaceProviderId));
+	}
+
+	/**
+	 * Removes the given workspace from the registry, if it is still registered.
+	 *
+	 * @param provider the workspace
+	 */
+	static void remove(ESWorkspaceProviderImpl provider) {
+		if (provider.getDirectoryName() != null) {
+			WORKSPACE_PROVIDER_MAP.remove(provider.getDirectoryName(), provider);
+		}
+	}
+
+	/**
+	 * Returns the open named workspaces.
+	 *
+	 * @return a snapshot of the open workspaces
+	 */
+	public static Collection<ESWorkspaceProviderImpl> getWorkspaces() {
+		return new ArrayList<ESWorkspaceProviderImpl>(WORKSPACE_PROVIDER_MAP.values());
+	}
+
+	/**
+	 * Disposes every named workspace that no session holds and that has not been used for at least the given time.
+	 * Meant to be called periodically, for example by a web application's session reaper.
+	 *
+	 * @param idleMillis how long a workspace must have been unused
+	 * @return the number of workspaces disposed
+	 */
+	public static int disposeUnused(long idleMillis) {
+		int disposed = 0;
+		for (final ESWorkspaceProviderImpl provider : getWorkspaces()) {
+			if (provider.disposeIfUnused(idleMillis)) {
+				disposed++;
+			}
+		}
+		return disposed;
+	}
 }

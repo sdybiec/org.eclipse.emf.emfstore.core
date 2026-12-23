@@ -13,6 +13,7 @@
 package org.eclipse.emf.emfstore.internal.server;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,14 +24,15 @@ import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPointException;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.startup.PostStartupListener;
 import org.eclipse.emf.emfstore.internal.server.startup.StartupListener;
 import org.eclipse.emf.emfstore.server.ESLocationProvider;
 import org.eclipse.emf.emfstore.server.auth.ESAuthenticationControlType;
+import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator.ESHashAndSalt;
 import org.eclipse.emf.emfstore.server.auth.ESProjectAdminPrivileges;
 import org.osgi.framework.Bundle;
 
-import com.google.common.base.Optional;
 
 /**
  * Represents the current server configuration.
@@ -47,7 +49,6 @@ public final class ServerConfiguration {
 	public static final String ES_PROPERTIES = "es.properties"; //$NON-NLS-1$
 
 	private static final String RESOURCE_OPTIONS_EXTENSION_POINT = "org.eclipse.emf.emfstore.server.resourceOptions"; //$NON-NLS-1$
-	private static final String CHANGEPACKAGE_FRAGMENT_SIZE_ATTRIBUTE = "changePackageFragmentSize"; //$NON-NLS-1$
 	private static final String SERVER_USE_FILEBASED_CHANGEPACKAGE = "useFileBasedChangePackage"; //$NON-NLS-1$
 	private static final String SAVE_PROJECT_STATE_ON_TAG = "saveProjectStateOnTag"; //$NON-NLS-1$
 
@@ -73,14 +74,92 @@ public final class ServerConfiguration {
 	public static final String RMI_ENCRYPTION_DEFAULT = "true"; //$NON-NLS-1$
 
 	/**
-	 * Option for defining port of XML RPC.
+	 * Port the server listens on. A system property of the same name takes precedence over the server configuration.
 	 */
-	public static final String XML_RPC_PORT = "emfstore.connection.xmlrpc.port"; //$NON-NLS-1$
+	public static final String PORT = "emfstore.connection.port"; //$NON-NLS-1$
 
 	/**
-	 * Default port for XML RPC.
+	 * Port key of servers configured before the fork removed XML-RPC. Read when {@link #PORT} is not set.
 	 */
-	public static final String XML_RPC_PORT_DEFAULT = "8080"; //$NON-NLS-1$
+	public static final String LEGACY_PORT = "emfstore.connection.xmlrpc.port"; //$NON-NLS-1$
+
+	/**
+	 * Default value for {@link #PORT}.
+	 */
+	public static final String PORT_DEFAULT = "8080"; //$NON-NLS-1$
+
+	/**
+	 * Returns the port the server listens on, from {@link #PORT}, else {@link #LEGACY_PORT}, else
+	 * {@link #PORT_DEFAULT}.
+	 *
+	 * @return the port
+	 */
+	public static int getPort() {
+		String value = System.getProperty(PORT);
+		if (value == null) {
+			value = getProperties().getProperty(PORT);
+		}
+		if (value == null) {
+			value = getProperties().getProperty(LEGACY_PORT, PORT_DEFAULT);
+		}
+		try {
+			return Integer.parseInt(value.trim());
+		} catch (final NumberFormatException ex) {
+			return Integer.parseInt(PORT_DEFAULT);
+		}
+	}
+
+	/**
+	 * Server property with the gzip level, 0 to 9, for answers to clients that do not ask for a level. 0 sends
+	 * answers uncompressed.
+	 */
+	public static final String COMPRESSION = "emfstore.connection.http.compression"; //$NON-NLS-1$
+
+	/**
+	 * Returns the gzip level from {@link #COMPRESSION} as a system property or in the server's properties, else 6.
+	 * An invalid value is logged and ignored.
+	 *
+	 * @return the level, 0 to 9
+	 */
+	public static int getCompressionLevel() {
+		String value = System.getProperty(COMPRESSION);
+		if (value == null) {
+			value = getProperties().getProperty(COMPRESSION);
+		}
+		if (value == null) {
+			return WireFormat.DEFAULT_COMPRESSION;
+		}
+		final Integer level = WireFormat.parseCompression(value, 0);
+		if (level == null) {
+			ModelUtil.logWarning("Ignoring invalid " + COMPRESSION + ": " + value); //$NON-NLS-1$ //$NON-NLS-2$
+			return WireFormat.DEFAULT_COMPRESSION;
+		}
+		return level.intValue();
+	}
+
+	/**
+	 * Property for the largest request, in bytes after decompression, that a logged in user may send. A commit or a
+	 * shared project is one request.
+	 */
+	public static final String MAX_REQUEST_SIZE = "emfstore.connection.maxrequestsize"; //$NON-NLS-1$
+
+	/**
+	 * Returns the largest request a logged in user may send.
+	 *
+	 * @return the number of bytes after decompression; 0 for no limit, which is the default
+	 */
+	public static long getMaxRequestSize() {
+		final String value = getProperties().getProperty(MAX_REQUEST_SIZE);
+		if (value == null || value.trim().isEmpty()) {
+			return 0;
+		}
+		try {
+			return Math.max(0, Long.parseLong(value.trim()));
+		} catch (final NumberFormatException ex) {
+			ModelUtil.logWarning("Ignoring the unknown value of " + MAX_REQUEST_SIZE + ": " + value, ex); //$NON-NLS-1$ //$NON-NLS-2$
+			return 0;
+		}
+	}
 
 	/**
 	 * Default name of server keystore file.
@@ -179,6 +258,33 @@ public final class ServerConfiguration {
 	public static final String SESSION_TIMEOUT_DEFAULT = "1800000"; //$NON-NLS-1$
 
 	/**
+	 * Property for how long a project lease lasts unless renewed, in milliseconds.
+	 *
+	 * @since 2.0
+	 */
+	public static final String LEASE_DURATION = "emfstore.lease.duration"; //$NON-NLS-1$
+
+	/**
+	 * Default lease duration (= 30 seconds).
+	 *
+	 * @since 2.0
+	 */
+	public static final String LEASE_DURATION_DEFAULT = "30000"; //$NON-NLS-1$
+
+	/**
+	 * Property for how long a commit made without a lease waits in line for the project, in milliseconds.
+	 *
+	 * @since 2.0
+	 */
+	public static final String LEASE_COMMIT_WAIT = "emfstore.lease.commitWait"; //$NON-NLS-1$
+
+	/**
+	 * Default wait of a commit made without a lease (= 2 minutes).
+	 *
+	 * @since 2.0
+	 */
+	public static final String LEASE_COMMIT_WAIT_DEFAULT = "120000"; //$NON-NLS-1$
+	/**
 	 * Property for the super user.
 	 */
 	public static final String SUPER_USER = "emfstore.accesscontrol.authentication.superuser"; //$NON-NLS-1$
@@ -203,10 +309,6 @@ public final class ServerConfiguration {
 	 */
 	public static final String SUPER_USER_PASSWORD_SALT = "emfstore.accesscontrol.authentication.superuser.password.salt"; //$NON-NLS-1$
 
-	/**
-	 * Default super user password.
-	 */
-	public static final String SUPER_USER_PASSWORD_DEFAULT = "super"; //$NON-NLS-1$
 
 	/**
 	 * Property for authentication policy used by server. E.g. ldap or property
@@ -404,7 +506,6 @@ public final class ServerConfiguration {
 
 	private static ESLocationProvider locationProvider;
 	private static Boolean isChecksumComputationOnCommitActive;
-	private static Optional<Integer> changePackageFragmentSize;
 	private static Boolean useFileBasedChangePackageOnServer;
 	private static Boolean saveProjectStateOnTag;
 
@@ -650,38 +751,6 @@ public final class ServerConfiguration {
 	}
 
 	/**
-	 * Returns the change package fragments size.
-	 *
-	 * @return the fragment size in operations. If absent, no change package splitting has been enabled.
-	 */
-	public static Optional<Integer> getChangePackageFragmentSize() {
-
-		if (changePackageFragmentSize == null) {
-
-			final Integer fragmentSize = new ESExtensionPoint(RESOURCE_OPTIONS_EXTENSION_POINT, false)
-				.getInteger(CHANGEPACKAGE_FRAGMENT_SIZE_ATTRIBUTE);
-
-			if (fragmentSize == null) {
-				changePackageFragmentSize = Optional.absent();
-			} else {
-				changePackageFragmentSize = Optional.of(fragmentSize);
-			}
-		}
-
-		return changePackageFragmentSize;
-	}
-
-	/**
-	 * Sets the fragment size to be used when splitting change packages.
-	 *
-	 * @param fragmentSize
-	 *            the fragment size (operation count)
-	 */
-	public static void setChangePackageFragmentSize(Optional<Integer> fragmentSize) {
-		changePackageFragmentSize = fragmentSize;
-	}
-
-	/**
 	 * @return <code>true</code> if change-packages may be persisted in a fragmented file-based format,
 	 *         <code>false</code> otherwise
 	 */
@@ -773,5 +842,39 @@ public final class ServerConfiguration {
 	 */
 	public static boolean isUserPasswordMigrationRequired() {
 		return ServerConfiguration.migrateUserPasswords;
+	}
+
+	/**
+	 * Stores the hash of a new super user password in the configuration file and removes a password in plain text.
+	 *
+	 * @param hashAndSalt
+	 *            the hash
+	 * @throws IOException if the file could not be written
+	 */
+	public static void storeSuperUserPassword(ESHashAndSalt hashAndSalt) throws IOException {
+		final Map<String, String> changes = new LinkedHashMap<String, String>();
+		changes.put(SUPER_USER_PASSWORD, null);
+		changes.put(SUPER_USER_PASSWORD_HASH, hashAndSalt.getHash());
+		changes.put(SUPER_USER_PASSWORD_SALT, hashAndSalt.getSalt());
+		store(changes);
+	}
+
+	/**
+	 * Changes values of the running configuration and of the configuration file, which afterwards only its owner can
+	 * read.
+	 *
+	 * @param changes
+	 *            the new values; <code>null</code> removes a value
+	 * @throws IOException if the file could not be written; the running configuration has the new values all the same
+	 */
+	public static void store(Map<String, String> changes) throws IOException {
+		for (final Map.Entry<String, String> change : changes.entrySet()) {
+			if (change.getValue() == null) {
+				getProperties().remove(change.getKey());
+			} else {
+				getProperties().setProperty(change.getKey(), change.getValue());
+			}
+		}
+		PropertiesFile.update(new File(getConfFile()), changes);
 	}
 }

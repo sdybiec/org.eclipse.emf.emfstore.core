@@ -6,17 +6,136 @@
 	<parent>
 		<groupId>org.eclipse.emf.emfstore</groupId>
 		<artifactId>emfstore-tests-parent</artifactId>
-		<version>1.10.0-SNAPSHOT</version>
+		<version>2.0.0-SNAPSHOT</version>
 		<relativePath>../../releng/org.eclipse.emf.emfstore.releng.tests</relativePath>
 	</parent>
 
 	<groupId>org.eclipse.emf.emfstore</groupId>
 	<artifactId>org.eclipse.emf.emfstore.performance.test</artifactId>
-	<version>1.10.0-SNAPSHOT</version>
+	<version>2.0.0-SNAPSHOT</version>
 	<packaging>eclipse-test-plugin</packaging>
+
+	<properties>
+		<!-- The scenario harness runs in every build with one small round and checks the
+		     round-trip and byte limits in scenario-limits.properties. Pass -Dskip-scenarios=true
+		     to skip it, or set emfstore.perf.args to run larger or slower scenarios, for example
+		     -Demfstore.perf.args="-Demfstore.perf.profile=wan -Demfstore.perf.elements=10000" -->
+		<skip-scenarios>false</skip-scenarios>
+		<skip-scenarios-ted>${skip-scenarios}</skip-scenarios-ted>
+		<emfstore.perf.args></emfstore.perf.args>
+	</properties>
+  <!-- Build the editing-domain bundles before this module and make them available
+       to the TED test executions, without adding them to the default test runtime. -->
+  <dependencies>
+    <dependency>
+      <groupId>org.eclipse.emf.emfstore</groupId>
+      <artifactId>org.eclipse.emf.emfstore.client.transaction</artifactId>
+      <version>2.0.0-SNAPSHOT</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.emf.emfstore</groupId>
+      <artifactId>org.eclipse.emf.emfstore.client.ui.transaction</artifactId>
+      <version>2.0.0-SNAPSHOT</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
 
 	<build>
 		<plugins>
+			<!-- Make the bundles named in the surefire <dependencies> lists available to the test runtime (Tycho 2+) -->
+			<plugin>
+				<groupId>org.eclipse.tycho</groupId>
+				<artifactId>target-platform-configuration</artifactId>
+				<version>${tycho-version}</version>
+				<configuration>
+					<dependency-resolution>
+						<extraRequirements>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.client.model.edit</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.client.test</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.client</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.common.model.edit</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.common.model</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.common</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.modelmutator</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.examplemodel.edit</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.examplemodel</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.migration</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.server.model.edit</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.server.model</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.server</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.test.model</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.test.model.edit</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+							<requirement>
+								<type>eclipse-plugin</type>
+								<id>org.eclipse.emf.emfstore.client.changetracking.test</id>
+								<versionRange>0.0.0</versionRange>
+							</requirement>
+						</extraRequirements>
+					</dependency-resolution>
+				</configuration>
+			</plugin>
+
 			<plugin>
 				<groupId>org.eclipse.tycho</groupId>
 				<artifactId>tycho-surefire-plugin</artifactId>
@@ -276,7 +395,212 @@
 									<version>0.0.0</version>
 								</dependency>
 								<dependency>
-									<type>eclipse-plugin</type>p
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.server</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+							</dependencies>
+
+							<bundleStartLevel>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.client.model.edit</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.client.test</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.client.transaction</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.client</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.client.changetracking.test</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.common.model.edit</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.common.model</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.common</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.modelmutator</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.examplemodel.edit</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.examplemodel</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.migration</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.server.model.edit</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.server.model</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+								<bundle>
+									<id>org.eclipse.emf.emfstore.server</id>
+									<level>4</level>
+									<autoStart>false</autoStart>
+								</bundle>
+							</bundleStartLevel>
+						</configuration>
+					</execution>
+
+					<execution>
+						<id>ScenarioTests</id>
+						<phase>integration-test</phase>
+						<goals>
+							<goal>test</goal>
+						</goals>
+						<configuration>
+							<reportsDirectory>${project.build.directory}/surefire-reports/scenarios</reportsDirectory>
+							<testClass>org.eclipse.emf.emfstore.performance.test.scenario.ScenarioPerformanceTest</testClass>
+							<useUIHarness>true</useUIHarness>
+							<useUIThread>false</useUIThread>
+							<argLine>${tycho.testArgLine} -Xmx1g -Demfstore.perf.repetitions=1 -Demfstore.perf.label=fork -Demfstore.perf.output=${project.build.directory}/performance -Demfstore.perf.limits=${project.basedir}/scenario-limits.properties ${emfstore.perf.args}</argLine>
+							<skipTests>${skip-scenarios}</skipTests>
+							<testFailureIgnore>false</testFailureIgnore>
+						</configuration>
+					</execution>
+					<!-- The same scenarios with the transactional editing domain, as the web client uses it.
+					     The same count limits apply: TED must not add server calls. -->
+					<execution>
+						<id>ScenarioTestsTED</id>
+						<phase>integration-test</phase>
+						<goals>
+							<goal>test</goal>
+						</goals>
+						<configuration>
+							<reportsDirectory>${project.build.directory}/surefire-reports/scenarios-ted</reportsDirectory>
+							<testClass>org.eclipse.emf.emfstore.performance.test.scenario.ScenarioPerformanceTest</testClass>
+							<useUIHarness>true</useUIHarness>
+							<useUIThread>false</useUIThread>
+							<argLine>${tycho.testArgLine} -Xmx1g -Demfstore.perf.repetitions=1 -Demfstore.perf.label=fork-ted -Demfstore.perf.requireTransactional=true -Demfstore.perf.output=${project.build.directory}/performance -Demfstore.perf.limits=${project.basedir}/scenario-limits.properties ${emfstore.perf.args}</argLine>
+							<skipTests>${skip-scenarios-ted}</skipTests>
+							<testFailureIgnore>false</testFailureIgnore>
+							<dependencies>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.client.model.edit</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.client.test</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.test.model</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.test.model.edit</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.client.transaction</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.client.ui.transaction</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.client.changetracking.test</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.client</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.common.model.edit</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.common.model</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.common</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.modelmutator</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.examplemodel.edit</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.examplemodel</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.migration</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.server.model.edit</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
+									<artifactId>org.eclipse.emf.emfstore.server.model</artifactId>
+									<version>0.0.0</version>
+								</dependency>
+								<dependency>
+									<type>eclipse-plugin</type>
 									<artifactId>org.eclipse.emf.emfstore.server</artifactId>
 									<version>0.0.0</version>
 								</dependency>

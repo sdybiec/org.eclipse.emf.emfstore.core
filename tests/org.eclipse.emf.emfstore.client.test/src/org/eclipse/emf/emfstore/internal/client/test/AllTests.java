@@ -14,8 +14,25 @@ package org.eclipse.emf.emfstore.internal.client.test;
 import org.eclipse.emf.emfstore.internal.client.test.caching.AllCachingTests;
 import org.eclipse.emf.emfstore.internal.client.test.common.AllCommonTests;
 import org.eclipse.emf.emfstore.internal.client.test.connectionmanager.SessionManagerTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.ConflictLinkedElementsTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.FeatureMapSyncTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.SlotMergeUpdateTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.UndoDeleteTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncByOperationContractTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncContractTest;
 import org.eclipse.emf.emfstore.internal.client.test.persistence.AllPersistenceTests;
+import org.eclipse.emf.emfstore.internal.client.test.sync.CommitWhileEditingTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.ForeignChangeGuardTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.RecordingFailureTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.MultipleWorkspacesTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.UndoAcrossSyncTest;
+import org.eclipse.emf.emfstore.internal.client.test.torture.SlotMergeRandomTest;
+import org.eclipse.emf.emfstore.internal.client.test.torture.TortureTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.ServerCallsWithoutWriteLockTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.SyncLeaseTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.TwoClientsTest;
 import org.eclipse.emf.emfstore.internal.client.test.workspace.AllWorkspaceTests;
+import org.eclipse.emf.emfstore.internal.client.test.migration.Emfstore1DataTest;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
 
@@ -30,7 +47,24 @@ import org.junit.runners.Suite;
 	AllCommonTests.class,
 	AllPersistenceTests.class,
 	AllWorkspaceTests.class,
-	SessionManagerTest.class
+	SessionManagerTest.class,
+	TwoClientsTest.class,
+	Emfstore1DataTest.class,
+	CommitWhileEditingTest.class,
+	ServerCallsWithoutWriteLockTest.class,
+	ForeignChangeGuardTest.class,
+	RecordingFailureTest.class,
+	SyncLeaseTest.class,
+	MultipleWorkspacesTest.class,
+	UndoAcrossSyncTest.class,
+	UpdateCommitSyncContractTest.class,
+	UpdateCommitSyncByOperationContractTest.class,
+	ConflictLinkedElementsTest.class,
+	SlotMergeUpdateTest.class,
+	FeatureMapSyncTest.class,
+	UndoDeleteTest.class,
+	SlotMergeRandomTest.class,
+	TortureTest.class
 })
 public class AllTests {
 

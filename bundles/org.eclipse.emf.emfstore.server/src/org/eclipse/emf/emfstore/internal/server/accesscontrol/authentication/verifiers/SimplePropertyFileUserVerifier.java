@@ -14,152 +14,142 @@ package org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.ve
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Properties;
 
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.PropertiesFile;
+import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
-import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
+import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator;
+import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator.ESHashAndSalt;
 import org.eclipse.emf.emfstore.server.model.ESOrgUnitProvider;
 
 /**
- * This verifier can be used to store user and passwords in a property file. Entries in the property file look should
- * look like this: <b>user = password</b>
+ * Verifies users against a properties file with one <code>name = password</code> entry per user.
+ * <p>
+ * The file never keeps a password for long: an administrator writes it as plain text, and the server replaces it with a
+ * salted hash, <code>name = hashed:...</code>, when it next reads the file. It reads the file for each login, so that
+ * edits count at once.
  *
  * @author wesendonk
  */
 public class SimplePropertyFileUserVerifier extends UserVerifier {
 
-	private final Properties passwordFile;
+	private static final String HASHED = "hashed:"; //$NON-NLS-1$
 
-	private final Hash hash;
-
-	private final String filePath;
-
-	/**
-	 * Hash algorithms supported by SPFV verifier.
-	 *
-	 * @author wesendon
-	 */
-	public enum Hash {
-		/**
-		 * NONE - no hash, MD5 - md5 hash, SHA1 - sha1 hash.
-		 */
-		NONE, MD5, SHA1
-	}
+	private final File file;
+	private boolean warnedUnwritable;
 
 	/**
-	 * Default constructor. No hash will be used for passwords
+	 * Default constructor.
 	 *
 	 * @param orgUnitProvider
 	 *            provides access to users and groups
 	 * @param propertyFilePath
-	 *            path to file
-	 * @throws FatalESException in case of failure
+	 *            path to the properties file
 	 */
-	public SimplePropertyFileUserVerifier(ESOrgUnitProvider orgUnitProvider, String propertyFilePath)
-		throws FatalESException {
-		this(orgUnitProvider, propertyFilePath, Hash.NONE);
-	}
-
-	/**
-	 * Constructor with ability to select hash algorithm for password.
-	 *
-	 * @param orgUnitProvider
-	 *            provides access to users and groups
-	 * @param propertyFilePath
-	 *            path to file
-	 * @param hash
-	 *            selected hash
-	 * @throws FatalESException if hash is null
-	 */
-	public SimplePropertyFileUserVerifier(ESOrgUnitProvider orgUnitProvider, String propertyFilePath, Hash hash)
-		throws FatalESException {
+	public SimplePropertyFileUserVerifier(ESOrgUnitProvider orgUnitProvider, String propertyFilePath) {
 		super(orgUnitProvider);
-		filePath = propertyFilePath;
-		if (hash == null) {
-			throw new FatalESException(Messages.SimplePropertyFileVerifier_HashMayNotBeNull);
-		}
-		this.hash = hash;
-
-		passwordFile = new Properties();
-		loadPasswordFile(propertyFilePath);
+		file = new File(propertyFilePath);
+		readPasswords();
 	}
 
-	private void loadPasswordFile(String filePath) {
-		final File propertyFile = new File(filePath);
-		FileInputStream fis = null;
-		try {
-			fis = new FileInputStream(propertyFile);
-			passwordFile.load(fis);
-		} catch (final IOException e) {
-			ModelUtil.logInfo(Messages.SimplePropertyFileVerifier_CouldNotLoadPasswordFile + filePath);
-			// Run with empty password file
-			// throw new AccessControlException("Couldn't load password file from path: "+filePath);
-		} finally {
-			if (fis != null) {
-				try {
-					fis.close();
-				} catch (final IOException e) {
-					ModelUtil.logInfo("Couldn't load password file from path: " + filePath); //$NON-NLS-1$
-				}
+	private synchronized Properties readPasswords() {
+		// a new object each time, or a user removed from the file could still log in
+		final Properties passwords = new Properties();
+		if (!file.exists()) {
+			ModelUtil.logInfo(Messages.SimplePropertyFileVerifier_CouldNotLoadPasswordFile + file);
+			return passwords;
+		}
+		try (FileInputStream in = new FileInputStream(file)) {
+			passwords.load(in);
+		} catch (final IOException ex) {
+			ModelUtil.logWarning(Messages.SimplePropertyFileVerifier_CouldNotLoadPasswordFile + file, ex);
+			return new Properties();
+		} catch (final IllegalArgumentException ex) {
+			// a malformed escape
+			ModelUtil.logWarning(Messages.SimplePropertyFileVerifier_CouldNotLoadPasswordFile + file, ex);
+			return new Properties();
+		}
+		final Map<String, String> hashed = new LinkedHashMap<String, String>();
+		for (final String name : passwords.stringPropertyNames()) {
+			final String value = passwords.getProperty(name);
+			if (!value.startsWith(HASHED) && !value.isEmpty()) {
+				hashed.put(name, hash(value));
 			}
 		}
+		if (store(hashed)) {
+			passwords.putAll(hashed);
+		}
+		return passwords;
+	}
+
+	private static String hash(String password) {
+		final ESHashAndSalt hashAndSalt = AccessControl.getESPasswordHashGenerator().hashPassword(password);
+		return HASHED + hashAndSalt.getHash() + ESHashAndSalt.SEPARATOR + hashAndSalt.getSalt();
+	}
+
+	private boolean store(Map<String, String> hashed) {
+		if (hashed.isEmpty()) {
+			return true;
+		}
+		try {
+			PropertiesFile.update(file, hashed);
+			ModelUtil.logInfo("Replaced " + hashed.size() + " plain text passwords with hashes in " + file); //$NON-NLS-1$ //$NON-NLS-2$
+			return true;
+		} catch (final IOException ex) {
+			if (!warnedUnwritable) {
+				ModelUtil.logWarning("Passwords stay in plain text, because the server cannot write " + file, ex); //$NON-NLS-1$
+				warnedUnwritable = true;
+			}
+			return false;
+		}
 	}
 
 	/**
-	 *
 	 * {@inheritDoc}
-	 *
-	 * @see org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.verifiers.PasswordVerifier#verifyPassword(org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACUser,
-	 *      java.lang.String, java.lang.String)
 	 */
 	@Override
 	protected boolean verifyPassword(String username, String password)
 		throws AccessControlException {
-		loadPasswordFile(filePath);
-		final String expectedPassword = passwordFile.getProperty(username);
-		password = hashPassword(password);
-		if (expectedPassword == null || !expectedPassword.equals(password)) {
+		final String expected = readPasswords().getProperty(username);
+		if (expected == null || expected.isEmpty()) {
 			return false;
 		}
+		if (!expected.startsWith(HASHED)) {
+			return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+				password.getBytes(StandardCharsets.UTF_8));
+		}
+		final String hashAndSalt = expected.substring(HASHED.length());
+		final int separator = hashAndSalt.indexOf(ESHashAndSalt.SEPARATOR);
+		if (separator < 0) {
+			return false;
+		}
+		final String hash = hashAndSalt.substring(0, separator);
+		final ESPasswordHashGenerator generator = AccessControl.getESPasswordHashGenerator();
+		if (!generator.verifyPassword(password, hash, hashAndSalt.substring(separator + 1))) {
+			return false;
+		}
+		if (generator.needsRehash(hash)) {
+			synchronized (this) {
+				store(Collections.singletonMap(username, hash(password)));
+			}
+		}
 		return true;
-	}
-
-	private String hashPassword(String password) {
-
-		if (password == null || hash.equals(Hash.NONE)) {
-			return password;
-		}
-
-		try {
-			MessageDigest md = null;
-			switch (hash) {
-			case SHA1:
-				md = MessageDigest.getInstance("SHA-1"); //$NON-NLS-1$
-				break;
-			case MD5:
-				md = MessageDigest.getInstance("MD5"); //$NON-NLS-1$
-				break;
-			default:
-			}
-			if (md != null) {
-				return new String(md.digest(password.getBytes()));
-			}
-		} catch (final NoSuchAlgorithmException e) {
-		}
-
-		return null;
 	}
 
 	/**
 	 *
 	 * {@inheritDoc}
 	 *
-	 * @see org.eclipse.emf.emfstore.server.auth.ESUserVerifier#init(org.eclipse.emf.emfstore.server.model.ESOrgUnitProvider)
+	 * @see org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.UserVerifier#init(org.eclipse.emf.emfstore.server.auth.ESOrgUnitProvider)
 	 */
 	public void init(ESOrgUnitProvider orgUnitProvider) {
-
+		// nothing to do, because orgUnitProvider is already passed via constructor
 	}
 }

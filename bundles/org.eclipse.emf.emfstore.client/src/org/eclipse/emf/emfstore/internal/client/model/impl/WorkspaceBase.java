@@ -27,6 +27,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.emfstore.internal.client.importexport.impl.ExportProjectSpaceController;
 import org.eclipse.emf.emfstore.internal.client.importexport.impl.ExportWorkspaceController;
+import org.eclipse.emf.emfstore.internal.client.importexport.impl.LocalChangePackageCopier;
 import org.eclipse.emf.emfstore.internal.client.model.AdminBroker;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ModelFactory;
@@ -47,6 +48,7 @@ import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.model.url.ProjectUrlFragment;
 import org.eclipse.emf.emfstore.internal.server.model.url.ServerUrl;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
@@ -264,8 +266,18 @@ public abstract class WorkspaceBase extends EObjectImpl implements Workspace, ES
 		final ProjectSpace projectSpace = ResourceHelper
 			.getElementFromResource(absoluteFileName, ProjectSpace.class, 0);
 
+		// Take the imported local changes out of the project space, so that it gets a change package of its own at
+		// its own location. Older exports refer to the exporting project space's operations file instead of carrying
+		// the changes; that file is read, never moved.
+		final List<AbstractOperation> importedOperations = LocalChangePackageCopier
+			.copyOperations(projectSpace.getLocalChangePackage());
+		projectSpace.setLocalChangePackage(null);
+
 		projectSpace.setIdentifier(ModelFactory.eINSTANCE.createProjectSpace().getIdentifier());
 		projectSpace.initResources(workspaceResourceSet);
+		if (!importedOperations.isEmpty()) {
+			projectSpace.addOperations(importedOperations);
+		}
 
 		addProjectSpace(projectSpace);
 		save();

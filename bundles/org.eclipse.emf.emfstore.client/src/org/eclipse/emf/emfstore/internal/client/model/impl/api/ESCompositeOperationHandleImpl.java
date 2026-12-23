@@ -45,7 +45,7 @@ public class ESCompositeOperationHandleImpl extends
 	 * @see org.eclipse.emf.emfstore.client.ESCompositeOperationHandle#isValid()
 	 */
 	public boolean isValid() {
-		return RunESCommand.runWithResult(new Callable<Boolean>() {
+		return RunESCommand.runReadOnly(new Callable<Boolean>() {
 			public Boolean call() throws Exception {
 				return toInternalAPI().isValid();
 			}

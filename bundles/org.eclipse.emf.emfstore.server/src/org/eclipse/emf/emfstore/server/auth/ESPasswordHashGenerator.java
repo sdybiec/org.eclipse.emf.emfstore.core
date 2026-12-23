@@ -40,6 +40,30 @@ public interface ESPasswordHashGenerator {
 	boolean verifyPassword(String password, String hash, String salt);
 
 	/**
+	 * Whether a stored hash was made with an older, weaker function than {@link #hashPassword(String)} uses now. The
+	 * server then replaces it the next time the user logs in, because only then does it know the password.
+	 *
+	 * @param hash the saved hash
+	 * @return <code>true</code> if the hash should be replaced, by default <code>false</code>
+	 * @since 2.0
+	 */
+	default boolean needsRehash(String hash) {
+		return false;
+	}
+
+	/**
+	 * Whether a value looks like a hash this generator made or can verify, rather than like a password. It keeps the
+	 * server from hashing a hash when it replaces passwords stored as plain text.
+	 *
+	 * @param value the stored value
+	 * @return <code>true</code> if it is a hash, by default <code>false</code>
+	 * @since 2.0
+	 */
+	default boolean isHash(String value) {
+		return false;
+	}
+
+	/**
 	 * Wrapper interface for a hash/salt pair.
 	 *
 	 * @author Johannes Faltermeier

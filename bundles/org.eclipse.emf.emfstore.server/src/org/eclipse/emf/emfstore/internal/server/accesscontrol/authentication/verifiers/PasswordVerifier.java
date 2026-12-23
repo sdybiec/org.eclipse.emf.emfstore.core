@@ -12,6 +12,11 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.verifiers;
 
+import java.io.IOException;
+import java.security.SecureRandom;
+import java.util.Base64;
+
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
@@ -20,6 +25,8 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.ClientVersionOutOfDat
 import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
+import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator.ESHashAndSalt;
 import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator;
 import org.eclipse.emf.emfstore.server.auth.ESUserVerifier;
 import org.eclipse.emf.emfstore.server.model.ESClientVersionInfo;
@@ -31,9 +38,11 @@ import org.eclipse.emf.emfstore.server.model.ESClientVersionInfo;
  */
 public abstract class PasswordVerifier implements ESUserVerifier {
 
+	private static final SecureRandom RANDOM = new SecureRandom();
+
 	private final String superuser;
-	private final String hash;
-	private final String salt;
+	private String hash;
+	private String salt;
 
 	/**
 	 * Default constructor.
@@ -54,7 +63,9 @@ public abstract class PasswordVerifier implements ESUserVerifier {
 	protected AuthenticationInformation createAuthenticationInfo() {
 		final AuthenticationInformation authenticationInformation = ModelFactory.eINSTANCE
 			.createAuthenticationInformation();
-		authenticationInformation.setSessionId(ModelFactory.eINSTANCE.createSessionId());
+		final SessionId sessionId = ModelFactory.eINSTANCE.createSessionId();
+		sessionId.setId(newSessionToken());
+		authenticationInformation.setSessionId(sessionId);
 		return authenticationInformation;
 	}
 
@@ -79,10 +90,13 @@ public abstract class PasswordVerifier implements ESUserVerifier {
 	 */
 	protected boolean verifySuperUser(String username, String password) {
 		final ESPasswordHashGenerator passwordHashGenerator = AccessControl.getESPasswordHashGenerator();
-		if (hash == null && salt == null) {
-			return username.equals(superuser) && ServerConfiguration.SUPER_USER_PASSWORD_DEFAULT.equals(password);
+		if (!username.equals(superuser) || !passwordHashGenerator.verifyPassword(password, hash, salt)) {
+			return false;
 		}
-		return username.equals(superuser) && passwordHashGenerator.verifyPassword(password, hash, salt);
+		if (passwordHashGenerator.needsRehash(hash)) {
+			replaceSuperUserHash(passwordHashGenerator.hashPassword(password));
+		}
+		return true;
 	}
 
 	/**
@@ -114,5 +128,26 @@ public abstract class PasswordVerifier implements ESUserVerifier {
 			ServerConfiguration.getSplittedProperty(ServerConfiguration.ACCEPTED_VERSIONS),
 			org.eclipse.emf.emfstore.internal.server.model.impl.api.ESClientVersionInfoImpl.class.cast(
 				clientVersionInfo).toInternalAPI());
+	}
+
+	private void replaceSuperUserHash(ESHashAndSalt hashAndSalt) {
+		try {
+			ServerConfiguration.storeSuperUserPassword(hashAndSalt);
+			hash = hashAndSalt.getHash();
+			salt = hashAndSalt.getSalt();
+		} catch (final IOException ex) {
+			// the super user is logged in all the same; the next login tries again
+			ModelUtil.logException("Could not store a stronger password hash", ex); //$NON-NLS-1$
+		}
+	}
+
+	/*
+	 * Whoever knows a session's id acts as its user. The id an EObject gets by default is made from the time and a
+	 * counter, so one's own id tells a lot about the next user's.
+	 */
+	private static String newSessionToken() {
+		final byte[] token = new byte[32];
+		RANDOM.nextBytes(token);
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(token);
 	}
 }

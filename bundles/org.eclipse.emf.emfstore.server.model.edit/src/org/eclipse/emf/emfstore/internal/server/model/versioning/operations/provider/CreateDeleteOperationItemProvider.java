@@ -374,12 +374,6 @@ public class CreateDeleteOperationItemProvider extends AbstractOperationItemProv
 			VersioningFactory.eINSTANCE.createOperationProxy()));
 
 		newChildDescriptors.add(createChildParameter(OperationsPackage.Literals.CREATE_DELETE_OPERATION__MODEL_ELEMENT,
-			VersioningFactory.eINSTANCE.createChangePackageEnvelope()));
-
-		newChildDescriptors.add(createChildParameter(OperationsPackage.Literals.CREATE_DELETE_OPERATION__MODEL_ELEMENT,
-			VersioningFactory.eINSTANCE.createChangePackageProxy()));
-
-		newChildDescriptors.add(createChildParameter(OperationsPackage.Literals.CREATE_DELETE_OPERATION__MODEL_ELEMENT,
 			EventsFactory.eINSTANCE.createEvent()));
 
 		newChildDescriptors.add(createChildParameter(OperationsPackage.Literals.CREATE_DELETE_OPERATION__MODEL_ELEMENT,
@@ -448,6 +442,9 @@ public class CreateDeleteOperationItemProvider extends AbstractOperationItemProv
 
 		newChildDescriptors.add(createChildParameter(OperationsPackage.Literals.CREATE_DELETE_OPERATION__SUB_OPERATIONS,
 			OperationsFactory.eINSTANCE.createMultiReferenceSetOperation()));
+
+		newChildDescriptors.add(createChildParameter(OperationsPackage.Literals.CREATE_DELETE_OPERATION__SUB_OPERATIONS,
+			OperationsFactory.eINSTANCE.createFeatureMapOperation()));
 
 		newChildDescriptors.add(createChildParameter(OperationsPackage.Literals.CREATE_DELETE_OPERATION__SUB_OPERATIONS,
 			OperationsFactory.eINSTANCE.createMultiReferenceOperation()));

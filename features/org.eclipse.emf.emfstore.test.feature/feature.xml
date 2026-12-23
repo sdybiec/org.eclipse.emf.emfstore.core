@@ -2,11 +2,11 @@
 <feature
       id="org.eclipse.emf.emfstore.test.feature"
       label="EMFStore Tests"
-      version="1.10.0.qualifier"
+      version="2.0.0.qualifier"
       provider-name="Eclipse Modeling Project"
       plugin="org.eclipse.emf.emfstore.branding"
       license-feature="org.eclipse.emf.emfstore.license.feature"
-      license-feature-version="1.10.0.qualifier">
+      license-feature-version="2.0.0.qualifier">
 
    <description url="http://emfstore.org">
       This feature contains all test plugins as well as helper and utility classes to write custom EMFStore tests.
@@ -233,20 +233,6 @@ litigation.
       <import plugin="org.eclipse.emf.emfstore.examplemodel" version="0.0.0" match="compatible"/>
       <import plugin="org.eclipse.emf.edit" version="2.9.0" match="compatible"/>
       <import plugin="org.eclipse.core.runtime"/>
-      <import plugin="org.eclipse.emf.emfstore.client" version="0.0.0" match="greaterOrEqual"/>
-      <import plugin="org.eclipse.emf.emfstore.client.model.edit" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.modelmutator" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.common.model.edit" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.server.model.edit" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.core.resources" version="3.5.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.test.common" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.test.model" version="1.0.0" match="greaterOrEqual"/>
-      <import plugin="org.eclipse.emf.emfstore.client" version="0.0.0" match="compatible"/>
-      <import plugin="org.junit" version="4.11.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.emfstore.examplemodel" version="0.0.0" match="compatible"/>
-      <import plugin="org.eclipse.emf.edit" version="2.9.0" match="compatible"/>
-      <import plugin="org.eclipse.core.runtime"/>
-      <import plugin="org.eclipse.emf.emfstore.client" version="0.0.0" match="greaterOrEqual"/>
    </requires>
 
    <plugin
@@ -295,6 +281,14 @@ litigation.
 
    <plugin
          id="org.eclipse.emf.emfstore.client.conflictdetection.test"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         fragment="true"
+         unpack="false"/>
+
+   <plugin
+         id="org.eclipse.emf.emfstore.client.directory.test"
          download-size="0"
          install-size="0"
          version="0.0.0"

@@ -23,6 +23,7 @@ import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.emfstore.internal.client.importexport.IExportImportController;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
@@ -86,6 +87,7 @@ public class ImportProjectHistoryController extends ServerCall<Void> implements 
 	 */
 	public void execute(File file, IProgressMonitor progressMonitor) throws IOException {
 		final ResourceSetImpl resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.getResource(URI.createFileURI(file.getAbsolutePath()), true);
 		final EList<EObject> directContents = resource.getContents();
 

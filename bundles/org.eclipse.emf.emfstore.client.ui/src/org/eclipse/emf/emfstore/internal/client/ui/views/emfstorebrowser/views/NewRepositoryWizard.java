@@ -139,7 +139,8 @@ public class NewRepositoryWizard extends Wizard implements INewWizard {
 		} else {
 			MessageDialog.openError(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(),
 				Messages.NewRepositoryWizard_Blank_Fields_Title,
-				Messages.NewRepositoryWizard_Blank_Fields_Message);
+				mainPage.hasCertificate() ? Messages.NewRepositoryWizard_Blank_Fields_Message
+					: Messages.NewRepositoryWizard_No_Certificate_Message);
 			return false;
 		}
 		return true;
@@ -154,7 +155,7 @@ public class NewRepositoryWizard extends Wizard implements INewWizard {
 		if (server == null) {
 			// TODO: review or reuse client util
 			server = ESServer.FACTORY.createServer("localhost", 8080, //$NON-NLS-1$
-				KeyStoreManager.DEFAULT_CERTIFICATE);
+				KeyStoreManager.getInstance().getDefaultCertificate());
 		}
 		return server;
 	}

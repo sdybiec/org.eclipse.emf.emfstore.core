@@ -27,7 +27,7 @@ import org.junit.runners.Suite;
 	ObserverBusTest.class,
 	ExtensionRegistryTest.class,
 	ProjectCacheTest.class,
-	ChangePackageUtilTest.class
+	ReadOnlyAccessTest.class
 })
 public class AllCommonTests {
 

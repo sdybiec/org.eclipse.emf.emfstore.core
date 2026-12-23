@@ -12,15 +12,19 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicInteger;
 
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.common.notify.Adapter;
 import org.eclipse.emf.common.notify.AdapterFactory;
+import org.eclipse.emf.common.notify.impl.AdapterImpl;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
@@ -51,8 +55,8 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AdminCon
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.SessionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcAdminConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.xmlrpc.XmlRpcConnectionManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpAdminConnectionManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.WorkspaceImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
@@ -62,8 +66,10 @@ import org.eclipse.emf.emfstore.internal.client.startup.ClientHrefMigrator;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.ESRunnableWrapperProvider;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.observer.ObserverBus;
+import org.eclipse.emf.emfstore.server.ESServerURIUtil;
 import org.eclipse.emf.emfstore.server.model.ESChangePackage;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
@@ -82,19 +88,37 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	private static final String WORKSPACE_INIT_EXT_POINT_ID = "org.eclipse.emf.emfstore.client.workspaceInitObserver"; //$NON-NLS-1$
 
 	/**
-	 * This thread local variable stores the ESWorkspaceProviderImpl associated with this thread.
-	 * different threads may have different instances associated with them. This allows the EMFStore
-	 * client code to provide a separate workspace provider for different threads.This is useful in the
-	 * situation common where the client is a webserver, and different user sessions have different
-	 * threads associated with them. When new threads are started this this threadlocal variable
-	 * is inherited by the newly created thread.
+	 * The workspace bound to each thread. A plain {@link ThreadLocal}, not an inheritable one: a thread created
+	 * while a workspace is bound, such as a pool thread, must not keep that workspace for good. Hand a workspace to
+	 * another thread with {@link #initRunnable(Runnable)} or {@link #bind(ESWorkspaceProviderImpl)}.
 	 */
-	private static final ThreadLocal<ESWorkspaceProviderImpl> WS_THREAD_LOCAL = new InheritableThreadLocal<ESWorkspaceProviderImpl>();
+	private static final ThreadLocal<ESWorkspaceProviderImpl> WS_THREAD_LOCAL = new ThreadLocal<ESWorkspaceProviderImpl>();
+
+	/**
+	 * System property that turns on multi-workspace mode: a thread without a bound workspace then gets an error
+	 * instead of silently getting the default workspace.
+	 */
+	public static final String MULTIPLE_WORKSPACES_PROPERTY = "org.eclipse.emf.emfstore.client.multipleWorkspaces"; //$NON-NLS-1$
+
+	/**
+	 * Prefix of the URI profile segment of a named workspace. The default workspace uses the configured profile,
+	 * such as "default", which never starts with this prefix.
+	 */
+	public static final String NAMED_PROFILE_PREFIX = "named."; //$NON-NLS-1$
+
+	private static volatile Boolean requireBinding;
 
 	private static final String DEFAULT_WORKSPACE_ID = "default"; //$NON-NLS-1$
 
 	private static ESWorkspaceProviderImpl defaultInstance;
 	private String id;
+
+	/** The directory name of a named workspace; <code>null</code> for the default workspace. */
+	private final String directoryName;
+	private volatile boolean initialized;
+	private volatile boolean disposed;
+	private final AtomicInteger holders = new AtomicInteger();
+	private volatile long lastUsed = System.currentTimeMillis();
 
 	private AdminConnectionManager adminConnectionManager;
 	private ConnectionManager connectionManager;
@@ -109,6 +133,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 */
 	public ESWorkspaceProviderImpl() {
 		id = StringUtils.EMPTY;
+		directoryName = null;
 	}
 
 	/**
@@ -120,6 +145,282 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 */
 	public ESWorkspaceProviderImpl(String id) {
 		this.id = id;
+		directoryName = null;
+	}
+
+	/**
+	 * Creates a named workspace that keeps its files in its own directory.
+	 *
+	 * @param id the workspace id
+	 * @param directoryName the directory name derived from the id
+	 */
+	ESWorkspaceProviderImpl(String id, String directoryName) {
+		this.id = id;
+		this.directoryName = directoryName;
+	}
+
+	/**
+	 * Returns the directory name of a named workspace.
+	 *
+	 * @return the directory name, or <code>null</code> for the default workspace
+	 */
+	public String getDirectoryName() {
+		return directoryName;
+	}
+
+	/**
+	 * Returns the profile segment that this workspace's {@code emfstore://workspaces/...} URIs use.
+	 *
+	 * @return the profile
+	 */
+	public String getProfile() {
+		if (directoryName == null) {
+			return ESServerURIUtil.getProfile();
+		}
+		return NAMED_PROFILE_PREFIX + directoryName;
+	}
+
+	/**
+	 * Initializes a named workspace once.
+	 *
+	 * @return <code>false</code> if the workspace has been disposed and cannot be used any more
+	 */
+	synchronized boolean ensureInitialized() {
+		if (disposed) {
+			return false;
+		}
+		if (!initialized) {
+			final ESWorkspaceBinding binding = bind(this);
+			try {
+				initialize();
+				notifyPostWorkspaceInitiators();
+				// BEGIN SUPRESS CATCH EXCEPTION
+			} catch (final RuntimeException e) {
+				// END SURPRESS CATCH EXCEPTION
+				ModelUtil.logException(Messages.ESWorkspaceProviderImpl_WorkspaceInit_Failed, e);
+				disposed = true;
+				WorkspaceLocator.remove(this);
+				throw e;
+			} finally {
+				binding.close();
+			}
+			initialized = true;
+		}
+		touch();
+		return true;
+	}
+
+	/**
+	 * Binds a workspace to the calling thread until the returned binding is closed, which restores the thread's
+	 * previous binding. Use it with try-with-resources around each request or task.
+	 *
+	 * @param provider the workspace to bind, or <code>null</code> to unbind for the scope
+	 * @return the binding
+	 */
+	public static ESWorkspaceBinding bind(ESWorkspaceProviderImpl provider) {
+		final ESWorkspaceProviderImpl previous = WS_THREAD_LOCAL.get();
+		set(provider);
+		if (provider != null) {
+			provider.touch();
+		}
+		return new ESWorkspaceBinding() {
+			private boolean closed;
+
+			public void close() {
+				if (!closed) {
+					closed = true;
+					set(previous);
+				}
+			}
+		};
+	}
+
+	private static void set(ESWorkspaceProviderImpl provider) {
+		if (provider == null) {
+			WS_THREAD_LOCAL.remove();
+		} else {
+			WS_THREAD_LOCAL.set(provider);
+		}
+	}
+
+	/**
+	 * Returns the workspace bound to the calling thread, without falling back to the default workspace.
+	 *
+	 * @return the bound workspace, or <code>null</code>
+	 */
+	public static ESWorkspaceProviderImpl getBoundInstance() {
+		return WS_THREAD_LOCAL.get();
+	}
+
+	/**
+	 * Whether a thread must have a bound workspace. On when the system property
+	 * {@value #MULTIPLE_WORKSPACES_PROPERTY} is <code>true</code>, unless set with
+	 * {@link #setRequireBinding(Boolean)}.
+	 *
+	 * @return <code>true</code> in multi-workspace mode
+	 */
+	public static boolean isRequireBinding() {
+		final Boolean value = requireBinding;
+		if (value != null) {
+			return value;
+		}
+		return Boolean.getBoolean(MULTIPLE_WORKSPACES_PROPERTY);
+	}
+
+	/**
+	 * Overrides the system property {@value #MULTIPLE_WORKSPACES_PROPERTY}.
+	 *
+	 * @param require whether a thread must have a bound workspace, or <code>null</code> to use the property again
+	 */
+	public static void setRequireBinding(Boolean require) {
+		requireBinding = require;
+	}
+
+	/**
+	 * Returns the workspace that owns the given object: the one whose resource set contains it.
+	 *
+	 * @param object a workspace, project space, usersession, server info or model element
+	 * @return the owning workspace, or <code>null</code> if the object is not in a workspace's resource set
+	 */
+	public static ESWorkspaceProviderImpl ownerOf(EObject object) {
+		EObject current = object;
+		while (current != null) {
+			final Resource resource = current.eResource();
+			if (resource != null && resource.getResourceSet() != null) {
+				return ownerOf(resource.getResourceSet());
+			}
+			current = current.eContainer();
+		}
+		return null;
+	}
+
+	/**
+	 * Returns the workspace whose resource set this is.
+	 *
+	 * @param resourceSet the resource set
+	 * @return the owning workspace, or <code>null</code>
+	 */
+	public static ESWorkspaceProviderImpl ownerOf(ResourceSet resourceSet) {
+		if (resourceSet == null) {
+			return null;
+		}
+		for (final Adapter adapter : resourceSet.eAdapters()) {
+			if (adapter instanceof OwnerAdapter) {
+				return ((OwnerAdapter) adapter).provider;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Returns the workspace that owns the given object, or else the calling thread's workspace.
+	 *
+	 * @param object the object
+	 * @return the workspace
+	 */
+	public static ESWorkspaceProviderImpl of(EObject object) {
+		final ESWorkspaceProviderImpl owner = ownerOf(object);
+		return owner != null ? owner : getInstance();
+	}
+
+	/**
+	 * Returns the profile of the workspace that owns the given resource set, or else of the calling thread's
+	 * workspace, or else the default profile.
+	 *
+	 * @param resourceSet the resource set, may be <code>null</code>
+	 * @return the profile
+	 */
+	public static String profileOf(ResourceSet resourceSet) {
+		return profileOrDefault(ownerOf(resourceSet));
+	}
+
+	/**
+	 * Returns the profile of the workspace that owns the given object, or else of the calling thread's workspace,
+	 * or else the default profile.
+	 *
+	 * @param object the object, may be <code>null</code>
+	 * @return the profile
+	 */
+	public static String profileOf(EObject object) {
+		return profileOrDefault(ownerOf(object));
+	}
+
+	private static String profileOrDefault(ESWorkspaceProviderImpl owner) {
+		final ESWorkspaceProviderImpl provider = owner != null ? owner : WS_THREAD_LOCAL.get();
+		return provider != null ? provider.getProfile() : ESServerURIUtil.getProfile();
+	}
+
+	/**
+	 * Marks a workspace's resource set with its owner.
+	 */
+	private static final class OwnerAdapter extends AdapterImpl {
+		private final ESWorkspaceProviderImpl provider;
+
+		OwnerAdapter(ESWorkspaceProviderImpl provider) {
+			this.provider = provider;
+		}
+	}
+
+	/**
+	 * Records that a session uses this workspace. A workspace that a session holds is never disposed by
+	 * {@link WorkspaceLocator#disposeUnused(long)}.
+	 *
+	 * @return this workspace
+	 */
+	public ESWorkspaceProviderImpl retain() {
+		holders.incrementAndGet();
+		touch();
+		return this;
+	}
+
+	/**
+	 * Records that a session no longer uses this workspace. The workspace stays open until
+	 * {@link WorkspaceLocator#disposeUnused(long)} disposes it.
+	 */
+	public void release() {
+		for (;;) {
+			final int current = holders.get();
+			if (current == 0 || holders.compareAndSet(current, current - 1)) {
+				break;
+			}
+		}
+		touch();
+	}
+
+	/**
+	 * Returns how many sessions hold this workspace.
+	 *
+	 * @return the number of sessions
+	 */
+	public int getHolderCount() {
+		return holders.get();
+	}
+
+	/**
+	 * Returns when this workspace was last bound, retained or released.
+	 *
+	 * @return the time in milliseconds
+	 */
+	public long getLastUsed() {
+		return lastUsed;
+	}
+
+	private void touch() {
+		lastUsed = System.currentTimeMillis();
+	}
+
+	/**
+	 * Disposes this workspace if no session holds it and it has not been used for the given time.
+	 *
+	 * @param idleMillis the idle time
+	 * @return <code>true</code> if it was disposed
+	 */
+	synchronized boolean disposeIfUnused(long idleMillis) {
+		if (disposed || holders.get() > 0 || System.currentTimeMillis() - lastUsed < idleMillis) {
+			return false;
+		}
+		dispose();
+		return true;
 	}
 
 	/**
@@ -142,8 +443,12 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 		final ESWorkspaceProviderImpl ws = WS_THREAD_LOCAL.get();
 		return ESRunnableWrapperProvider.getInstance().embedInContext(new Runnable() {
 			public void run() {
-				WS_THREAD_LOCAL.set(ws);
-				runnable.run();
+				final ESWorkspaceBinding binding = bind(ws);
+				try {
+					runnable.run();
+				} finally {
+					binding.close();
+				}
 			}
 		});
 	}
@@ -170,25 +475,41 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 * @return the WorkspaceProvider for this thread
 	 */
 	public static ESWorkspaceProviderImpl getInstance() {
-		if (WS_THREAD_LOCAL.get() == null) {
-			if (defaultInstance == null) {
-				try {
-					defaultInstance = new ESWorkspaceProviderImpl(DEFAULT_WORKSPACE_ID);
-					defaultInstance.initialize();
-					// BEGIN SUPRESS CATCH EXCEPTION
-				} catch (final RuntimeException e) {
-					// END SURPRESS CATCH EXCEPTION
-					ModelUtil.logException(Messages.ESWorkspaceProviderImpl_WorkspaceInit_Failed, e);
-					throw e;
-				}
-
-				// notify post workspace observers
-				defaultInstance.notifyPostWorkspaceInitiators();
-			}
-			return defaultInstance;
+		final ESWorkspaceProviderImpl bound = WS_THREAD_LOCAL.get();
+		if (bound != null) {
+			return bound;
 		}
+		if (isRequireBinding()) {
+			throw new IllegalStateException(MessageFormat.format(
+				"No EMFStore workspace is bound to thread \"{0}\". In multi-workspace mode, bind one with ESWorkspaceProviderImpl.bind(...) or pass work to other threads with initRunnable(...).", //$NON-NLS-1$
+				Thread.currentThread().getName()));
+		}
+		return getDefaultInstance();
+	}
 
-		return WS_THREAD_LOCAL.get();
+	private static synchronized ESWorkspaceProviderImpl getDefaultInstance() {
+		if (defaultInstance == null) {
+			final ESWorkspaceProviderImpl created = new ESWorkspaceProviderImpl(DEFAULT_WORKSPACE_ID);
+			// the default workspace's own init code must find it, also in multi-workspace mode
+			final ESWorkspaceBinding binding = bind(created);
+			try {
+				created.initialize();
+				// BEGIN SUPRESS CATCH EXCEPTION
+			} catch (final RuntimeException e) {
+				// END SURPRESS CATCH EXCEPTION
+				ModelUtil.logException(Messages.ESWorkspaceProviderImpl_WorkspaceInit_Failed, e);
+				binding.close();
+				throw e;
+			}
+			defaultInstance = created;
+			try {
+				// notify post workspace observers
+				created.notifyPostWorkspaceInitiators();
+			} finally {
+				binding.close();
+			}
+		}
+		return defaultInstance;
 	}
 
 	/**
@@ -197,31 +518,30 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 * is created and associated with the calling thread.
 	 *
 	 * @param workspaceProviderId
-	 *            the workspace identifier, usually a session id
-	 * @return the WorkspaceProvider associated this workspaceIdentifier
+	 *            the workspace identifier, for example a user name
+	 * @return the WorkspaceProvider associated this workspaceIdentifier, now bound to the calling thread
 	 */
 	public static ESWorkspaceProviderImpl getInstance(String workspaceProviderId) {
-		if (WorkspaceLocator.hasId(workspaceProviderId)) {
-			return WorkspaceLocator.getWorkspaceById(workspaceProviderId);
-		}
-
-		final ESWorkspaceProviderImpl ws = WorkspaceLocator.createWorkspaceProviderFor(workspaceProviderId);
-		WS_THREAD_LOCAL.set(ws);
+		final ESWorkspaceProviderImpl ws = WorkspaceLocator.getWorkspaceById(workspaceProviderId);
+		// binds the calling thread, as callers expect; prefer bind(...) to scope the binding
+		set(ws);
 		return ws;
 	}
 
 	/**
-	 * removes a workspace that is no longer needed, this also removes the
-	 * threadlocal reference to the workspace from the calling thread.
+	 * Removes a workspace that is no longer needed: unbinds it from the calling thread and disposes it, unless a
+	 * session still holds it (see {@link #retain()}). The workspace's files stay on disk.
 	 *
-	 * @param token
+	 * @param token the workspace id
 	 */
 	public static void removeInstance(String token) {
-		if (WorkspaceLocator.hasId(token)) {
-			WorkspaceLocator.removeWorkspaceProviderFor(token);
+		final ESWorkspaceProviderImpl ws = WorkspaceLocator.find(token);
+		if (ws != null && WS_THREAD_LOCAL.get() == ws) {
+			WS_THREAD_LOCAL.remove();
 		}
-		WS_THREAD_LOCAL.remove();
-
+		if (ws != null) {
+			ws.disposeIfUnused(0);
+		}
 	}
 
 	/**
@@ -237,7 +557,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 * @return the workspace editing domain
 	 */
 	public EditingDomain getEditingDomain() {
-		if (editingDomain == null) {
+		if (editingDomain == null && directoryName == null) {
 			ESWorkspaceProviderImpl.getInstance();
 		}
 		return editingDomain;
@@ -259,25 +579,99 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 *
 	 * @see org.eclipse.emf.emfstore.internal.common.ESDisposable#dispose()
 	 */
-	public void dispose() {
-		if (currentWorkspace != null) {
-			RunESCommand.run(new Callable<Void>() {
-				public Void call() throws Exception {
-					((WorkspaceImpl) currentWorkspace).dispose();
-					return null;
+	public synchronized void dispose() {
+		if (disposed) {
+			return;
+		}
+		final ESWorkspaceBinding binding = bind(this);
+		try {
+			if (currentWorkspace != null) {
+				if (directoryName != null) {
+					logoutSessions();
 				}
-			});
-			currentWorkspace = null;
+				final boolean saveFirst = directoryName != null;
+				RunESCommand.run(new Callable<Void>() {
+					public Void call() throws Exception {
+						if (saveFirst) {
+							// a named workspace is opened again from disk by the user's next session
+							for (final ProjectSpace projectSpace : currentWorkspace.getProjectSpaces()) {
+								projectSpace.save();
+							}
+							currentWorkspace.save();
+						}
+						((WorkspaceImpl) currentWorkspace).dispose();
+						return null;
+					}
+				});
+				if (observerBus != null) {
+					observerBus.unregister(this);
+				}
+				currentWorkspace = null;
+			}
+			if (directoryName != null) {
+				releaseResources();
+			}
+		} finally {
+			binding.close();
+			if (directoryName != null) {
+				// a named workspace is gone for good; the default one can be loaded again
+				disposed = true;
+				WorkspaceLocator.remove(this);
+				if (WS_THREAD_LOCAL.get() == this) {
+					WS_THREAD_LOCAL.remove();
+				}
+			}
 		}
 	}
 
+	private void logoutSessions() {
+		for (final Usersession usersession : new ArrayList<Usersession>(currentWorkspace.getUsersessions())) {
+			if (usersession.getSessionId() == null) {
+				continue;
+			}
+			try {
+				connectionManager.logout(usersession.getSessionId());
+				// BEGIN SUPRESS CATCH EXCEPTION
+			} catch (final Exception e) {
+				// END SURPRESS CATCH EXCEPTION
+				WorkspaceUtil.logWarning("Could not log out a session of workspace " + id, e); //$NON-NLS-1$
+			}
+		}
+	}
+
+	private void releaseResources() {
+		final ResourceSet set = resourceSet;
+		final EditingDomain domain = editingDomain;
+		if (set != null) {
+			RunESCommand.run(new Callable<Void>() {
+				public Void call() throws Exception {
+					for (final Resource resource : new ArrayList<Resource>(set.getResources())) {
+						resource.unload();
+					}
+					set.getResources().clear();
+					return null;
+				}
+			});
+		}
+		if (domain != null && domain.getCommandStack() != null) {
+			domain.getCommandStack().flush();
+		}
+		final ESEditingDomainProvider domainProvider = getDomainProvider();
+		if (domainProvider != null && domain != null) {
+			domainProvider.disposeEditingDomain(domain);
+		}
+		resourceSet = null;
+		editingDomain = null;
+	}
+
 	/**
-	 * Whether the current workspace is disposed.
+	 * Whether this workspace is disposed. A disposed named workspace cannot be used any more; the default workspace
+	 * is loaded again on its next use.
 	 *
 	 * @return {@code true} if the current workspace is disposed, {@code false} otherwise
 	 */
 	public boolean isDisposed() {
-		return currentWorkspace == null;
+		return disposed || currentWorkspace == null;
 	}
 
 	/**
@@ -294,20 +688,31 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 			ESResourceSetProvider.class);
 
 		resourceSet = resourceSetProvider.getResourceSet();
+		resourceSet.eAdapters().add(new OwnerAdapter(this));
 
 		// register an editing domain on the resource
 		setEditingDomain(createEditingDomain(resourceSet));
 
-		final URI workspaceURI = ESClientURIUtil.createWorkspaceURI();
+		final URI workspaceURI = ESClientURIUtil.createWorkspaceURI(getProfile());
 		final Workspace workspace;
 		final Resource resource;
+
+		// finish or discard saves of project spaces that a crash interrupted, before any of their files are read
+		final URI normalizedWorkspaceURI = resourceSet.getURIConverter().normalize(workspaceURI);
+		if (normalizedWorkspaceURI.isFile()) {
+			final File workspaceDirectory = new File(normalizedWorkspaceURI.toFileString()).getAbsoluteFile()
+				.getParentFile();
+			if (workspaceDirectory != null) {
+				AtomicFileGroup.recoverSubdirectories(workspaceDirectory);
+			}
+		}
 
 		if (!resourceSet.getURIConverter().exists(workspaceURI, null)) {
 			workspace = createNewWorkspace(resourceSet, workspaceURI);
 		} else {
 			// hrefs are persisted differently in 1.1+ in comparison to 1.0
 			// migrate, if needed, before loading
-			if (resourceSetProvider instanceof ClientXMIResourceSetProvider) {
+			if (resourceSetProvider instanceof ClientXMIResourceSetProvider && directoryName == null) {
 				if (!new ClientHrefMigrator().migrate()) {
 					throw new RuntimeException(Messages.ESWorkspaceProviderImpl_Migration_Failed);
 				}
@@ -472,7 +877,9 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 * @return the workspace
 	 */
 	public Workspace getInternalWorkspace() {
-
+		if (disposed) {
+			throw new IllegalStateException("The EMFStore workspace " + id + " has been disposed."); //$NON-NLS-1$ //$NON-NLS-2$
+		}
 		if (currentWorkspace == null) {
 			load();
 		}
@@ -518,7 +925,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 		observerBus = new ObserverBus();
 		connectionManager = initConnectionManager();
 		adminConnectionManager = initAdminConnectionManager();
-		sessionManager = new SessionManager();
+		sessionManager = new SessionManager(this);
 		load();
 	}
 
@@ -547,7 +954,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 */
 	private ConnectionManager initConnectionManager() {
 		KeyStoreManager.getInstance().setupKeys();
-		return new XmlRpcConnectionManager();
+		return new HttpConnectionManager();
 	}
 
 	/**
@@ -558,7 +965,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 * @generated NOT
 	 */
 	private AdminConnectionManager initAdminConnectionManager() {
-		return new XmlRpcAdminConnectionManager();
+		return new HttpAdminConnectionManager();
 	}
 
 	private EditingDomain createEditingDomain(ResourceSet resourceSet) {
@@ -724,7 +1131,10 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 *      org.eclipse.core.runtime.IProgressMonitor)
 	 */
 	public void updateCompleted(ESLocalProject project, IProgressMonitor monitor) {
-		flushCommandStack();
+		// with the history kept, the update has already cut it where its undo would be unsafe
+		if (!Configuration.getClientBehavior().isKeepUndoAcrossSync()) {
+			flushCommandStack();
+		}
 	}
 
 	/**
@@ -747,6 +1157,9 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 	 *      org.eclipse.core.runtime.IProgressMonitor)
 	 */
 	public void commitCompleted(ESLocalProject project, ESPrimaryVersionSpec newRevision, IProgressMonitor monitor) {
-		flushCommandStack();
+		// with the history kept, the update has already cut it where its undo would be unsafe
+		if (!Configuration.getClientBehavior().isKeepUndoAcrossSync()) {
+			flushCommandStack();
+		}
 	}
 }

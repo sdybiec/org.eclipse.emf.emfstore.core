@@ -1,0 +1,255 @@
+{
+ "settings": {
+  "stores": "1.9.0,fork,vellum",
+  "elements": 1000,
+  "trials": 5,
+  "warmup": 10,
+  "history": 100,
+  "delay": 0,
+  "bandwidth": 0,
+  "users": 10,
+  "rounds": 20,
+  "pause": 1000,
+  "heap": "2g",
+  "fsync": false
+ },
+ "trials": [
+  {
+   "store": "1.9.0",
+   "trial": 0,
+   "measured": {
+    "10 users": {
+     "millis": 1386,
+     "p95": 18623,
+     "max": 31952,
+     "syncsPerSecond": 1.766888683406194,
+     "retries": 1070,
+     "roundTrips": 225.905,
+     "serverCpuMillis": 314.2,
+     "up": 155610.36,
+     "down": 204370.22
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 0,
+   "measured": {
+    "10 users": {
+     "millis": 64,
+     "p95": 147,
+     "max": 357,
+     "syncsPerSecond": 7.882362703596148,
+     "retries": 0,
+     "roundTrips": 5.52,
+     "serverCpuMillis": 49.849999999999994,
+     "up": 2260.115,
+     "down": 3009.025
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 0,
+   "measured": {
+    "10 users": {
+     "millis": 365,
+     "p95": 840,
+     "max": 1093,
+     "syncsPerSecond": 6.375453007781973,
+     "retries": 0,
+     "roundTrips": 6.79,
+     "serverCpuMillis": 53.00000000000001,
+     "up": 4942.275,
+     "down": 4522.345
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 1,
+   "measured": {
+    "10 users": {
+     "millis": 347,
+     "p95": 896,
+     "max": 1127,
+     "syncsPerSecond": 6.523565758076603,
+     "retries": 0,
+     "roundTrips": 6.81,
+     "serverCpuMillis": 53.75,
+     "up": 4950.175,
+     "down": 4520.18
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 1,
+   "measured": {
+    "10 users": {
+     "millis": 56,
+     "p95": 156,
+     "max": 320,
+     "syncsPerSecond": 7.987098400442393,
+     "retries": 0,
+     "roundTrips": 5.45,
+     "serverCpuMillis": 48.10000000000001,
+     "up": 2246.13,
+     "down": 2999.67
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "1.9.0",
+   "trial": 1,
+   "failed": "u7: SERVER_UNREACHABLE, see /tmp/claude-0/s/418694678381/scratchpad/perf3.UPyw/work/stores-nu2muss4/1.9.0-1/u7.log",
+   "measured": {},
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 2,
+   "measured": {
+    "10 users": {
+     "millis": 289,
+     "p95": 842,
+     "max": 1029,
+     "syncsPerSecond": 6.665201456248909,
+     "retries": 0,
+     "roundTrips": 6.715,
+     "serverCpuMillis": 49.49999999999999,
+     "up": 4887.2,
+     "down": 4478.585
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 2,
+   "measured": {
+    "10 users": {
+     "millis": 55,
+     "p95": 121,
+     "max": 339,
+     "syncsPerSecond": 7.9437355349004575,
+     "retries": 0,
+     "roundTrips": 5.465,
+     "serverCpuMillis": 44.30000000000001,
+     "up": 2245.495,
+     "down": 2992.28
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "1.9.0",
+   "trial": 2,
+   "failed": "u9: SERVER_UNREACHABLE, see /tmp/claude-0/s/418694678381/scratchpad/perf3.UPyw/work/stores-nu2muss4/1.9.0-2/u9.log",
+   "measured": {},
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 3,
+   "measured": {
+    "10 users": {
+     "millis": 257,
+     "p95": 660,
+     "max": 871,
+     "syncsPerSecond": 6.9346886068125,
+     "retries": 0,
+     "roundTrips": 6.675,
+     "serverCpuMillis": 48.2,
+     "up": 4852.755,
+     "down": 4452.945
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 3,
+   "measured": {
+    "10 users": {
+     "millis": 64,
+     "p95": 169,
+     "max": 425,
+     "syncsPerSecond": 7.83072009305074,
+     "retries": 0,
+     "roundTrips": 5.51,
+     "serverCpuMillis": 44.85,
+     "up": 2265.71,
+     "down": 3011.71
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "1.9.0",
+   "trial": 3,
+   "failed": "u5: SERVER_UNREACHABLE, see /tmp/claude-0/s/418694678381/scratchpad/perf3.UPyw/work/stores-nu2muss4/1.9.0-3/u5.log",
+   "measured": {},
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 4,
+   "measured": {
+    "10 users": {
+     "millis": 58,
+     "p95": 125,
+     "max": 662,
+     "syncsPerSecond": 7.971523766917794,
+     "retries": 0,
+     "roundTrips": 5.475,
+     "serverCpuMillis": 45.24999999999999,
+     "up": 2236.835,
+     "down": 3002.285
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 4,
+   "measured": {
+    "10 users": {
+     "millis": 279,
+     "p95": 808,
+     "max": 1056,
+     "syncsPerSecond": 6.758574033281357,
+     "retries": 0,
+     "roundTrips": 6.71,
+     "serverCpuMillis": 46.8,
+     "up": 4883.51,
+     "down": 4475.425
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "1.9.0",
+   "trial": 4,
+   "measured": {
+    "10 users": {
+     "millis": 2202,
+     "p95": 10838,
+     "max": 21278,
+     "syncsPerSecond": 1.9866112344418294,
+     "retries": 1170,
+     "roundTrips": 244.8,
+     "serverCpuMillis": 294.50000000000006,
+     "up": 169018.435,
+     "down": 222751.42
+    }
+   },
+   "orderDiffers": []
+  }
+ ]
+}

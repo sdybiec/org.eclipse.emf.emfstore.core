@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -25,8 +26,11 @@ import java.util.Set;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.command.Command;
+import org.eclipse.emf.common.command.CommandWrapper;
+import org.eclipse.emf.common.command.CompoundCommand;
 import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EObject;
@@ -36,6 +40,8 @@ import org.eclipse.emf.ecore.EStructuralFeature.Setting;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
+import org.eclipse.emf.ecore.util.FeatureMap;
+import org.eclipse.emf.emfstore.client.ESAtomicCommand;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver;
 import org.eclipse.emf.emfstore.client.observer.ESCommitObserver;
@@ -50,11 +56,14 @@ import org.eclipse.emf.emfstore.internal.client.model.changeTracking.notificatio
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.notification.recording.NotificationRecorder;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.MissingCommandException;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
+import org.eclipse.emf.emfstore.internal.client.model.util.CutReferences;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
-import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
+import org.eclipse.emf.emfstore.internal.common.model.impl.NotifiableIdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.IdEObjectCollectionChangeObserver;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.NotificationInfo;
@@ -62,6 +71,8 @@ import org.eclipse.emf.emfstore.internal.common.model.util.SettingWithReferenced
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiReferenceOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ReferenceOperation;
@@ -96,12 +107,22 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	private CompositeOperation compositeOperation;
 
 	private final ProjectSpaceBase projectSpace;
-	private final IdEObjectCollectionImpl collection;
+	private final NotifiableIdEObjectCollectionImpl collection;
 
 	private boolean isRecording;
 	private boolean commandIsRunning;
 
 	private final OperationRecorderConfig config;
+
+	/*
+	 * Set when recording a change failed: the rest of the command, and the notifications of its rollback, are not
+	 * recorded, and the operations recorded for it so far are dropped. The command stack, or the next command,
+	 * resumes recording.
+	 */
+	private volatile boolean failed;
+	private volatile RuntimeException failure;
+	// set while recorded operations are handed on: they may have reached the local changes already
+	private boolean handingOn;
 
 	/**
 	 * Constructor.
@@ -112,7 +133,7 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	// TODO: provide ext. point for rollBackInCaseOfCommandFailure
 	public OperationRecorder(ProjectSpaceBase projectSpace) {
 		this.projectSpace = projectSpace;
-		collection = (IdEObjectCollectionImpl) projectSpace.getProject();
+		collection = (NotifiableIdEObjectCollectionImpl) projectSpace.getProject();
 
 		operations = new ArrayList<AbstractOperation>();
 		observers = new ArrayList<OperationRecorderListener>();
@@ -138,6 +159,55 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *
 	 * @return the operation recorder configuration options
 	 */
+	/**
+	 * Handles an exception from recording a change. Recording stops until {@link #resumeAfterFailure()}, so that
+	 * nothing recorded for the failed command reaches the local changes.
+	 * <p>
+	 * Inside a command the failure goes to the command stack, which rolls the command back if it can. Outside a
+	 * command, or if operations were already handed on, nothing can be rolled back, and the project is marked as
+	 * holding unrecorded changes.
+	 *
+	 * @param e the exception
+	 */
+	private void recordingFailed(RuntimeException e) {
+		WorkspaceUtil.logException("EMFStore could not record a change", e); //$NON-NLS-1$
+		if (!commandIsRunning) {
+			// no command to roll back; the caller of the change gets the exception, as before
+			projectSpace.markUnrecordedChanges(e);
+			throw e;
+		}
+		if (handingOn || !config.isEmitOperationsUponCommandCompletion() || compositeOperation != null) {
+			// some operations may have reached the local changes: a rollback of the model would not match them
+			projectSpace.markUnrecordedChanges(e);
+			if (handingOn) {
+				return;
+			}
+		}
+		if (!failed) {
+			failure = e;
+			failed = true;
+			operations.clear();
+			RecordingFailures.report(this, e);
+		}
+	}
+
+	/**
+	 * Resumes recording after a failure, once the failed command has been rolled back or reported.
+	 */
+	void resumeAfterFailure() {
+		failed = false;
+		failure = null;
+		operations.clear();
+		removedElementsCache.clear();
+	}
+
+	/**
+	 * @return the project space this recorder records for
+	 */
+	ProjectSpaceBase getProjectSpaceBase() {
+		return projectSpace;
+	}
+
 	public OperationRecorderConfig getConfig() {
 		return config;
 	}
@@ -159,6 +229,19 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *      org.eclipse.emf.ecore.EObject)
 	 */
 	public void modelElementAdded(IdEObjectCollection project, EObject modelElement) {
+		if (failed) {
+			return;
+		}
+		try {
+			doModelElementAdded(modelElement);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			recordingFailed(e);
+		}
+	}
+
+	private void doModelElementAdded(EObject modelElement) {
 		// if element was just pasted from clipboard then do nothing
 		// if (this.getModelElementsFromClipboard().contains(modelElement)) {
 		// return;
@@ -205,26 +288,79 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 			crossReferences.removeAll(toRemove);
 		}
 
-		// collect recorded operations and add to create operation
-		final List<ReferenceOperation> recordedOperations = generateCrossReferenceOperations(crossReferences);
+		final Set<EObject> created = new LinkedHashSet<EObject>();
+		final List<AbstractOperation> resultingOperations = createElements(modelElement, created);
 
-		List<AbstractOperation> resultingOperations;
-
-		// check if create element has been deleted during running command, if so do not record a create operation
-		if (commandIsRunning && removedElementsCache.contains(modelElement)) {
-			resultingOperations = new ArrayList<AbstractOperation>(recordedOperations);
-		} else {
-			final CreateDeleteOperation createDeleteOperation = createCreateDeleteOperation(modelElement, false);
-			createDeleteOperation.getSubOperations().addAll(recordedOperations);
-			resultingOperations = new ArrayList<AbstractOperation>();
-			resultingOperations.add(createDeleteOperation);
+		// the references of elements that were in the project before; those of the others are part of their creation
+		final List<SettingWithReferencedElement> remaining = new ArrayList<SettingWithReferencedElement>();
+		for (final SettingWithReferencedElement setting : crossReferences) {
+			if (!created.contains(setting.getSetting().getEObject())
+				&& !created.contains(setting.getReferencedElement())) {
+				remaining.add(setting);
+			}
 		}
+		resultingOperations.addAll(generateCrossReferenceOperations(remaining));
 
 		if (compositeOperation != null) {
 			compositeOperation.getSubOperations().addAll(resultingOperations);
 		} else {
 			bufferOrRecordOperations(resultingOperations);
 		}
+	}
+
+	/**
+	 * Records the elements of a containment tree that were not in the project before the running command. The others are
+	 * moved to their new containers: created again they would be there twice, and references would keep the old ones.
+	 *
+	 * @param root the root of the tree
+	 * @param created is given all created elements
+	 */
+	private List<AbstractOperation> createElements(EObject root, Set<EObject> created) {
+		final List<AbstractOperation> result = new ArrayList<AbstractOperation>();
+		final Set<EObject> elements = new LinkedHashSet<EObject>();
+		elements.add(root);
+		elements.addAll(ModelUtil.getAllContainedModelElements(root, false));
+		for (final EObject element : elements) {
+			if (wasInProject(element)) {
+				if (created.contains(element.eContainer())) {
+					result.addAll(createContainmentOperations(element));
+				}
+			} else if (!created.contains(element.eContainer())) {
+				final Set<EObject> tree = getNewElements(element);
+				created.addAll(tree);
+				final CreateDeleteOperation create = createCreateDeleteOperation(element, false);
+				final List<SettingWithReferencedElement> crossReferences = ModelUtil
+					.collectOutgoingCrossReferences(collection, tree);
+				crossReferences.addAll(collectIngoingCrossReferences(collection, tree));
+				create.getSubOperations().addAll(generateCrossReferenceOperations(crossReferences));
+				result.add(create);
+				if (element != root) {
+					result.addAll(createContainmentOperations(element));
+				}
+			}
+		}
+		return result;
+	}
+
+	private boolean wasInProject(EObject element) {
+		return commandIsRunning && removedElementsCache.contains(element);
+	}
+
+	/** Returns an element with its contents, without what was in the project before. */
+	private Set<EObject> getNewElements(EObject element) {
+		final Set<EObject> result = new LinkedHashSet<EObject>();
+		result.add(element);
+		for (final EObject content : ModelUtil.getAllContainedModelElements(element, false)) {
+			if (result.contains(content.eContainer()) && !wasInProject(content)) {
+				result.add(content);
+			}
+		}
+		return result;
+	}
+
+	private List<ReferenceOperation> createContainmentOperations(EObject element) {
+		return generateCrossReferenceOperations(Collections.singletonList(new SettingWithReferencedElement(
+			((InternalEObject) element.eContainer()).eSetting(element.eContainmentFeature()), element)));
 	}
 
 	private void checkCommandConstraints(EObject modelElement) {
@@ -263,9 +399,44 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		return settings;
 	}
 
+	/** Collects the references of one feature map in one operation, whose entries have their positions in the map. */
+	private void addToFeatureMapOperation(EObject owner, EAttribute map, EReference reference, EObject referenced,
+		Map<Setting, FeatureMapOperation> featureMapOperations, List<ReferenceOperation> result) {
+		FeatureMapOperation operation = null;
+		for (final Map.Entry<Setting, FeatureMapOperation> entry : featureMapOperations.entrySet()) {
+			if (entry.getKey().getEObject() == owner && entry.getKey().getEStructuralFeature() == map) {
+				operation = entry.getValue();
+			}
+		}
+		final Setting setting = ((InternalEObject) owner).eSetting(map);
+		if (operation == null) {
+			operation = NotificationToOperationConverter.createFeatureMapOperation(collection, owner, map);
+			featureMapOperations.put(setting, operation);
+			result.add(operation);
+		}
+		final FeatureMap entries = (FeatureMap) owner.eGet(map);
+		for (int i = 0; i < entries.size(); i++) {
+			if (entries.getEStructuralFeature(i) == reference && entries.getValue(i) == referenced
+				&& !hasIndex(operation.getNewValues(), i)) {
+				NotificationToOperationConverter.addValue(collection, operation, operation.getNewValues(), owner, i,
+					entries.get(i));
+			}
+		}
+	}
+
+	private static boolean hasIndex(List<FeatureMapValue> values, int index) {
+		for (final FeatureMapValue value : values) {
+			if (value.getIndex() == index) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private List<ReferenceOperation> generateCrossReferenceOperations(
 		Collection<SettingWithReferencedElement> crossReferences) {
 		final List<ReferenceOperation> result = new ArrayList<ReferenceOperation>();
+		final Map<Setting, FeatureMapOperation> featureMapOperations = new LinkedHashMap<Setting, FeatureMapOperation>();
 
 		for (final SettingWithReferencedElement setting : crossReferences) {
 			final EObject referencedElement = setting.getReferencedElement();
@@ -278,6 +449,12 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 
 			final EObject eObject = setting.getSetting().getEObject();
 			final EReference reference = (EReference) setting.getSetting().getEStructuralFeature();
+
+			final EAttribute map = FeatureMaps.getStore(eObject, reference);
+			if (map != null) {
+				addToFeatureMapOperation(eObject, map, reference, referencedElement, featureMapOperations, result);
+				continue;
+			}
 
 			if (setting.getSetting().getEStructuralFeature().isMany()) {
 				final int position = ((List<?>) eObject.eGet(reference)).indexOf(referencedElement);
@@ -363,7 +540,7 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 			final AbstractOperation op = converter.convert(n);
 			if (op != null) {
 				ops.add(op);
-			} else {
+			} else if (!FeatureMaps.isFeatureMap(n.getFeature())) {
 				// we should never get here, this would indicate a
 				// consistency error,
 				// n.isValid() should have been false
@@ -402,19 +579,23 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		final List<EObject> allContainedModelElements = ModelUtil.getAllContainedModelElementsAsList(element, false);
 		allContainedModelElements.add(element);
 
-		final Copier copier = new Copier(true, false);
+		final Copier copier = new Copier(true, false) {
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public EObject copy(EObject eObject) {
+				// what was in the project before is moved there, see createElements
+				return eObject != element && wasInProject(eObject) ? null : super.copy(eObject);
+			}
+		};
 		final EObject copiedElement = copier.copy(element);
 		copier.copyReferences();
 
-		final List<EObject> copiedAllContainedModelElements = ModelUtil.getAllContainedModelElementsAsList(
-			copiedElement,
-			false);
-		copiedAllContainedModelElements.add(copiedElement);
-
-		for (int i = 0; i < allContainedModelElements.size(); i++) {
-			final EObject child = allContainedModelElements.get(i);
-
-			final EObject copiedChild = copiedAllContainedModelElements.get(i);
+		for (final EObject child : allContainedModelElements) {
+			final EObject copiedChild = copier.get(child);
+			if (copiedChild == null) {
+				continue;
+			}
 			final ModelElementId childId = collection.getModelElementId(child);
 
 			((CreateDeleteOperationImpl) createDeleteOperation).getEObjectToIdMap().put(copiedChild, childId);
@@ -435,6 +616,19 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *      org.eclipse.emf.ecore.EObject)
 	 */
 	public void modelElementRemoved(IdEObjectCollection project, EObject modelElement) {
+		if (failed) {
+			return;
+		}
+		try {
+			doModelElementRemoved(modelElement);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			recordingFailed(e);
+		}
+	}
+
+	private void doModelElementRemoved(EObject modelElement) {
 		if (isRecording) {
 			if (!commandIsRunning) {
 				handleElementDelete(modelElement);
@@ -476,6 +670,28 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *            whether the completed command is a command inside another one
 	 */
 	public void commandCompleted(Command command, boolean isNestedCommand) {
+		if (failed) {
+			discardCommand(isNestedCommand);
+			return;
+		}
+		try {
+			doCommandCompleted(command, isNestedCommand);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			recordingFailed(e);
+			discardCommand(isNestedCommand);
+		}
+	}
+
+	private void discardCommand(boolean isNestedCommand) {
+		operations.clear();
+		removedElementsCache.clear();
+		collection.clearAllocatedCaches();
+		commandIsRunning = isNestedCommand;
+	}
+
+	private void doCommandCompleted(Command command, boolean isNestedCommand) {
 
 		// means that we have not seen a command start yet
 		// if (currentClipboard == null) {
@@ -512,16 +728,88 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 
 		for (final EObject eObject : new ArrayList<EObject>(cutElements)) {
 			project.addModelElement(eObject);
+			CutReferences.adopted(projectSpace, eObject);
+		}
+		for (final EObject eObject : CutReferences.takeAdoptedAgain(projectSpace)) {
+			if (!collection.contains(eObject)) {
+				project.addModelElement(eObject);
+			}
 		}
 
-		operations = modifyOperations(operations, command);
+		cutReferencesToMissingElements();
+		recordOrderOfRestoredReferences();
 
-		operationsRecorded(operations);
-		removedElementsCache.clear();
+		// hand on a copy: observers of the recorded operations may run commands that record into the buffer
+		List<AbstractOperation> batch = modifyOperations(new ArrayList<AbstractOperation>(operations), command);
+		if (batch.size() > 1 && isAtomic(command)) {
+			// the command's changes win or lose together in a conflict
+			final List<AbstractOperation> single = new ArrayList<AbstractOperation>(1);
+			single.add(createCompositeOperation(batch));
+			batch = single;
+		}
 		operations.clear();
+		removedElementsCache.clear();
+		handingOn = true;
+		try {
+			while (!batch.isEmpty()) {
+				operationsRecorded(batch);
+				batch = new ArrayList<AbstractOperation>(operations);
+				operations.clear();
+			}
+		} finally {
+			handingOn = false;
+		}
 		collection.clearAllocatedCaches();
 
 		commandIsRunning = isNestedCommand;
+	}
+
+	/** Makes the lists that an undone delete got back have the same order where the recorded operations are applied. */
+	private void recordOrderOfRestoredReferences() {
+		final List<CutReferences.RestoredList> restored = CutReferences.takeRestored(projectSpace);
+		if (!isRecording || operations.isEmpty()) {
+			return;
+		}
+		final Set<String> missing = new LinkedHashSet<String>();
+		UndoHistory.collectCreatedOrDeletedIds(createOperations(), missing);
+		for (final CutReferences.RestoredList list : restored) {
+			final ModelElementId owner = collection.getModelElementId(list.getOwner());
+			if (owner == null) {
+				continue;
+			}
+			final EReference reference = list.getReference();
+			@SuppressWarnings("unchecked")
+			final List<EObject> referenced = (List<EObject>) list.getOwner().eGet(reference);
+			final ReferenceOrder order = new ReferenceOrder(owner.getId(), reference, idsOf(list.getBefore()), missing);
+			order.apply(operations);
+			final List<AbstractOperation> moves = new ArrayList<AbstractOperation>();
+			for (final int[] move : order.moveInto(idsOf(referenced))) {
+				moves.add(NotificationToOperationConverter.createMultiReferenceMoveOperation(collection,
+					list.getOwner(), reference, referenced.get(move[1]), move[0], move[1]));
+			}
+			bufferOrRecordOperations(moves);
+		}
+	}
+
+	private List<AbstractOperation> createOperations() {
+		final List<AbstractOperation> result = new ArrayList<AbstractOperation>();
+		for (final AbstractOperation operation : operations) {
+			if (operation instanceof CreateDeleteOperation && !((CreateDeleteOperation) operation).isDelete()) {
+				result.add(operation);
+			}
+		}
+		return result;
+	}
+
+	private List<String> idsOf(List<EObject> elements) {
+		final List<String> result = new ArrayList<String>();
+		for (final EObject element : elements) {
+			final ModelElementId id = collection.getModelElementId(element);
+			if (id != null) {
+				result.add(id.getId());
+			}
+		}
+		return result;
 	}
 
 	private List<AbstractOperation> modifyOperations(List<AbstractOperation> operations, Command command) {
@@ -537,14 +825,17 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 
 		// delete all non containment cross references to other elements
 		for (final EObject modelElement : allEObjects) {
-			for (final EReference reference : modelElement.eClass().getEAllReferences()) {
+			for (final EReference reference : FeatureMaps.getReferences(modelElement)) {
 
 				if (!EClass.class.isInstance(reference.getEType())) {
 					continue;
 				}
 				final EClass eClass = (EClass) reference.getEType();
 
-				if (Map.Entry.class.isAssignableFrom(eClass.getInstanceClass()) && reference.isContainment()
+				// a dynamic class has no instance class
+				final Class<?> instanceClass = eClass.getInstanceClass();
+				if (instanceClass != null && Map.Entry.class.isAssignableFrom(instanceClass)
+					&& reference.isContainment()
 					&& reference.isChangeable()) {
 
 					handleMapEntryDeletion(modelElement, eClass, reference, allEObjects);
@@ -588,10 +879,13 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 			final Set<EObject> referencesToRemove = settingWithElementsToRemove.elementsToRemove;
 
 			if (feature.isMany()) {
+				CutReferences.beforeCut(projectSpace, setting.getEObject(), (EReference) feature, referencesToRemove);
 				@SuppressWarnings("unchecked")
 				final List<EObject> referencedElements = (List<EObject>) setting.getEObject().eGet(feature);
 				referencedElements.removeAll(referencesToRemove);
 			} else {
+				CutReferences.beforeCut(projectSpace, setting.getEObject(), (EReference) feature,
+					Collections.singleton((EObject) setting.getEObject().eGet(feature)));
 				setting.getEObject().eSet(feature, null);
 			}
 		}
@@ -650,6 +944,7 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		// result in unresolved proxies
 		EcoreUtil.resolveAll(modelElement);
 
+		CutReferences.beforeCut(projectSpace, modelElement, reference, mapEntriesToRemove);
 		for (final EObject mapEntryToRemove : mapEntriesToRemove) {
 			mapEntriesEList.remove(mapEntryToRemove);
 			handleElementDelete(mapEntryToRemove);
@@ -669,6 +964,40 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		return null;
 	}
 
+	private void deleteIncomingCrossReferences(Set<EObject> deletedElements) {
+		for (final EObject element : deletedElements) {
+			final Collection<Setting> inverseReferences = projectSpace.findInverseCrossReferences(element);
+			for (final Setting setting : inverseReferences) {
+				final EReference reference = (EReference) setting.getEStructuralFeature();
+				if (!reference.isContainer() && !reference.isContainment() && reference.isChangeable()
+					&& !deletedElements.contains(setting.getEObject())) {
+					CutReferences.beforeCut(projectSpace, setting.getEObject(), reference,
+						Collections.singleton(element));
+				}
+			}
+			ModelUtil.deleteIncomingCrossReferencesToElement(element, inverseReferences, deletedElements);
+		}
+	}
+
+	/**
+	 * Cuts the references an undo or redo set to elements that it did not put back. A command that created and removed
+	 * an element does not do either again, so nothing told of a deletion. Not recorded: other clients never had the
+	 * elements, and so not the references.
+	 */
+	private void cutReferencesToMissingElements() {
+		final Set<EObject> missing = collection.takeMissingElements();
+		if (missing.isEmpty() || !config.isCutOffIncomingCrossReferences()) {
+			return;
+		}
+		final boolean wasRecording = isRecording;
+		isRecording = false;
+		try {
+			deleteIncomingCrossReferences(missing);
+		} finally {
+			isRecording = wasRecording;
+		}
+	}
+
 	private void handleElementDelete(EObject deletedElement) {
 
 		final Set<EObject> allDeletedModelElements = ModelUtil.getAllContainedModelElements(deletedElement,
@@ -677,17 +1006,11 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		deleteOutgoingCrossReferencesOfContainmentTree(allDeletedModelElements);
 
 		if (config.isCutOffIncomingCrossReferences()) {
-			for (final EObject element : allDeletedModelElements) {
-				// delete incoming cross references
-				final Collection<Setting> inverseReferences = projectSpace.findInverseCrossReferences(element);
-				ModelUtil.deleteIncomingCrossReferencesToElement(element,
-					inverseReferences,
-					allDeletedModelElements);
-
-			}
+			deleteIncomingCrossReferences(allDeletedModelElements);
 		}
 
-		if (!isRecording) {
+		if (!isRecording || getDeletedModelElementId(deletedElement) == null) {
+			// without an id it was never in the project, but in an element that had left it
 			return;
 		}
 
@@ -705,12 +1028,20 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		deleteOperation.setModelElement(copiedElement);
 		deleteOperation.setModelElementId(getDeletedModelElementId(deletedElement));
 
+		// what was put into the element after it left the project has no id: other clients never had it
+		for (int i = 0; i < allContainedModelElements.size(); i++) {
+			if (getDeletedModelElementId(allContainedModelElements.get(i)) == null) {
+				EcoreUtil.remove(copiedAllContainedModelElements.get(i));
+			}
+		}
+
 		// sync IDs into Map
 		for (int i = 0; i < allContainedModelElements.size(); i++) {
-			final EObject child = allContainedModelElements.get(i);
 			final EObject copiedChild = copiedAllContainedModelElements.get(i);
-			final ModelElementId childId = getDeletedModelElementId(child); // collection.getDeletedModelElementId(child);
-			((CreateDeleteOperationImpl) deleteOperation).getEObjectToIdMap().put(copiedChild, childId);
+			if (EcoreUtil.isAncestor(copiedElement, copiedChild)) {
+				((CreateDeleteOperationImpl) deleteOperation).getEObjectToIdMap().put(copiedChild,
+					getDeletedModelElementId(allContainedModelElements.get(i)));
+			}
 		}
 
 		deleteOperation.setDelete(true);
@@ -800,6 +1131,8 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		} else if (referenceOperation instanceof SingleReferenceOperation) {
 			final SingleReferenceOperation singleReferenceOperation = (SingleReferenceOperation) referenceOperation;
 			return singleReferenceOperation.getOldValue() != null && singleReferenceOperation.getNewValue() == null;
+		} else if (referenceOperation instanceof FeatureMapOperation) {
+			return ((FeatureMapOperation) referenceOperation).getNewValues().isEmpty();
 		}
 		return false;
 	}
@@ -812,6 +1145,10 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *      java.lang.Exception)
 	 */
 	public void commandFailed(Command command, Exception exception) {
+		if (failed) {
+			discardCommand(false);
+			return;
+		}
 
 		// this is a backup in order to remove obsolete operations. In most
 		// (all?) cases though, the rollback of the
@@ -838,6 +1175,11 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 * @see org.eclipse.emf.emfstore.client.changetracking.ESCommandObserver#commandStarted(org.eclipse.emf.common.command.Command)
 	 */
 	public void commandStarted(Command command) {
+		if (failed) {
+			// nobody rolled back or reported the failed command: its changes may be in the model unrecorded
+			projectSpace.markUnrecordedChanges(failure);
+			resumeAfterFailure();
+		}
 		currentOperationListSize = 0;
 		commandIsRunning = true;
 	}
@@ -912,6 +1254,19 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 	 *      org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection, org.eclipse.emf.ecore.EObject)
 	 */
 	public void notify(Notification notification, IdEObjectCollection collection, EObject modelElement) {
+		if (!isRecording || failed) {
+			return;
+		}
+		try {
+			doNotify(notification, collection, modelElement);
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			recordingFailed(e);
+		}
+	}
+
+	private void doNotify(Notification notification, IdEObjectCollection collection, EObject modelElement) {
 
 		if (!isRecording) {
 			return;
@@ -940,6 +1295,24 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 				bufferOrRecordOperation(ops.get(0));
 			}
 		}
+	}
+
+	/** Whether the command, or a command it wraps or contains, is marked {@link ESAtomicCommand}. */
+	private static boolean isAtomic(Command command) {
+		if (command instanceof ESAtomicCommand) {
+			return true;
+		}
+		if (command instanceof CommandWrapper) {
+			return isAtomic(((CommandWrapper) command).getCommand());
+		}
+		if (command instanceof CompoundCommand) {
+			for (final Command child : ((CompoundCommand) command).getCommandList()) {
+				if (isAtomic(child)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	private CompositeOperation createCompositeOperation(List<AbstractOperation> ops) {

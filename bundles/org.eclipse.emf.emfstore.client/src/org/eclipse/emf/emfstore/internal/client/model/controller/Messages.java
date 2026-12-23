@@ -48,6 +48,7 @@ public final class Messages extends NLS {
 	public static String UpdateController_ChangePackagesRemoved;
 	public static String UpdateController_CheckingForConflicts;
 	public static String UpdateController_ConflictsDetected;
+	public static String UpdateController_UnresolvedConflicts;
 	public static String UpdateController_FetchingChanges;
 	public static String UpdateController_IncomingOperationsNotFullyConsumed;
 	public static String UpdateController_IncomingOperationsOnlyPartlyMatch;

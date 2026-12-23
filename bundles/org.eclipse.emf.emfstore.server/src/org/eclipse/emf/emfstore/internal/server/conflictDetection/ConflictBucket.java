@@ -15,8 +15,13 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 import org.eclipse.emf.emfstore.internal.common.api.APIDelegate;
+import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.server.impl.api.ESConflictImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ContainmentType;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ReferenceOperation;
 import org.eclipse.emf.emfstore.server.ESConflict;
 
 /**
@@ -35,6 +40,7 @@ public class ConflictBucket implements APIDelegate<ESConflict> {
 	private Set<AbstractOperation> acceptedLocalOperations;
 	private boolean isResolved;
 	private Set<AbstractOperation> rejectedRemoteOperations;
+	private Set<ModelElementId> linkedElements;
 
 	/**
 	 * Constructor.
@@ -63,6 +69,62 @@ public class ConflictBucket implements APIDelegate<ESConflict> {
 	/**
 	 * @return the set of my operations
 	 */
+	/**
+	 * Returns the elements this conflict decides together: those whose features its operations change. Resolving
+	 * the conflict accepts or rejects all of its operations, so every one of these elements takes the same side.
+	 * That includes elements a reference operation moves or changes the opposite end of, and every element an
+	 * operation creates or deletes.
+	 *
+	 * @return the ids of the linked elements, in the order the operations name them
+	 */
+	public Set<ModelElementId> getLinkedElements() {
+		if (linkedElements != null) {
+			return linkedElements;
+		}
+		final Set<ModelElementId> result = new LinkedHashSet<ModelElementId>();
+		for (final AbstractOperation operation : myOperations) {
+			addChangedElements(operation, result);
+		}
+		for (final AbstractOperation operation : theirOperations) {
+			addChangedElements(operation, result);
+		}
+		return result;
+	}
+
+	/**
+	 * Sets the elements this conflict decides together, if they do not follow from its operations.
+	 *
+	 * @param linkedElements the ids of the elements
+	 */
+	public void setLinkedElements(Set<ModelElementId> linkedElements) {
+		this.linkedElements = linkedElements;
+	}
+
+	private static void addChangedElements(AbstractOperation operation, Set<ModelElementId> result) {
+		if (operation instanceof CompositeOperation) {
+			for (final AbstractOperation subOperation : ((CompositeOperation) operation).getSubOperations()) {
+				addChangedElements(subOperation, result);
+			}
+			return;
+		}
+		if (operation.getModelElementId() != null) {
+			result.add(operation.getModelElementId());
+		}
+		if (operation instanceof CreateDeleteOperation) {
+			final CreateDeleteOperation createDelete = (CreateDeleteOperation) operation;
+			result.addAll(createDelete.getEObjectToIdMap().values());
+			for (final AbstractOperation subOperation : createDelete.getSubOperations()) {
+				addChangedElements(subOperation, result);
+			}
+		} else if (operation instanceof ReferenceOperation) {
+			final ReferenceOperation reference = (ReferenceOperation) operation;
+			// the referenced elements change too when the reference contains them or has an opposite
+			if (reference.isBidirectional() || reference.getContainmentType() != ContainmentType.NONE) {
+				result.addAll(reference.getOtherInvolvedModelElements());
+			}
+		}
+	}
+
 	public Set<AbstractOperation> getMyOperations() {
 		return myOperations;
 	}

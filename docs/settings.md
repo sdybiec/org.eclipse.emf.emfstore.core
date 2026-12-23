@@ -1,0 +1,75 @@
+# Settings
+
+## Client
+
+Set these as system properties, `-D<name>=<value>`, unless another way is given. *Option* means an attribute of the extension
+point `org.eclipse.emf.emfstore.client.changeRecordingOptions`; if both are set, the option wins.
+
+### Update, merge and undo
+
+| Name | Values | Default | Meaning |
+|---|---|---|---|
+| `emfstore.merge` | `slots`, `operations` | `slots` | `slots` merges by property. `operations` is the merge of 1.x. |
+| `emfstore.merge.order` | `theirs-first`, `mine-first`, `report` | `theirs-first` | What `slots` does if both users reordered a list. |
+| `emfstore.foreignChanges`, option `foreignChanges` | `report`, `strict`, `off` | `report` | What an update does if other code changes the model meanwhile. |
+| `emfstore.keepUndoAcrossSync`, option `keepUndoAcrossSync` | `true`, `false` | `false` | Whether the undo history survives commits and updates. |
+| option `autoSave` | `true`, `false` | `true` | Whether a project is saved after each command. |
+| option `forceCommands` | `true`, `false` | `false` | Whether a change outside a command is an error. |
+
+### Memory
+
+| Name | Values | Default | Meaning |
+|---|---|---|---|
+| `emfstore.inMemoryChangePackage`, option `useInMemoryChangePackage` | `true`, `false` | `false` | Whether pending changes are kept in memory, not in a file. |
+| `emfstore.client.inverseCrossReferenceCache` | `true`, `false` | `true` | Whether an index speeds up finding what refers to an element. Turning it off saves memory and makes deleting slower. |
+
+### Connection
+
+| Name | Values | Default | Meaning |
+|---|---|---|---|
+| `emfstore.connection.http.compression` | `0` to `9` | `6` | gzip level of the client's requests and the server's answers to it. |
+| `emfstore.connection.http.encoding` | `binary`, `xmi` | `binary` | How model objects are sent. `xmi` can be read by people. |
+| `emfstore.connection.http.fileThreshold` | number | `10000` | From how many operations a change package is received into a file. |
+| `emfstore.connection.http.stackSize` | bytes | `1073741824` | Stack of the threads that read and write objects. Raise it for models that are nested extremely deep. |
+| `emfstore.serialization.allow` | patterns | none | Further Java classes to accept as attribute values, such as `com.example.model.*`. Set the same on the server. |
+
+### Several workspaces
+
+| Name | Values | Default | Meaning |
+|---|---|---|---|
+| `org.eclipse.emf.emfstore.client.multipleWorkspaces` | `true`, `false` | `false` | Whether a thread without a workspace gets an error, not the default workspace. |
+
+## Server
+
+Set these in `conf/es.properties`. The file that a new server creates explains the older options, such as LDAP and the
+rights of project administrators.
+
+| Name | Default | Meaning |
+|---|---|---|
+| `emfstore.connection.port` | `8080` | HTTPS port. A system property of this name wins. `emfstore.connection.xmlrpc.port` is read if this is missing. |
+| `emfstore.connection.http.compression` | `6` | A gzip level from `0` to `9` that applies to clients that don't ask for one. A system property of this name wins. |
+| `emfstore.connection.maxrequestsize` | `0`, no limit | Largest request of a logged in user in bytes, after decompression. |
+| `emfstore.serialization.allow` | none | Further Java classes to accept, separated by `;`. |
+| `emfstore.lease.duration` | `30000` | After how many milliseconds a client that disappeared loses its lease. |
+| `emfstore.lease.commitWait` | `120000` | How many milliseconds a plain commit waits for another client's sync. |
+| `emfstore.persistence.version.projectstate.everyxversions` | `50` in a new file | How often the whole project is saved. In between, only changes are. |
+| `emfstore.accesscontrol.authentication.policy` | `spfv` | Where passwords are: `spfv` is a property file, `model` the server's data, or `ldap`. |
+| `emfstore.accesscontrol.authentication.superuser.password` | none | A new password for the super user. The server replaces it with a hash when it starts. |
+| `emfstore.accesscontrol.authentication.delay` | `1000` | For how many milliseconds a user name is blocked after five failed logins in a row. |
+| `emfstore.accesscontrol.session.timeout` | `1800000` | After how many idle milliseconds a session ends. |
+| `emfstore.keystore.alias`, `emfstore.keystore.password` | set by the server | The key in `emfstoreServer.keystore`. |
+
+`-Demfstore.server.fileBasedChangePackage=true` makes the server keep change packages in files, which needs less memory for
+large commits.
+
+## Checks for tests
+
+These find mistakes in EMFStore itself, or in code that uses its internals. They cost time.
+
+| Name | Values | Default | What is checked |
+|---|---|---|---|
+| `emfstore.ids.verify` | `log`, `fail`, `off` | `log` | whether the id held by an element agrees with the index of ids |
+| `emfstore.save.verify` | `off`, `log`, `fail` | `off` | whether a project that wasn't written because nothing changed equals its file |
+| `emfstore.checksum.verify` | `off`, `log`, `fail` | `off` | whether the fast checksum equals the one computed from a copy |
+| `emfstore.merge.verify` | `fail` | not set | whether an update produced exactly the merged version |
+| `emfstore.logDetails` | `true`, `false` | `false` | writes details of changes to the log. These include values from your models. |

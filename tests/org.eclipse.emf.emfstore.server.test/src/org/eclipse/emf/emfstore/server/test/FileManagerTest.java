@@ -31,13 +31,20 @@ import org.eclipse.emf.emfstore.client.test.common.dsl.Add;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
 import org.eclipse.emf.emfstore.client.test.common.util.ProjectUtil;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadStatus;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadStatus.Status;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FileTransferException;
+import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
+import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
 import org.eclipse.emf.emfstore.internal.server.model.FileIdentifier;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.junit.After;
 import org.junit.AfterClass;
@@ -309,5 +316,66 @@ public class FileManagerTest extends TransmissionTests {
 		// status must be cancelled as the file does not exist
 		assertEquals(status2.getStatus(), Status.CANCELLED);
 		assertFalse(transferManager2.getFileInfo(fileIdentifier).isCached());
+	}
+
+	private static FileTransferInformation chunkInformation(String identifier) {
+		final FileIdentifier fileIdentifier = ModelFactory.eINSTANCE.createFileIdentifier();
+		fileIdentifier.setIdentifier(identifier);
+		return new FileTransferInformation(fileIdentifier, 0);
+	}
+
+	private void assertRefused(FileChunk upload, String identifier) throws ESException {
+		final ConnectionManager server = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
+		final SessionId session = getProjectSpace1().getUsersession().getSessionId();
+		final ProjectId project = getProjectSpace1().getProjectId();
+		try {
+			server.downloadFileChunk(session, project, chunkInformation(identifier));
+			fail("read " + identifier); //$NON-NLS-1$
+		} catch (final FileTransferException ex) {
+			// expected
+		}
+		try {
+			server.uploadFileChunk(session, project, upload);
+			fail("wrote " + identifier); //$NON-NLS-1$
+		} catch (final FileTransferException ex) {
+			// expected
+		}
+		final FileIdentifier fileIdentifier = ModelFactory.eINSTANCE.createFileIdentifier();
+		fileIdentifier.setIdentifier(identifier);
+		try {
+			server.deleteFile(session, project, fileIdentifier);
+			fail("deleted " + identifier); //$NON-NLS-1$
+		} catch (final FileTransferException ex) {
+			// expected
+		}
+	}
+
+	/**
+	 * An identifier that leads out of the project's attachments would give a user every file of the server.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void identifiersCannotLeaveTheAttachments() throws Exception {
+		file = new File(ServerConfiguration.getServerHome(), "secret.txt"); //$NON-NLS-1$
+		FileUtils.writeStringToFile(file, "secret"); //$NON-NLS-1$
+		for (final String identifier : new String[] { "../../secret.txt", file.getAbsolutePath(), //$NON-NLS-1$
+			"a/../../../secret.txt", "..\\..\\secret.txt", "..", ".", "", "a\0b" }) { //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
+			assertRefused(new FileChunk(chunkInformation(identifier), true, new byte[] { 1 }), identifier);
+		}
+		assertEquals("secret", FileUtils.readFileToString(file)); //$NON-NLS-1$
+	}
+
+	/**
+	 * A server administrator has access to every project id, also to one that is a path.
+	 *
+	 * @throws ESException if the test fails
+	 */
+	@Test(expected = FileTransferException.class)
+	public void projectIdMustNameAProject() throws ESException {
+		final ProjectId project = ModelFactory.eINSTANCE.createProjectId();
+		project.setId("x/../../conf"); //$NON-NLS-1$
+		ESWorkspaceProviderImpl.getInstance().getConnectionManager().downloadFileChunk(
+			getProjectSpace1().getUsersession().getSessionId(), project, chunkInformation("es.properties")); //$NON-NLS-1$
 	}
 }

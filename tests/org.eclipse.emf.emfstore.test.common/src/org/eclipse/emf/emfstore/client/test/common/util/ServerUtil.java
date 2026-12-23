@@ -22,12 +22,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
+import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
 import org.eclipse.emf.emfstore.client.exceptions.ESServerStartFailedException;
 import org.eclipse.emf.emfstore.client.test.common.mocks.AdminConnectionManagerMock;
 import org.eclipse.emf.emfstore.client.test.common.mocks.ConnectionMock;
@@ -47,9 +48,11 @@ import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.EMFStore;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
+import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.core.EMFStoreImpl;
 import org.eclipse.emf.emfstore.internal.server.exceptions.ConnectionException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.ServerSpace;
@@ -63,6 +66,7 @@ import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.RolesF
 import org.eclipse.emf.emfstore.internal.server.model.dao.ACDAOFacade;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESSessionIdImpl;
 import org.eclipse.emf.emfstore.server.auth.ESAuthenticationControlType;
+import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator.ESHashAndSalt;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.osgi.framework.FrameworkUtil;
 
@@ -161,6 +165,8 @@ public final class ServerUtil {
 			Messages.ServerUtil_Failed_To_Copy_Keystore, Messages.ServerUtil_Keystore_Copied_To_Server_Workspace);
 
 		ServerConfiguration.setProperties(initProperties(properties));
+		hashSuperUserPassword();
+		trustServer();
 		setSuperUser(daoFacadeMock);
 		final AccessControl accessControl = new AccessControl(
 			ESAuthenticationControlType.model,
@@ -173,7 +179,7 @@ public final class ServerUtil {
 			new AdminConnectionManagerMock(daoFacadeMock, accessControl, serverSpace));
 
 		final ESServer createServer = ESServer.FACTORY.createServer("localhost", //$NON-NLS-1$
-			Integer.parseInt(ServerConfiguration.XML_RPC_PORT_DEFAULT),
+			Integer.parseInt(ServerConfiguration.PORT_DEFAULT),
 			KeyStoreManager.DEFAULT_CERTIFICATE);
 
 		return new ServerMock(createServer, emfStore, serverSpace);
@@ -415,6 +421,26 @@ public final class ServerUtil {
 		}
 
 		return null;
+	}
+
+	/* what the real server does when it starts */
+	private static void hashSuperUserPassword() {
+		final Properties properties = ServerConfiguration.getProperties();
+		if (!properties.containsKey(ServerConfiguration.SUPER_USER_PASSWORD_HASH)) {
+			final ESHashAndSalt hashAndSalt = AccessControl.getESPasswordHashGenerator().hashPassword(SUPER);
+			properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD_HASH, hashAndSalt.getHash());
+			properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD_SALT, hashAndSalt.getSalt());
+		}
+	}
+
+	private static void trustServer() throws ESServerStartFailedException {
+		try {
+			KeyStoreManager.getInstance().trustLocalServer(ServerKeyStoreManager.getInstance().getServerCertificate());
+		} catch (final ServerKeyStoreException ex) {
+			throw new ESServerStartFailedException(ex);
+		} catch (final ESCertificateException ex) {
+			throw new ESServerStartFailedException(ex);
+		}
 	}
 
 	private static ServerSpace initServerSpace() {

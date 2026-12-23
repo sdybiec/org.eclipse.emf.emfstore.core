@@ -205,12 +205,64 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	ESRemoteProject shareProject(ESUsersession session, IProgressMonitor monitor) throws ESException;
 
 	/**
+	 * <p>
+	 * Two-way sync: updates the project to the server's head and commits the local changes, as one step
+	 * that no other client's commit can come between. The sync holds the project's lease on the server
+	 * from before the update until the commit; other clients' syncs and commits wait in line, first come
+	 * first served.
+	 * </p>
+	 * <p>
+	 * Conflicts are resolved by the options' update callback while the lease is held, so it must decide
+	 * without asking a person. If the lease cannot be taken in time or is lost, the sync starts again,
+	 * up to the options' attempt limit. Local changes that were not committed stay local.
+	 * </p>
+	 * <p>
+	 * Canceling the monitor while the sync waits in line ends it with an
+	 * {@link org.eclipse.core.runtime.OperationCanceledException}. The monitor is asked on the calling thread.
+	 * </p>
+	 * <p>
+	 * Call it outside any command.
+	 * </p>
+	 *
+	 * @param options the options; {@code null} for the defaults
+	 * @param monitor an {@link IProgressMonitor} to track the sync; may be {@code null}
+	 * @return what the sync did
+	 * @throws ChangeConflictException if a conflict was not resolved
+	 * @throws ESException if the sync failed for any other reason, for example
+	 *             {@link org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException} when the lease
+	 *             could not be taken in any attempt
+	 * @since 2.0
+	 */
+	ESSyncResult sync(ESSyncOptions options, IProgressMonitor monitor) throws ChangeConflictException, ESException;
+
+	/**
 	 * Whether this project has been shared.
 	 *
 	 * @return {@code true}, if the project space has been shared, {@code false} otherwise
 	 */
 	boolean isShared();
 
+	/**
+	 * Whether an update or merge is applying operations to this project. While it is, model changes
+	 * made by other code, for example a listener reacting to a notification, are neither recorded nor
+	 * sent, and the update fails rather than end in a checksum error. A listener that must change the
+	 * model in response should check this and pass its work to {@link #runAfterIncomingChanges(Runnable)}.
+	 *
+	 * @return {@code true} while an update or merge applies operations
+	 * @since 2.0
+	 */
+	boolean isApplyingChanges();
+
+	/**
+	 * Runs work that changes the model once an update has applied incoming changes and reapplied local
+	 * ones. The work runs with change recording on, on the updating thread and inside the update's
+	 * command, so its changes become local changes like any edit. If the work fails, the update is rolled
+	 * back. Outside an update the work runs at once, inside a command.
+	 *
+	 * @param work the work to run
+	 * @since 2.0
+	 */
+	void runAfterIncomingChanges(Runnable work);
 	/**
 	 * Returns the {@link ESUsersession} associated with this project, if any.
 	 *

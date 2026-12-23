@@ -11,10 +11,10 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.server.auth;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.Messages;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.ACUserContainer;
@@ -51,7 +51,7 @@ public class ESSessions {
 	 * Default constructor.
 	 */
 	public ESSessions() {
-		sessionUserMap = new LinkedHashMap<SessionId, ACUserContainer>();
+		sessionUserMap = new ConcurrentHashMap<SessionId, ACUserContainer>();
 	}
 
 	/**

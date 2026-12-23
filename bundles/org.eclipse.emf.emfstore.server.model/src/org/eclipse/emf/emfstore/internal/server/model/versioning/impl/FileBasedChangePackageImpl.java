@@ -17,11 +17,12 @@ import java.io.FileNotFoundException;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import org.apache.commons.io.input.ReversedLinesFileReader;
 import org.eclipse.emf.common.notify.Notification;
@@ -32,16 +33,10 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.impl.ENotificationImpl;
 import org.eclipse.emf.ecore.impl.EObjectImpl;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EObjectContainmentEList;
 import org.eclipse.emf.ecore.util.InternalEList;
-import org.eclipse.emf.ecore.xmi.XMLResource;
-import org.eclipse.emf.ecore.xmi.impl.XMLHelperImpl;
-import org.eclipse.emf.ecore.xmi.impl.XMLSaveImpl;
-import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESFileBasedChangePackageImpl;
@@ -55,6 +50,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.Direction;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.FileBasedOperationIterable;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationEmitter;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationFileWriter;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.XmlTags;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
@@ -84,11 +80,6 @@ import com.google.common.io.Closeables;
  * @generated
  */
 public class FileBasedChangePackageImpl extends EObjectImpl implements FileBasedChangePackage {
-
-	/**
-	 * @generated NOT
-	 */
-	private static final URI VIRTUAL_URI = URI.createURI("virtualResource.xmi"); // $NON-NLS-0$ //$NON-NLS-1$
 
 	/**
 	 * @generated NOT
@@ -126,13 +117,6 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 * @ordered
 	 */
 	protected LogMessage logMessage;
-
-	/**
-	 * Resource loading options.
-	 *
-	 * @generated NOT
-	 */
-	private static Map<Object, Object> resourceOptions;
 
 	/**
 	 * The API representation of this change package.
@@ -173,8 +157,52 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 */
 	protected EList<OperationProxy> operationProxies;
 
-	private int leafSize;
-	private int size;
+	/*
+	 * The operation count of the temp file as it was when last counted or written here. Counting reads the whole
+	 * file, and EMFStore asks for the size often, for example once per recorded command. The count is used only
+	 * while the file still has the same identity, length and modification time, so a write by other code, such as
+	 * restoring a saved copy after a failed update, leads to a recount instead of a wrong answer.
+	 */
+	private volatile Count count;
+
+	/** Counted operations, and the state of the file they were counted in. */
+	private static final class Count {
+		private final FileState file;
+		private final int size;
+		private final int leafSize;
+
+		Count(FileState file, int size, int leafSize) {
+			this.file = file;
+			this.size = size;
+			this.leafSize = leafSize;
+		}
+	}
+
+	/** What identifies a version of a file without reading it. */
+	private static final class FileState {
+		private final String path;
+		private final Object key;
+		private final long length;
+		private final FileTime modified;
+
+		private FileState(String path, Object key, long length, FileTime modified) {
+			this.path = path;
+			this.key = key;
+			this.length = length;
+			this.modified = modified;
+		}
+
+		static FileState of(String path) throws IOException {
+			final BasicFileAttributes attributes = Files.readAttributes(new File(path).toPath(),
+				BasicFileAttributes.class);
+			return new FileState(path, attributes.fileKey(), attributes.size(), attributes.lastModifiedTime());
+		}
+
+		boolean sameAs(FileState other) {
+			return other != null && path.equals(other.path) && length == other.length
+				&& modified.equals(other.modified) && (key == null ? other.key == null : key.equals(other.key));
+		}
+	}
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -507,26 +535,30 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	public void add(AbstractOperation op) {
 
 		final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-		final Resource resource = createVirtualResource();
-		resource.getContents().add(op);
 
 		Optional<RandomAccessFile> maybeRandomAccessFile = Optional.absent();
 
 		try {
-			outputStream.write(asBytes(XmlTags.OPERATIONS_START_TAG + XmlTags.NEWLINE));
+			OperationFileWriter.writeOperation(outputStream, op);
 
-			final XMLHelperImpl helper = new XMLHelperImpl((XMLResource) resource);
-			final XMLSaveImpl save = new XMLSaveImpl(helper);
-			save.save((XMLResource) resource, outputStream, resourceOptions());
-			// resource.save(outputStream, resourceOptions());
-
-			outputStream.write(asBytes(XmlTags.OPERATIONS_END_TAG + XmlTags.NEWLINE));
-
-			final RandomAccessFile randomAccessFile = new RandomAccessFile(getTempFilePath(), "rw"); //$NON-NLS-1$
+			final String path = getTempFilePath();
+			final Count before = count;
+			final boolean counted = before != null && before.file.sameAs(FileState.of(path));
+			count = null;
+			final RandomAccessFile randomAccessFile = new RandomAccessFile(path, "rw"); //$NON-NLS-1$
 			maybeRandomAccessFile = Optional.of(randomAccessFile);
 			randomAccessFile.skipBytes((int) (randomAccessFile.length() - asBytes(XmlTags.CHANGE_PACKAGE_END).length));
 			randomAccessFile.write(outputStream.toByteArray());
 			randomAccessFile.write(asBytes(XmlTags.CHANGE_PACKAGE_END));
+			randomAccessFile.close();
+			maybeRandomAccessFile = Optional.absent();
+			if (counted) {
+				final int[] added = new int[2];
+				for (final String line : new String(outputStream.toByteArray()).split("\n")) { //$NON-NLS-1$
+					tally(line, added);
+				}
+				count = new Count(FileState.of(path), before.size + added[0], before.leafSize + added[1]);
+			}
 		} catch (final IOException e) {
 			// ESException not available
 			throw new IllegalStateException(e);
@@ -616,31 +648,8 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 *
 	 * @generated NOT
 	 */
-	private static Map<Object, Object> resourceOptions() {
-		if (resourceOptions == null) {
-			resourceOptions = new LinkedHashMap<Object, Object>();
-			resourceOptions.put(XMLResource.OPTION_DECLARE_XML, Boolean.FALSE);
-			resourceOptions.put(XMLResource.OPTION_RECORD_ANY_TYPE_NAMESPACE_DECLARATIONS, Boolean.TRUE);
-		}
-		return resourceOptions;
-	}
-
-	/**
-	 *
-	 * @generated NOT
-	 */
 	private static byte[] asBytes(String s) {
 		return s.getBytes();
-	}
-
-	/**
-	 *
-	 * @generated NOT
-	 */
-	private static Resource createVirtualResource() {
-		final ResourceSet resourceSet = new ResourceSetImpl();
-		resourceSet.setResourceFactoryRegistry(new ResourceFactoryRegistry());
-		return resourceSet.createResource(VIRTUAL_URI);
 	}
 
 	/**
@@ -650,8 +659,7 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 * @generated NOT
 	 */
 	public int size() {
-		computeSize();
-		return size;
+		return count().size;
 	}
 
 	/**
@@ -671,8 +679,7 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 * @generated NOT
 	 */
 	public boolean isEmpty() {
-		computeSize();
-		return size == 0;
+		return size() == 0;
 	}
 
 	/**
@@ -683,28 +690,55 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 */
 	public List<AbstractOperation> removeAtEnd(int n) {
 		final List<AbstractOperation> ops = new ArrayList<AbstractOperation>();
+		if (n <= 0) {
+			return ops;
+		}
+		final String path = getTempFilePath();
+		Count before = count;
+		count = null;
 		final Optional<ReversedLinesFileReader> maybeReversedReader = Optional.absent();
 		RandomAccessFile raf = null;
 		OperationEmitter operationEmitter = null;
 
 		try {
-			operationEmitter = new OperationEmitter(Direction.Backward, new File(getTempFilePath()));
+			if (before != null && !before.file.sameAs(FileState.of(path))) {
+				before = null;
+			}
+			operationEmitter = new OperationEmitter(Direction.Backward, new File(path));
+			// Read one operation per step, from the end: the emitter's offset then marks where the
+			// last removed operation starts. Reading once and adding it n times returned the same
+			// operation n times and removed only one.
 			int counter = n;
-			AbstractOperation operation;
-			final Optional<AbstractOperation> maybeOperation = operationEmitter.tryEmit();
-
-			while (counter > 0 && maybeOperation.isPresent()) {
-				operation = maybeOperation.get();
-				ops.add(operation);
+			while (counter > 0) {
+				final Optional<AbstractOperation> maybeOperation = operationEmitter.tryEmit();
+				if (!maybeOperation.isPresent()) {
+					break;
+				}
+				ops.add(maybeOperation.get());
 				counter -= 1;
 			}
 
-			raf = new RandomAccessFile(getTempFilePath(), "rw"); //$NON-NLS-1$
+			raf = new RandomAccessFile(path, "rw"); //$NON-NLS-1$
 			final long skip = operationEmitter.getOffset();
+			// count what is cut off, line by line as a recount would, to keep the count without reading the rest
+			final int[] removed = new int[2];
+			if (before != null) {
+				raf.seek(skip);
+				final byte[] cut = new byte[(int) (raf.length() - skip)];
+				raf.readFully(cut);
+				for (final String line : new String(cut).split("\\n")) { //$NON-NLS-1$
+					tally(line, removed);
+				}
+			}
 			raf.seek(skip);
 			final byte[] bytes = asBytes(XmlTags.NEWLINE + XmlTags.CHANGE_PACKAGE_END);
 			raf.write(bytes);
 			raf.setLength(skip + bytes.length);
+			raf.close();
+			raf = null;
+			if (before != null) {
+				count = new Count(FileState.of(path), before.size - removed[0], before.leafSize - removed[1]);
+			}
 
 			return ops;
 
@@ -731,6 +765,7 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 * @generated NOT
 	 */
 	public void clear() {
+		count = null;
 		Optional<RandomAccessFile> maybeRandomAccessFile = Optional.absent();
 		try {
 			final RandomAccessFile randomAccessFile = new RandomAccessFile(getTempFilePath(), "rw"); //$NON-NLS-1$
@@ -799,40 +834,45 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	 * @generated NOT
 	 */
 	public int leafSize() {
-		computeSize();
-		return size + leafSize;
+		final Count current = count();
+		return current.size + current.leafSize;
 	}
 
-	private void computeSize() {
-		Optional<ReversedLinesFileReader> maybeReversedReader = Optional.absent();
-		int size = 0;
-		int leafSize = 0;
+	private Count count() {
+		final String path = getTempFilePath();
 		try {
-			final ReversedLinesFileReader reversedReader = new ReversedLinesFileReader(new File(getTempFilePath()));
-			maybeReversedReader = Optional.of(reversedReader);
-			String line;
-			while ((line = reversedReader.readLine()) != null) {
-				if (line.contains(XmlTags.OPERATIONS_END_TAG)) {
-					size += 1;
-				} else if (line.contains(XmlTags.SUB_OPERATIONS_END_TAG)) {
-					leafSize += 1;
-				}
+			final FileState state = FileState.of(path);
+			final Count current = count;
+			if (current != null && current.file.sameAs(state)) {
+				return current;
 			}
+			final int[] counted = new int[2];
+			final ReversedLinesFileReader reader = new ReversedLinesFileReader(new File(path));
+			try {
+				String line;
+				while ((line = reader.readLine()) != null) {
+					tally(line, counted);
+				}
+			} finally {
+				reader.close();
+			}
+			// if the file changed while it was read, the next call finds a different state and counts again
+			final Count fresh = new Count(state, counted[0], counted[1]);
+			count = fresh;
+			return fresh;
 		} catch (final IOException ex) {
 			// ESException not available
 			throw new IllegalStateException(ex);
-		} finally {
-			if (maybeReversedReader.isPresent()) {
-				try {
-					maybeReversedReader.get().close();
-				} catch (final IOException ex) {
-					ModelUtil.logException(ex);
-				}
-			}
 		}
+	}
 
-		this.leafSize = leafSize;
-		this.size = size;
+	/** Counts an operation or sub-operation end tag, a line at a time, as EMFStore's file readers do. */
+	private static void tally(String line, int[] counts) {
+		if (line.contains(XmlTags.OPERATIONS_END_TAG)) {
+			counts[0] += 1;
+		} else if (line.contains(XmlTags.SUB_OPERATIONS_END_TAG)) {
+			counts[1] += 1;
+		}
 	}
 
 	/**
@@ -962,7 +1002,7 @@ public class FileBasedChangePackageImpl extends EObjectImpl implements FileBased
 	public void save() throws IOException {
 		final File tempFile = new File(getTempFilePath());
 		final File filePath = new File(getFilePath());
-		FileUtil.copyFile(tempFile, filePath);
+		AtomicFileGroup.copy(tempFile, filePath);
 	}
 
 	/**

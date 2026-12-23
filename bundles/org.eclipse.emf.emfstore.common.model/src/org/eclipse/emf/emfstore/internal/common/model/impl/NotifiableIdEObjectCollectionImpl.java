@@ -54,6 +54,9 @@ public abstract class NotifiableIdEObjectCollectionImpl extends IdEObjectCollect
 
 	private EObjectChangeNotifier changeNotifier;
 
+	// referenced during an undo or redo while they were not in the collection
+	private final Set<EObject> awaitedElements = new LinkedHashSet<EObject>();
+
 	/**
 	 * Constructor.
 	 */
@@ -80,6 +83,14 @@ public abstract class NotifiableIdEObjectCollectionImpl extends IdEObjectCollect
 		super(xmiResource);
 		initObservers();
 		changeNotifier = new EObjectChangeNotifier(this, xmiResource);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	@Override
+	public boolean isModificationCounted() {
+		return changeNotifier != null;
 	}
 
 	/**
@@ -116,6 +127,32 @@ public abstract class NotifiableIdEObjectCollectionImpl extends IdEObjectCollect
 		if (resource != null && resource != eResource()) {
 			resource.getContents().remove(eObject);
 		}
+	}
+
+	/**
+	 * Notes that an undo or redo set a reference to an element that is not in the collection. It normally puts the
+	 * element back later.
+	 *
+	 * @param eObject the referenced element
+	 */
+	public void addAwaitedElement(EObject eObject) {
+		awaitedElements.add(eObject);
+	}
+
+	/**
+	 * Returns the elements that an undo or redo referred to but did not put back, once.
+	 *
+	 * @return the elements that are still not in the collection
+	 */
+	public Set<EObject> takeMissingElements() {
+		final Set<EObject> result = new LinkedHashSet<EObject>();
+		for (final EObject element : awaitedElements) {
+			if (!contains(element)) {
+				result.add(element);
+			}
+		}
+		awaitedElements.clear();
+		return result;
 	}
 
 	/**

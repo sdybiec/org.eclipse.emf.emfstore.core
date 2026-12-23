@@ -18,6 +18,7 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.emfstore.client.provider.ESAbstractClientURIConverter;
 import org.eclipse.emf.emfstore.internal.client.importexport.impl.ExportImportDataUnits;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 
 /**
  * The default URI converter of EMFStore Client. Normalizes EMFStore URIs to file URIs.
@@ -49,29 +50,57 @@ public class XMIClientURIConverter extends ESAbstractClientURIConverter {
 
 	@Override
 	protected URI normalizeWorkspaceURI(String profile) {
-		return URI.createFileURI(Configuration.getFileInfo().getWorkspaceDirectory() + "workspace.ucw"); //$NON-NLS-1$
+		return URI.createFileURI(getWorkspaceDirectory(profile) + "workspace.ucw"); //$NON-NLS-1$
 	}
 
 	@Override
 	protected URI normalizeProjectURI(String profile, String projectId) {
-		return URI.createFileURI(getProjectSpaceDirectory(projectId)
+		return URI.createFileURI(getProjectSpaceDirectory(profile, projectId)
 			+ projectFragmentFileName + projectFragmentExtension);
 	}
 
 	@Override
 	protected URI normalizeOperationsURI(String profile, String projectId) {
-		return URI.createFileURI(getProjectSpaceDirectory(projectId)
+		return URI.createFileURI(getProjectSpaceDirectory(profile, projectId)
 			+ localChangePackageFileName + localChangePackageExtension);
 	}
 
 	@Override
 	protected URI normalizeProjectSpaceURI(String profile, String projectId) {
-		return URI.createFileURI(getProjectSpaceDirectory(projectId)
+		return URI.createFileURI(getProjectSpaceDirectory(profile, projectId)
 			+ projectSpaceFileName + projectSpaceFileExtension);
 	}
 
-	private String getProjectSpaceDirectory(String projectId) {
-		return Configuration.getFileInfo().getWorkspaceDirectory()
+	/**
+	 * Returns the directory of a workspace. The default workspace uses the configured workspace directory; a named
+	 * workspace (profile {@value ESWorkspaceProviderImpl#NAMED_PROFILE_PREFIX}&lt;name&gt;) uses the subdirectory
+	 * &lt;name&gt; of it, which {@link org.eclipse.emf.emfstore.internal.client.model.WorkspaceLocator#toDirectoryName}
+	 * made safe.
+	 *
+	 * @param profile the profile segment of the workspace's URIs
+	 * @return the directory, ending with a separator
+	 */
+	public static String getWorkspaceDirectory(String profile) {
+		final String root = Configuration.getFileInfo().getWorkspaceDirectory();
+		if (profile == null || !profile.startsWith(ESWorkspaceProviderImpl.NAMED_PROFILE_PREFIX)) {
+			return root;
+		}
+		final String name = profile.substring(ESWorkspaceProviderImpl.NAMED_PROFILE_PREFIX.length());
+		if (name.length() == 0 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf('.') >= 0) {
+			throw new IllegalArgumentException("Not a valid workspace directory name: " + name); //$NON-NLS-1$
+		}
+		return root + name + File.separatorChar;
+	}
+
+	/**
+	 * Returns the directory of a project space.
+	 *
+	 * @param profile the profile segment of the workspace's URIs
+	 * @param projectId the project space id
+	 * @return the directory, ending with a separator
+	 */
+	public static String getProjectSpaceDirectory(String profile, String projectId) {
+		return getWorkspaceDirectory(profile)
 			+ PROJECT_SAPCE_DIRECTORY_PREFIX + projectId
 			+ File.separatorChar;
 	}

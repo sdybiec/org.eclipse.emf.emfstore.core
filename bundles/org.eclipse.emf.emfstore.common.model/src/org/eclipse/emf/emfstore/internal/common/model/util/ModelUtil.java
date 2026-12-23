@@ -15,6 +15,7 @@ package org.eclipse.emf.emfstore.internal.common.model.util;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -29,6 +30,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Platform;
@@ -53,6 +56,7 @@ import org.eclipse.emf.ecore.resource.URIConverter;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.emfstore.common.ESResourceSetProvider;
@@ -62,6 +66,8 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPointException;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESPriorityComparator;
 import org.eclipse.emf.emfstore.common.model.ESSingletonIdResolver;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
+import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
+import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
 import org.eclipse.emf.emfstore.internal.common.model.AssociationClassElement;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
@@ -93,6 +99,14 @@ public final class ModelUtil {
 	 * Constant that may be used in case no checksum computation has taken place.
 	 */
 	public static final long NO_CHECKSUM = -1;
+
+	/**
+	 * The system property choosing whether checksums computed directly from a project are compared with those of a
+	 * copy of it: {@code off} (the default), {@code log} or {@code fail}. The check makes them slower than the copy.
+	 */
+	public static final String VERIFY_CHECKSUM_PROPERTY = "emfstore.checksum.verify"; //$NON-NLS-1$
+
+	private static final AtomicLong CHECKSUM_COPIES = new AtomicLong();
 
 	/**
 	 * URI used to serialize EObject with the model util.
@@ -367,6 +381,46 @@ public final class ModelUtil {
 	}
 
 	private static long computeChecksumInternal(EObject eObject, boolean sort) throws SerializationException {
+		if (eObject instanceof ProjectImpl) {
+			final Long checksum = ProjectChecksum.compute((ProjectImpl) eObject, sort, getChecksumSaveOptions());
+			if (checksum != null) {
+				verifyChecksum(checksum, eObject, sort);
+				return checksum;
+			}
+			CHECKSUM_COPIES.incrementAndGet();
+		}
+		return computeChecksumOfCopy(eObject, sort);
+	}
+
+	/**
+	 * Compares a checksum computed without a copy with that of a copy, if {@link #VERIFY_CHECKSUM_PROPERTY} says so.
+	 */
+	private static void verifyChecksum(long checksum, EObject eObject, boolean sort) throws SerializationException {
+		final String mode = System.getProperty(VERIFY_CHECKSUM_PROPERTY, "off"); //$NON-NLS-1$
+		if ("off".equals(mode)) { //$NON-NLS-1$
+			return;
+		}
+		final long expected = computeChecksumOfCopy(eObject, sort);
+		if (checksum != expected) {
+			final String message = "Checksum " + checksum + " differs from that of a copy, " + expected; //$NON-NLS-1$ //$NON-NLS-2$
+			if ("fail".equals(mode)) { //$NON-NLS-1$
+				throw new IllegalStateException(message);
+			}
+			logError(message);
+		}
+	}
+
+	/**
+	 * Returns how many checksums of projects in this JVM took a copy of the project, which more than doubles the time,
+	 * because of something in the model that {@link ProjectChecksum} does not cover.
+	 *
+	 * @return the number of checksums
+	 */
+	public static long getChecksumCopyCount() {
+		return CHECKSUM_COPIES.get();
+	}
+
+	private static long computeChecksumOfCopy(EObject eObject, boolean sort) throws SerializationException {
 		final ResourceSetImpl resourceSetImpl = new ResourceSetImpl();
 		// TODO: do we need to instantiate the factory registry each time?
 		resourceSetImpl.setResourceFactoryRegistry(new ResourceFactoryRegistry());
@@ -456,9 +510,11 @@ public final class ModelUtil {
 			resourceLoadOptions.put(XMLResource.OPTION_ENCODING, CommonUtil.getEncoding());
 			resourceLoadOptions.put(XMLResource.OPTION_CONFIGURATION_CACHE, Boolean.TRUE);
 		}
-		// force re-init name-to-feature map
-		resourceLoadOptions.put(XMLResource.OPTION_USE_XML_NAME_TO_FEATURE_MAP, new HashMap());
-		return resourceLoadOptions;
+		// A copy with its own name-to-feature map: XMLHandler fills that map as a cache while loading, so one map
+		// shared by two threads loading at once (two workspaces, or a client and the server) corrupts both loads.
+		final Map<Object, Object> optionsCopy = new LinkedHashMap<Object, Object>(resourceLoadOptions);
+		optionsCopy.put(XMLResource.OPTION_USE_XML_NAME_TO_FEATURE_MAP, new HashMap());
+		return optionsCopy;
 	}
 
 	/**
@@ -509,7 +565,11 @@ public final class ModelUtil {
 			checksumSaveOptions = saveOptions;
 		}
 
-		return checksumSaveOptions;
+		// A copy with its own lookup table: XMLSaveImpl fills the table as a cache while saving, so a
+		// table shared by two threads computing checksums at once corrupts both serializations.
+		final Map<Object, Object> optionsCopy = new LinkedHashMap<Object, Object>(checksumSaveOptions);
+		optionsCopy.put(XMLResource.OPTION_USE_CACHED_LOOKUP_TABLE, new ArrayList<Object>());
+		return optionsCopy;
 	}
 
 	/**
@@ -866,7 +926,10 @@ public final class ModelUtil {
 			final TreeIterator<EObject> it = project.eAllContents();
 			while (it.hasNext()) {
 				final EObject obj = it.next();
-				final String id = xmiResource.getID(obj);
+				String id = xmiResource.getID(obj);
+				if (id == null && FeatureMaps.isSavedInContainer(obj)) {
+					id = deriveUnsavedId(obj, eObjectToIdMap.get(obj.eContainer()));
+				}
 				if (id != null) {
 					eObjectToIdMap.put(obj, id);
 					idToEObjectMap.put(id, obj);
@@ -881,6 +944,40 @@ public final class ModelUtil {
 		}
 
 		return (T) eObject;
+	}
+
+	/**
+	 * Returns the id of an element that was saved without one. EMFStore 1.x didn't save the ids of elements in feature
+	 * maps and below them. With a new id at each load, the server and its clients would know such an element by different
+	 * ids, and its changes would not reach the others. So the id follows from the container's id and the position in it,
+	 * which are the same everywhere. The next save keeps it.
+	 *
+	 * @param element
+	 *            the element
+	 * @param containerId
+	 *            the id of its container, or <code>null</code> if that has none
+	 * @return the id, or <code>null</code> if the container has none
+	 */
+	public static String deriveUnsavedId(EObject element, String containerId) {
+		if (containerId == null) {
+			return null;
+		}
+		final EObject container = element.eContainer();
+		final EStructuralFeature feature = element.eContainingFeature();
+		final EStructuralFeature store = FeatureMaps.getStore(container, feature);
+		int index = 0;
+		if (store != null) {
+			for (final FeatureMap.Entry entry : (FeatureMap) container.eGet(store)) {
+				if (entry.getValue() == element) {
+					break;
+				}
+				index++;
+			}
+		} else if (feature.isMany()) {
+			index = ((List<?>) container.eGet(feature)).indexOf(element);
+		}
+		final String position = containerId + '/' + (store == null ? feature : store).getName() + '.' + index;
+		return '_' + UUID.nameUUIDFromBytes(position.getBytes(StandardCharsets.UTF_8)).toString();
 	}
 
 	/**
@@ -933,6 +1030,7 @@ public final class ModelUtil {
 	public static void saveEObjectToResource(List<? extends EObject> eObjects, URI resourceURI,
 		Map<Object, Object> options) throws IOException {
 		final ResourceSet resourceSet = new ResourceSetImpl();
+		FeatureMapResource.register(resourceSet);
 		final Resource resource = resourceSet.createResource(resourceURI);
 		final EList<EObject> contents = resource.getContents();
 
@@ -1171,7 +1269,7 @@ public final class ModelUtil {
 					continue;
 				}
 
-				if (!containee.eContainingFeature().isTransient() || includeTransientContainments) {
+				if (includeTransientContainments || FeatureMaps.isSavedInContainer(containee)) {
 					final Set<EObject> elements = getAllContainedModelElements(containee, includeTransientContainments,
 						ignoreSingletonDatatypes);
 					result.add(containee);
@@ -1219,8 +1317,8 @@ public final class ModelUtil {
 		final List<EObject> result = new ArrayList<EObject>();
 		while (it.hasNext()) {
 			final EObject containee = it.next();
-			if (containee.eContainingFeature() != null && !containee.eContainingFeature().isTransient()
-				|| includeTransientContainments) {
+			if (includeTransientContainments
+				|| containee.eContainingFeature() != null && FeatureMaps.isSavedInContainer(containee)) {
 				result.add(containee);
 			}
 		}
@@ -1310,7 +1408,7 @@ public final class ModelUtil {
 
 		for (final EObject currentElement : modelElements) {
 
-			for (final EReference reference : currentElement.eClass().getEAllReferences()) {
+			for (final EReference reference : FeatureMaps.getReferences(currentElement)) {
 				final EClassifier eType = reference.getEType();
 				// sanity checks
 				if (reference.isContainer() || reference.isContainment() || !reference.isChangeable()

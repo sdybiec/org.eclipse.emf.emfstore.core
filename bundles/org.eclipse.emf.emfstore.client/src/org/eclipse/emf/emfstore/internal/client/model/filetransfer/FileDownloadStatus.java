@@ -40,7 +40,7 @@ public final class FileDownloadStatus {
 	private final Observable cancelledObservable = new Obs();
 
 	private final FileTransferStatistics statistics = new FileTransferStatistics(this);
-	private Status status;
+	private volatile Status status;
 	private File transferredFile;
 	private final FileIdentifier id;
 	private Exception exception;
@@ -90,6 +90,8 @@ public final class FileDownloadStatus {
 	 * Constant signaling "not available".
 	 */
 	public static final int NOT_AVAILABLE = -1;
+
+	private static final long WAIT_INTERVAL_MILLIS = 500;
 
 	/**
 	 * Returns the identifier of the file to be downloaded.
@@ -174,6 +176,10 @@ public final class FileDownloadStatus {
 		});
 	}
 
+	private boolean isTransferEnded() {
+		return status == Status.FINISHED || status == Status.FAILED || status == Status.CANCELLED;
+	}
+
 	/**
 	 * Returns true if the transfer is finished.
 	 *
@@ -255,9 +261,15 @@ public final class FileDownloadStatus {
 			addTransferCancelledObserver(observer);
 			try {
 				synchronized (observer) {
-					observer.wait();
+					// Check the status again under the lock: the transfer may have ended before the
+					// observers were added, in which case their notification came before this wait.
+					// The timeout covers a status change between the check and the wait.
+					while (!isTransferEnded()) {
+						observer.wait(WAIT_INTERVAL_MILLIS);
+					}
 				}
 			} catch (final InterruptedException e) {
+				Thread.currentThread().interrupt();
 				throw new FileTransferException(Messages.FileDownloadStatus_BlockedGetInitFailed, e);
 			}
 		}

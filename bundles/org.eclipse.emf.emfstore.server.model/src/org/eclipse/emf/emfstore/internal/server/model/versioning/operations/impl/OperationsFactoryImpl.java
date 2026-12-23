@@ -23,6 +23,8 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Attr
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ContainmentType;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.ModelElementGroup;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeMoveOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiAttributeOperation;
@@ -111,6 +113,10 @@ public class OperationsFactoryImpl extends EFactoryImpl implements OperationsFac
 			return createModelElementGroup();
 		case OperationsPackage.EOBJECT_TO_MODEL_ELEMENT_ID_MAP:
 			return (EObject) createEObjectToModelElementIdMap();
+		case OperationsPackage.FEATURE_MAP_OPERATION:
+			return createFeatureMapOperation();
+		case OperationsPackage.FEATURE_MAP_VALUE:
+			return createFeatureMapValue();
 		default:
 			throw new IllegalArgumentException("The class '" + eClass.getName() + "' is not a valid classifier"); //$NON-NLS-1$ //$NON-NLS-2$
 		}
@@ -288,6 +294,26 @@ public class OperationsFactoryImpl extends EFactoryImpl implements OperationsFac
 	public Map.Entry<EObject, ModelElementId> createEObjectToModelElementIdMap() {
 		final EObjectToModelElementIdMapImpl eObjectToModelElementIdMap = new EObjectToModelElementIdMapImpl();
 		return eObjectToModelElementIdMap;
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public FeatureMapOperation createFeatureMapOperation() {
+		final FeatureMapOperationImpl featureMapOperation = new FeatureMapOperationImpl();
+		return featureMapOperation;
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public FeatureMapValue createFeatureMapValue() {
+		final FeatureMapValueImpl featureMapValue = new FeatureMapValueImpl();
+		return featureMapValue;
 	}
 
 	/**

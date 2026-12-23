@@ -1,0 +1,1265 @@
+{
+ "settings": {
+  "profile": "lan",
+  "elements": 10000,
+  "runs": 3,
+  "repetitions": 3,
+  "large": 1,
+  "heap": "4g"
+ },
+ "commits": {
+  "baseline": "44be6c2283b7e8dfd607a60b15970a39cce0ff63",
+  "fork": "e5d0a8bbf11f21d9a3be591ab0a2ec9533ddba7b"
+ },
+ "machine": {
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "memoryGiB": 15,
+  "kernel": "6.18.44-fc-v5705",
+  "java": "openjdk version \"21.0.13.1\" 2026-11-17"
+ },
+ "runs": [
+  {
+   "version": "baseline",
+   "run": 0,
+   "result": {
+    "label": "baseline",
+    "profile": "lan",
+    "elements": 10000,
+    "changes": 10,
+    "largeChanges": 1000,
+    "repetitions": 3,
+    "transactional": false,
+    "scenarios": {
+     "share": {
+      "medianMillis": 502.74,
+      "minMillis": 343.63,
+      "millis": [
+       548.88,
+       502.74,
+       343.63
+      ],
+      "roundTrips": 14,
+      "bytesUp": 2404196,
+      "bytesDown": 8197,
+      "connections": 3,
+      "allocatedBytes": 31368880,
+      "allocatedBytesJvm": 77937552
+     },
+     "checkout": {
+      "medianMillis": 230.35,
+      "minMillis": 226.13,
+      "millis": [
+       244.94,
+       226.13,
+       230.35
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10104,
+      "bytesDown": 2412892,
+      "connections": 4,
+      "allocatedBytes": 11075376,
+      "allocatedBytesJvm": 45382968,
+      "retainedBytes": 7971816
+     },
+     "commit-small": {
+      "medianMillis": 516.62,
+      "minMillis": 452.78,
+      "millis": [
+       575.62,
+       516.62,
+       452.78
+      ],
+      "roundTrips": 26,
+      "bytesUp": 21801,
+      "bytesDown": 16904,
+      "connections": 6,
+      "allocatedBytes": 39799336,
+      "allocatedBytesJvm": 90084424
+     },
+     "update-small": {
+      "medianMillis": 300.46,
+      "minMillis": 266.52,
+      "millis": [
+       323.15,
+       300.46,
+       266.52
+      ],
+      "roundTrips": 19,
+      "bytesUp": 10631,
+      "bytesDown": 16955,
+      "connections": 4,
+      "allocatedBytes": 41595000,
+      "allocatedBytesJvm": 45292768
+     },
+     "commit-large": {
+      "medianMillis": 821.53,
+      "minMillis": 637.76,
+      "millis": [
+       890.68,
+       821.53,
+       637.76
+      ],
+      "roundTrips": 27,
+      "bytesUp": 525845,
+      "bytesDown": 17064,
+      "connections": 6,
+      "allocatedBytes": 114054128,
+      "allocatedBytesJvm": 263335752
+     },
+     "update-large": {
+      "medianMillis": 342.92,
+      "minMillis": 275.84,
+      "millis": [
+       362.94,
+       342.92,
+       275.84
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 522133,
+      "connections": 4,
+      "allocatedBytes": 41623944,
+      "allocatedBytesJvm": 60795648
+     },
+     "update-nothing": {
+      "medianMillis": 36.97,
+      "minMillis": 26.55,
+      "millis": [
+       39.3,
+       36.97,
+       26.55
+      ],
+      "roundTrips": 14,
+      "bytesUp": 6820,
+      "bytesDown": 9273,
+      "connections": 3,
+      "allocatedBytes": 1531072,
+      "allocatedBytesJvm": 3623152
+     },
+     "sync": {
+      "medianMillis": 827.24,
+      "minMillis": 623.23,
+      "millis": [
+       827.24,
+       835.98,
+       623.23
+      ],
+      "roundTrips": 45,
+      "bytesUp": 32600,
+      "bytesDown": 34023,
+      "connections": 10,
+      "allocatedBytes": 88407312,
+      "allocatedBytesJvm": 140826776
+     },
+     "merge-small": {
+      "medianMillis": 369.68,
+      "minMillis": 284.52,
+      "millis": [
+       369.68,
+       374.82,
+       284.52
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 16955,
+      "connections": 4,
+      "allocatedBytes": 49316304,
+      "allocatedBytesJvm": 53117792
+     },
+     "conflict-small": {
+      "medianMillis": 315.69,
+      "minMillis": 302.56,
+      "millis": [
+       392.29,
+       315.69,
+       302.56
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 16887,
+      "connections": 4,
+      "allocatedBytes": 53530968,
+      "allocatedBytesJvm": 57359080
+     },
+     "merge-large": {
+      "medianMillis": 34814.96,
+      "minMillis": 34814.96,
+      "millis": [
+       34814.96
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 519087,
+      "connections": 4,
+      "allocatedBytes": 6913037400,
+      "allocatedBytesJvm": 6943326920
+     },
+     "conflict-large": {
+      "medianMillis": 49954.15,
+      "minMillis": 49954.15,
+      "millis": [
+       49954.15
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 517779,
+      "connections": 4,
+      "allocatedBytes": 10561102584,
+      "allocatedBytesJvm": 10594578600
+     },
+     "revert-large": {
+      "medianMillis": 22423.09,
+      "minMillis": 22134.51,
+      "millis": [
+       23479.51,
+       22423.09,
+       22134.51
+      ],
+      "roundTrips": 0,
+      "bytesUp": 0,
+      "bytesDown": 0,
+      "connections": 0,
+      "allocatedBytes": 5240208080,
+      "allocatedBytesJvm": 5243744776
+     }
+    }
+   }
+  },
+  {
+   "version": "fork",
+   "run": 0,
+   "result": {
+    "label": "fork",
+    "profile": "lan",
+    "elements": 10000,
+    "changes": 10,
+    "largeChanges": 1000,
+    "repetitions": 3,
+    "transactional": false,
+    "scenarios": {
+     "share": {
+      "medianMillis": 199.1,
+      "minMillis": 197.44,
+      "millis": [
+       257.17,
+       199.1,
+       197.44
+      ],
+      "roundTrips": 5,
+      "bytesUp": 149228,
+      "bytesDown": 2853,
+      "connections": 1,
+      "allocatedBytes": 4628328,
+      "allocatedBytesJvm": 23648024
+     },
+     "checkout": {
+      "medianMillis": 138.08,
+      "minMillis": 118.29,
+      "millis": [
+       144.99,
+       118.29,
+       138.08
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1500,
+      "bytesDown": 148161,
+      "connections": 0,
+      "allocatedBytes": 10457440,
+      "allocatedBytesJvm": 23789184,
+      "retainedBytes": 7733024
+     },
+     "commit-small": {
+      "medianMillis": 203.21,
+      "minMillis": 185.98,
+      "millis": [
+       203.21,
+       213.33,
+       185.98
+      ],
+      "roundTrips": 3,
+      "bytesUp": 2176,
+      "bytesDown": 974,
+      "connections": 0,
+      "allocatedBytes": 8512792,
+      "allocatedBytesJvm": 33609304
+     },
+     "update-small": {
+      "medianMillis": 126.44,
+      "minMillis": 124.29,
+      "millis": [
+       126.44,
+       124.29,
+       128.77
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1549,
+      "bytesDown": 1386,
+      "connections": 0,
+      "allocatedBytes": 14257280,
+      "allocatedBytesJvm": 14566288
+     },
+     "commit-large": {
+      "medianMillis": 257.69,
+      "minMillis": 243.54,
+      "millis": [
+       276.82,
+       257.69,
+       243.54
+      ],
+      "roundTrips": 4,
+      "bytesUp": 21450,
+      "bytesDown": 1059,
+      "connections": 0,
+      "allocatedBytes": 29187736,
+      "allocatedBytesJvm": 74474176
+     },
+     "update-large": {
+      "medianMillis": 139.15,
+      "minMillis": 121.36,
+      "millis": [
+       143.93,
+       139.15,
+       121.36
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 22554,
+      "connections": 0,
+      "allocatedBytes": 17967528,
+      "allocatedBytesJvm": 20702184
+     },
+     "update-nothing": {
+      "medianMillis": 5.49,
+      "minMillis": 5.22,
+      "millis": [
+       6.19,
+       5.49,
+       5.22
+      ],
+      "roundTrips": 1,
+      "bytesUp": 751,
+      "bytesDown": 478,
+      "connections": 0,
+      "allocatedBytes": 111272,
+      "allocatedBytesJvm": 235544
+     },
+     "sync": {
+      "medianMillis": 341.94,
+      "minMillis": 334.06,
+      "millis": [
+       341.94,
+       334.06,
+       346.39
+      ],
+      "roundTrips": 7,
+      "bytesUp": 4605,
+      "bytesDown": 2675,
+      "connections": 0,
+      "allocatedBytes": 40453272,
+      "allocatedBytesJvm": 65424776
+     },
+     "merge-small": {
+      "medianMillis": 190.85,
+      "minMillis": 176.66,
+      "millis": [
+       190.85,
+       176.66,
+       207.62
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 1394,
+      "connections": 0,
+      "allocatedBytes": 35049648,
+      "allocatedBytesJvm": 35357400
+     },
+     "conflict-small": {
+      "medianMillis": 189.81,
+      "minMillis": 172.69,
+      "millis": [
+       172.69,
+       189.81,
+       191.2
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1558,
+      "bytesDown": 1339,
+      "connections": 0,
+      "allocatedBytes": 35234816,
+      "allocatedBytesJvm": 35540648
+     },
+     "merge-large": {
+      "medianMillis": 659.5,
+      "minMillis": 659.5,
+      "millis": [
+       659.5
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 21781,
+      "connections": 0,
+      "allocatedBytes": 438043520,
+      "allocatedBytesJvm": 440777688
+     },
+     "conflict-large": {
+      "medianMillis": 786.82,
+      "minMillis": 786.82,
+      "millis": [
+       786.82
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 19089,
+      "connections": 0,
+      "allocatedBytes": 474918040,
+      "allocatedBytesJvm": 477673824
+     },
+     "revert-large": {
+      "medianMillis": 88.83,
+      "minMillis": 81.05,
+      "millis": [
+       104.14,
+       81.05,
+       88.83
+      ],
+      "roundTrips": 0,
+      "bytesUp": 0,
+      "bytesDown": 0,
+      "connections": 0,
+      "allocatedBytes": 94290440,
+      "allocatedBytesJvm": 94290440
+     }
+    }
+   }
+  },
+  {
+   "version": "fork",
+   "run": 1,
+   "result": {
+    "label": "fork",
+    "profile": "lan",
+    "elements": 10000,
+    "changes": 10,
+    "largeChanges": 1000,
+    "repetitions": 3,
+    "transactional": false,
+    "scenarios": {
+     "share": {
+      "medianMillis": 238.74,
+      "minMillis": 207.18,
+      "millis": [
+       238.74,
+       261.46,
+       207.18
+      ],
+      "roundTrips": 5,
+      "bytesUp": 149396,
+      "bytesDown": 2851,
+      "connections": 1,
+      "allocatedBytes": 4628912,
+      "allocatedBytesJvm": 23651480
+     },
+     "checkout": {
+      "medianMillis": 142.7,
+      "minMillis": 141.9,
+      "millis": [
+       141.9,
+       142.7,
+       161.16
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1500,
+      "bytesDown": 148327,
+      "connections": 0,
+      "allocatedBytes": 10456696,
+      "allocatedBytesJvm": 23791568,
+      "retainedBytes": 7733136
+     },
+     "commit-small": {
+      "medianMillis": 208.23,
+      "minMillis": 207.0,
+      "millis": [
+       207.0,
+       227.55,
+       208.23
+      ],
+      "roundTrips": 3,
+      "bytesUp": 2173,
+      "bytesDown": 974,
+      "connections": 0,
+      "allocatedBytes": 8512912,
+      "allocatedBytesJvm": 32941920
+     },
+     "update-small": {
+      "medianMillis": 143.59,
+      "minMillis": 142.43,
+      "millis": [
+       143.59,
+       142.43,
+       148.87
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1549,
+      "bytesDown": 1380,
+      "connections": 0,
+      "allocatedBytes": 14258432,
+      "allocatedBytesJvm": 14568152
+     },
+     "commit-large": {
+      "medianMillis": 296.92,
+      "minMillis": 284.91,
+      "millis": [
+       296.92,
+       284.91,
+       309.09
+      ],
+      "roundTrips": 3,
+      "bytesUp": 21421,
+      "bytesDown": 1019,
+      "connections": 0,
+      "allocatedBytes": 29150800,
+      "allocatedBytesJvm": 73693976
+     },
+     "update-large": {
+      "medianMillis": 147.4,
+      "minMillis": 135.13,
+      "millis": [
+       154.33,
+       135.13,
+       147.4
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 22649,
+      "connections": 0,
+      "allocatedBytes": 17966232,
+      "allocatedBytesJvm": 20724336
+     },
+     "update-nothing": {
+      "medianMillis": 6.25,
+      "minMillis": 6.17,
+      "millis": [
+       6.52,
+       6.25,
+       6.17
+      ],
+      "roundTrips": 1,
+      "bytesUp": 751,
+      "bytesDown": 478,
+      "connections": 0,
+      "allocatedBytes": 111272,
+      "allocatedBytesJvm": 235344
+     },
+     "sync": {
+      "medianMillis": 394.02,
+      "minMillis": 390.21,
+      "millis": [
+       410.28,
+       390.21,
+       394.02
+      ],
+      "roundTrips": 6,
+      "bytesUp": 4535,
+      "bytesDown": 2642,
+      "connections": 0,
+      "allocatedBytes": 39789320,
+      "allocatedBytesJvm": 64087312
+     },
+     "merge-small": {
+      "medianMillis": 194.83,
+      "minMillis": 177.29,
+      "millis": [
+       195.31,
+       177.29,
+       194.83
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 1383,
+      "connections": 0,
+      "allocatedBytes": 34382960,
+      "allocatedBytesJvm": 34690344
+     },
+     "conflict-small": {
+      "medianMillis": 194.81,
+      "minMillis": 187.9,
+      "millis": [
+       194.81,
+       212.34,
+       187.9
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1558,
+      "bytesDown": 1340,
+      "connections": 0,
+      "allocatedBytes": 34559800,
+      "allocatedBytesJvm": 34867064
+     },
+     "merge-large": {
+      "medianMillis": 922.84,
+      "minMillis": 922.84,
+      "millis": [
+       922.84
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 21760,
+      "connections": 0,
+      "allocatedBytes": 437000960,
+      "allocatedBytesJvm": 439760320
+     },
+     "conflict-large": {
+      "medianMillis": 1106.48,
+      "minMillis": 1106.48,
+      "millis": [
+       1106.48
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1558,
+      "bytesDown": 18879,
+      "connections": 0,
+      "allocatedBytes": 471882200,
+      "allocatedBytesJvm": 474637664
+     },
+     "revert-large": {
+      "medianMillis": 87.04,
+      "minMillis": 63.51,
+      "millis": [
+       87.04,
+       99.87,
+       63.51
+      ],
+      "roundTrips": 0,
+      "bytesUp": 0,
+      "bytesDown": 0,
+      "connections": 0,
+      "allocatedBytes": 94474920,
+      "allocatedBytesJvm": 94474920
+     }
+    }
+   }
+  },
+  {
+   "version": "baseline",
+   "run": 1,
+   "result": {
+    "label": "baseline",
+    "profile": "lan",
+    "elements": 10000,
+    "changes": 10,
+    "largeChanges": 1000,
+    "repetitions": 3,
+    "transactional": false,
+    "scenarios": {
+     "share": {
+      "medianMillis": 420.53,
+      "minMillis": 408.96,
+      "millis": [
+       535.38,
+       408.96,
+       420.53
+      ],
+      "roundTrips": 14,
+      "bytesUp": 2404196,
+      "bytesDown": 8197,
+      "connections": 3,
+      "allocatedBytes": 31371872,
+      "allocatedBytesJvm": 77933864
+     },
+     "checkout": {
+      "medianMillis": 202.46,
+      "minMillis": 197.51,
+      "millis": [
+       262.31,
+       197.51,
+       202.46
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10104,
+      "bytesDown": 2412892,
+      "connections": 4,
+      "allocatedBytes": 11074088,
+      "allocatedBytesJvm": 45378304,
+      "retainedBytes": 7971592
+     },
+     "commit-small": {
+      "medianMillis": 449.7,
+      "minMillis": 439.39,
+      "millis": [
+       507.09,
+       449.7,
+       439.39
+      ],
+      "roundTrips": 26,
+      "bytesUp": 21801,
+      "bytesDown": 16904,
+      "connections": 6,
+      "allocatedBytes": 39776712,
+      "allocatedBytesJvm": 90282248
+     },
+     "update-small": {
+      "medianMillis": 232.91,
+      "minMillis": 216.31,
+      "millis": [
+       282.42,
+       216.31,
+       232.91
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10631,
+      "bytesDown": 16955,
+      "connections": 4,
+      "allocatedBytes": 41591448,
+      "allocatedBytesJvm": 45272696
+     },
+     "commit-large": {
+      "medianMillis": 637.95,
+      "minMillis": 625.06,
+      "millis": [
+       759.89,
+       625.06,
+       637.95
+      ],
+      "roundTrips": 26,
+      "bytesUp": 525845,
+      "bytesDown": 17064,
+      "connections": 6,
+      "allocatedBytes": 113505704,
+      "allocatedBytesJvm": 262320112
+     },
+     "update-large": {
+      "medianMillis": 291.5,
+      "minMillis": 290.77,
+      "millis": [
+       352.18,
+       290.77,
+       291.5
+      ],
+      "roundTrips": 19,
+      "bytesUp": 10711,
+      "bytesDown": 522133,
+      "connections": 4,
+      "allocatedBytes": 41591408,
+      "allocatedBytesJvm": 60761864
+     },
+     "update-nothing": {
+      "medianMillis": 31.52,
+      "minMillis": 30.84,
+      "millis": [
+       43.1,
+       30.84,
+       31.52
+      ],
+      "roundTrips": 13,
+      "bytesUp": 6820,
+      "bytesDown": 9273,
+      "connections": 3,
+      "allocatedBytes": 1530176,
+      "allocatedBytesJvm": 3621048
+     },
+     "sync": {
+      "medianMillis": 695.05,
+      "minMillis": 654.01,
+      "millis": [
+       801.02,
+       654.01,
+       695.05
+      ],
+      "roundTrips": 44,
+      "bytesUp": 32600,
+      "bytesDown": 34023,
+      "connections": 10,
+      "allocatedBytes": 88360856,
+      "allocatedBytesJvm": 140742008
+     },
+     "merge-small": {
+      "medianMillis": 273.78,
+      "minMillis": 264.5,
+      "millis": [
+       327.42,
+       264.5,
+       273.78
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 16955,
+      "connections": 4,
+      "allocatedBytes": 49287824,
+      "allocatedBytesJvm": 53079976
+     },
+     "conflict-small": {
+      "medianMillis": 309.56,
+      "minMillis": 286.56,
+      "millis": [
+       309.56,
+       286.56,
+       328.51
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 16887,
+      "connections": 4,
+      "allocatedBytes": 53480944,
+      "allocatedBytesJvm": 57302216
+     },
+     "merge-large": {
+      "medianMillis": 28111.44,
+      "minMillis": 28111.44,
+      "millis": [
+       28111.44
+      ],
+      "roundTrips": 17,
+      "bytesUp": 10711,
+      "bytesDown": 519087,
+      "connections": 4,
+      "allocatedBytes": 6910499440,
+      "allocatedBytesJvm": 6940865776
+     },
+     "conflict-large": {
+      "medianMillis": 43108.68,
+      "minMillis": 43108.68,
+      "millis": [
+       43108.68
+      ],
+      "roundTrips": 17,
+      "bytesUp": 10711,
+      "bytesDown": 517779,
+      "connections": 4,
+      "allocatedBytes": 10558485664,
+      "allocatedBytesJvm": 10591893024
+     },
+     "revert-large": {
+      "medianMillis": 23860.63,
+      "minMillis": 20962.94,
+      "millis": [
+       24039.14,
+       20962.94,
+       23860.63
+      ],
+      "roundTrips": 0,
+      "bytesUp": 0,
+      "bytesDown": 0,
+      "connections": 0,
+      "allocatedBytes": 5239672216,
+      "allocatedBytesJvm": 5243193392
+     }
+    }
+   }
+  },
+  {
+   "version": "baseline",
+   "run": 2,
+   "result": {
+    "label": "baseline",
+    "profile": "lan",
+    "elements": 10000,
+    "changes": 10,
+    "largeChanges": 1000,
+    "repetitions": 3,
+    "transactional": false,
+    "scenarios": {
+     "share": {
+      "medianMillis": 461.14,
+      "minMillis": 406.7,
+      "millis": [
+       491.71,
+       406.7,
+       461.14
+      ],
+      "roundTrips": 14,
+      "bytesUp": 2404196,
+      "bytesDown": 8197,
+      "connections": 3,
+      "allocatedBytes": 31372080,
+      "allocatedBytesJvm": 77539528
+     },
+     "checkout": {
+      "medianMillis": 226.02,
+      "minMillis": 188.84,
+      "millis": [
+       226.02,
+       251.67,
+       188.84
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10104,
+      "bytesDown": 2412892,
+      "connections": 4,
+      "allocatedBytes": 11078776,
+      "allocatedBytesJvm": 45382168,
+      "retainedBytes": 7972464
+     },
+     "commit-small": {
+      "medianMillis": 503.26,
+      "minMillis": 432.57,
+      "millis": [
+       511.32,
+       503.26,
+       432.57
+      ],
+      "roundTrips": 27,
+      "bytesUp": 21801,
+      "bytesDown": 16904,
+      "connections": 6,
+      "allocatedBytes": 38703888,
+      "allocatedBytesJvm": 89174520
+     },
+     "update-small": {
+      "medianMillis": 262.77,
+      "minMillis": 230.8,
+      "millis": [
+       276.08,
+       262.77,
+       230.8
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10631,
+      "bytesDown": 16955,
+      "connections": 4,
+      "allocatedBytes": 40306120,
+      "allocatedBytesJvm": 43988000
+     },
+     "commit-large": {
+      "medianMillis": 756.45,
+      "minMillis": 689.89,
+      "millis": [
+       756.45,
+       769.08,
+       689.89
+      ],
+      "roundTrips": 25,
+      "bytesUp": 525841,
+      "bytesDown": 17064,
+      "connections": 6,
+      "allocatedBytes": 112284240,
+      "allocatedBytesJvm": 258976832
+     },
+     "update-large": {
+      "medianMillis": 312.29,
+      "minMillis": 260.43,
+      "millis": [
+       312.29,
+       325.96,
+       260.43
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 522133,
+      "connections": 4,
+      "allocatedBytes": 40090008,
+      "allocatedBytesJvm": 59258680
+     },
+     "update-nothing": {
+      "medianMillis": 34.51,
+      "minMillis": 28.45,
+      "millis": [
+       40.77,
+       34.51,
+       28.45
+      ],
+      "roundTrips": 14,
+      "bytesUp": 6820,
+      "bytesDown": 9273,
+      "connections": 3,
+      "allocatedBytes": 1531496,
+      "allocatedBytesJvm": 3623560
+     },
+     "sync": {
+      "medianMillis": 721.06,
+      "minMillis": 603.45,
+      "millis": [
+       721.06,
+       726.4,
+       603.45
+      ],
+      "roundTrips": 45,
+      "bytesUp": 32600,
+      "bytesDown": 34023,
+      "connections": 10,
+      "allocatedBytes": 85419776,
+      "allocatedBytesJvm": 135182680
+     },
+     "merge-small": {
+      "medianMillis": 304.82,
+      "minMillis": 291.99,
+      "millis": [
+       328.71,
+       304.82,
+       291.99
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 16955,
+      "connections": 4,
+      "allocatedBytes": 47819856,
+      "allocatedBytesJvm": 51616776
+     },
+     "conflict-small": {
+      "medianMillis": 322.39,
+      "minMillis": 287.49,
+      "millis": [
+       328.53,
+       322.39,
+       287.49
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 16887,
+      "connections": 4,
+      "allocatedBytes": 52012336,
+      "allocatedBytesJvm": 55837528
+     },
+     "merge-large": {
+      "medianMillis": 28705.74,
+      "minMillis": 28705.74,
+      "millis": [
+       28705.74
+      ],
+      "roundTrips": 17,
+      "bytesUp": 10711,
+      "bytesDown": 519087,
+      "connections": 4,
+      "allocatedBytes": 6909061056,
+      "allocatedBytesJvm": 6939351480
+     },
+     "conflict-large": {
+      "medianMillis": 40794.18,
+      "minMillis": 40794.18,
+      "millis": [
+       40794.18
+      ],
+      "roundTrips": 18,
+      "bytesUp": 10711,
+      "bytesDown": 517779,
+      "connections": 4,
+      "allocatedBytes": 10557295344,
+      "allocatedBytesJvm": 10590681160
+     },
+     "revert-large": {
+      "medianMillis": 22898.52,
+      "minMillis": 21880.42,
+      "millis": [
+       24394.32,
+       22898.52,
+       21880.42
+      ],
+      "roundTrips": 0,
+      "bytesUp": 0,
+      "bytesDown": 0,
+      "connections": 0,
+      "allocatedBytes": 5239686600,
+      "allocatedBytesJvm": 5243276960
+     }
+    }
+   }
+  },
+  {
+   "version": "fork",
+   "run": 2,
+   "result": {
+    "label": "fork",
+    "profile": "lan",
+    "elements": 10000,
+    "changes": 10,
+    "largeChanges": 1000,
+    "repetitions": 3,
+    "transactional": false,
+    "scenarios": {
+     "share": {
+      "medianMillis": 220.1,
+      "minMillis": 196.95,
+      "millis": [
+       232.75,
+       220.1,
+       196.95
+      ],
+      "roundTrips": 5,
+      "bytesUp": 149108,
+      "bytesDown": 2854,
+      "connections": 1,
+      "allocatedBytes": 4628224,
+      "allocatedBytesJvm": 23649448
+     },
+     "checkout": {
+      "medianMillis": 148.27,
+      "minMillis": 129.37,
+      "millis": [
+       148.27,
+       129.37,
+       159.11
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1500,
+      "bytesDown": 148043,
+      "connections": 0,
+      "allocatedBytes": 10457096,
+      "allocatedBytesJvm": 23789672,
+      "retainedBytes": 7733640
+     },
+     "commit-small": {
+      "medianMillis": 216.05,
+      "minMillis": 194.88,
+      "millis": [
+       194.88,
+       216.05,
+       234.56
+      ],
+      "roundTrips": 3,
+      "bytesUp": 2176,
+      "bytesDown": 974,
+      "connections": 0,
+      "allocatedBytes": 8513264,
+      "allocatedBytesJvm": 33660168
+     },
+     "update-small": {
+      "medianMillis": 133.22,
+      "minMillis": 130.51,
+      "millis": [
+       133.22,
+       130.51,
+       145.95
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1549,
+      "bytesDown": 1385,
+      "connections": 0,
+      "allocatedBytes": 14257600,
+      "allocatedBytesJvm": 14567736
+     },
+     "commit-large": {
+      "medianMillis": 271.02,
+      "minMillis": 264.39,
+      "millis": [
+       298.6,
+       264.39,
+       271.02
+      ],
+      "roundTrips": 3,
+      "bytesUp": 21260,
+      "bytesDown": 1019,
+      "connections": 0,
+      "allocatedBytes": 29213664,
+      "allocatedBytesJvm": 74573944
+     },
+     "update-large": {
+      "medianMillis": 144.43,
+      "minMillis": 143.85,
+      "millis": [
+       150.54,
+       143.85,
+       144.43
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 22441,
+      "connections": 0,
+      "allocatedBytes": 17967520,
+      "allocatedBytesJvm": 20726240
+     },
+     "update-nothing": {
+      "medianMillis": 5.94,
+      "minMillis": 5.63,
+      "millis": [
+       5.63,
+       6.38,
+       5.94
+      ],
+      "roundTrips": 1,
+      "bytesUp": 751,
+      "bytesDown": 478,
+      "connections": 0,
+      "allocatedBytes": 111472,
+      "allocatedBytesJvm": 235776
+     },
+     "sync": {
+      "medianMillis": 383.56,
+      "minMillis": 377.63,
+      "millis": [
+       383.56,
+       388.86,
+       377.63
+      ],
+      "roundTrips": 7,
+      "bytesUp": 4606,
+      "bytesDown": 2669,
+      "connections": 0,
+      "allocatedBytes": 40515248,
+      "allocatedBytesJvm": 65541800
+     },
+     "merge-small": {
+      "medianMillis": 211.09,
+      "minMillis": 158.52,
+      "millis": [
+       211.09,
+       158.52,
+       224.96
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1558,
+      "bytesDown": 1388,
+      "connections": 0,
+      "allocatedBytes": 35108360,
+      "allocatedBytesJvm": 35418056
+     },
+     "conflict-small": {
+      "medianMillis": 168.48,
+      "minMillis": 168.05,
+      "millis": [
+       168.48,
+       168.05,
+       214.43
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1558,
+      "bytesDown": 1336,
+      "connections": 0,
+      "allocatedBytes": 35293688,
+      "allocatedBytesJvm": 35600792
+     },
+     "merge-large": {
+      "medianMillis": 679.3,
+      "minMillis": 679.3,
+      "millis": [
+       679.3
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 21787,
+      "connections": 0,
+      "allocatedBytes": 438667760,
+      "allocatedBytesJvm": 441426704
+     },
+     "conflict-large": {
+      "medianMillis": 797.91,
+      "minMillis": 797.91,
+      "millis": [
+       797.91
+      ],
+      "roundTrips": 2,
+      "bytesUp": 1557,
+      "bytesDown": 19011,
+      "connections": 0,
+      "allocatedBytes": 474908312,
+      "allocatedBytesJvm": 477664072
+     },
+     "revert-large": {
+      "medianMillis": 89.65,
+      "minMillis": 87.52,
+      "millis": [
+       121.08,
+       87.52,
+       89.65
+      ],
+      "roundTrips": 0,
+      "bytesUp": 0,
+      "bytesDown": 0,
+      "connections": 0,
+      "allocatedBytes": 94290968,
+      "allocatedBytesJvm": 94290968
+     }
+    }
+   }
+  }
+ ]
+}

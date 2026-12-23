@@ -149,14 +149,6 @@
       <genClasses ecoreClass="server.ecore#//versioning/OperationProxy">
         <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference server.ecore#//versioning/OperationProxy/proxies"/>
       </genClasses>
-      <genClasses ecoreClass="server.ecore#//versioning/ChangePackageEnvelope">
-        <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//versioning/ChangePackageEnvelope/fragmentIndex"/>
-        <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//versioning/ChangePackageEnvelope/fragmentCount"/>
-        <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EAttribute server.ecore#//versioning/ChangePackageEnvelope/fragment"/>
-      </genClasses>
-      <genClasses ecoreClass="server.ecore#//versioning/ChangePackageProxy">
-        <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//versioning/ChangePackageProxy/id"/>
-      </genClasses>
       <nestedGenPackages prefix="Operations" basePackage="org.eclipse.emf.emfstore.internal.server.model.versioning"
           disposableProviderFactory="true" ecorePackage="server.ecore#//versioning/operations">
         <genEnums typeSafeEnumCompatible="false" ecoreEnum="server.ecore#//versioning/operations/ContainmentType">
@@ -255,6 +247,17 @@
               ecoreFeature="ecore:EReference server.ecore#//versioning/operations/EObjectToModelElementIdMap/key"/>
           <genFeatures notify="false" createChild="false" propertySortChoices="true"
               ecoreFeature="ecore:EReference server.ecore#//versioning/operations/EObjectToModelElementIdMap/value"/>
+        </genClasses>
+        <genClasses ecoreClass="server.ecore#//versioning/operations/FeatureMapOperation">
+          <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference server.ecore#//versioning/operations/FeatureMapOperation/oldValues"/>
+          <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference server.ecore#//versioning/operations/FeatureMapOperation/newValues"/>
+        </genClasses>
+        <genClasses ecoreClass="server.ecore#//versioning/operations/FeatureMapValue">
+          <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//versioning/operations/FeatureMapValue/index"/>
+          <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//versioning/operations/FeatureMapValue/entryFeature"/>
+          <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//versioning/operations/FeatureMapValue/value"/>
+          <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//versioning/operations/FeatureMapValue/elementId"/>
+          <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//versioning/operations/FeatureMapValue/containment"/>
         </genClasses>
         <nestedGenPackages prefix="Semantic" basePackage="org.eclipse.emf.emfstore.internal.server.model.versioning.operations"
             disposableProviderFactory="true" ecorePackage="server.ecore#//versioning/operations/semantic">

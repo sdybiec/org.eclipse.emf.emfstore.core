@@ -19,7 +19,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.concurrent.Callable;
 
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESServer;
@@ -65,7 +65,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getName()
 	 */
 	public String getName() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnly(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getName();
 			}
@@ -94,7 +94,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getPort()
 	 */
 	public int getPort() {
-		return RunESCommand.runWithResult(new Callable<Integer>() {
+		return RunESCommand.runReadOnly(new Callable<Integer>() {
 			public Integer call() throws Exception {
 				return toInternalAPI().getPort();
 			}
@@ -123,7 +123,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getURL()
 	 */
 	public String getURL() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnly(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getUrl();
 			}
@@ -152,7 +152,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getCertificateAlias()
 	 */
 	public String getCertificateAlias() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnly(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getCertificateAlias();
 			}
@@ -181,7 +181,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getLastUsersession()
 	 */
 	public ESUsersession getLastUsersession() {
-		return RunESCommand.runWithResult(new Callable<ESUsersession>() {
+		return RunESCommand.runReadOnly(new Callable<ESUsersession>() {
 			public ESUsersession call() throws Exception {
 				if (toInternalAPI().getLastUsersession() == null) {
 					return null;
@@ -277,13 +277,8 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 	 * @see org.eclipse.emf.emfstore.client.ESServer#getRemoteProjects()
 	 */
 	public List<ESRemoteProject> getRemoteProjects() throws ESException {
-		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<List<ESRemoteProject>>() {
-			public List<ESRemoteProject> call() throws Exception {
-				final List<ProjectInfo> projectInfos = getRemoteProjectsServerCall().setServer(toInternalAPI())
-					.execute();
-				return copy(mapToRemoteProject(projectInfos));
-			}
-		});
+		final List<ProjectInfo> projectInfos = getRemoteProjectsServerCall().setServer(toInternalAPI()).execute();
+		return copy(mapToRemoteProject(projectInfos));
 	}
 
 	/**
@@ -298,12 +293,7 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 		final ServerCall<List<ProjectInfo>> serverCall = getRemoteProjectsServerCall()
 			.setUsersession(((ESUsersessionImpl) usersession).toInternalAPI());
 
-		final List<ProjectInfo> projectInfos = RunESCommand.WithException
-			.runWithResult(ESException.class, new Callable<List<ProjectInfo>>() {
-				public List<ProjectInfo> call() throws Exception {
-					return serverCall.execute();
-				}
-			});
+		final List<ProjectInfo> projectInfos = serverCall.execute();
 
 		return APIUtil.copy(mapToRemoteProject(projectInfos));
 	}

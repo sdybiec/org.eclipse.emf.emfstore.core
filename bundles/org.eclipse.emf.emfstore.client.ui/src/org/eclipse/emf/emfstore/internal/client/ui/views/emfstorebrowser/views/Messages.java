@@ -35,11 +35,13 @@ public final class Messages extends NLS {
 	public static String ElementListSelectionDialog_DeselectAll;
 	public static String ElementListSelectionDialog_SelectAll;
 	public static String NewRepositoryWizard_Blank_Fields_Message;
+	public static String NewRepositoryWizard_No_Certificate_Message;
 	public static String NewRepositoryWizard_Blank_Fields_Title;
 	public static String NewRepositoryWizard_Server_Already_Exists_Message;
 	public static String NewRepositoryWizard_Server_Already_Exists_Title;
 	public static String NewRepositoryWizard_Server_Details;
 	public static String NewRepositoryWizardPageOne_Certificate;
+	public static String NewRepositoryWizardPageOne_ImportCertificate;
 	public static String NewRepositoryWizardPageOne_CertificateSelectionDialog;
 	public static String NewRepositoryWizardPageOne_Edit;
 	public static String NewRepositoryWizardPageOne_Main;

@@ -14,7 +14,7 @@ package org.eclipse.emf.emfstore.internal.server.accesscontrol;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-import org.apache.commons.lang.NotImplementedException;
+import org.apache.commons.lang3.NotImplementedException;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;

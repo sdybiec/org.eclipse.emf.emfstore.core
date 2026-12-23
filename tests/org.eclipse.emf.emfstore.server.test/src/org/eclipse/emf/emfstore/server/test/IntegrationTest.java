@@ -17,6 +17,7 @@ import static org.hamcrest.core.IsEqual.equalTo;
 
 import java.util.List;
 
+
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithLoggedInUser;
@@ -48,8 +49,18 @@ public class IntegrationTest extends ESTestWithLoggedInUser {
 		stopEMFStore();
 	}
 
+	/**
+	 * A change package is sent in one call; a server that keeps change packages in files receives it straight into a
+	 * file.
+	 *
+	 * @throws ESException on failure
+	 */
 	@Test
 	public void test() throws ESException {
+		shareCommitAndUpdate();
+	}
+
+	private void shareCommitAndUpdate() throws ESException {
 		final TestElement testElement = Create.testElement("foo"); //$NON-NLS-1$
 		share(getUsersession(), getLocalProject());
 
@@ -69,6 +80,6 @@ public class IntegrationTest extends ESTestWithLoggedInUser {
 
 		assertThat(changes.size(), equalTo(1));
 		assertThat(getLocalProject().getBaseVersion().getIdentifier(), equalTo(1));
-
+		assertThat(clonedProject.getModelElements().size(), equalTo(2));
 	}
 }

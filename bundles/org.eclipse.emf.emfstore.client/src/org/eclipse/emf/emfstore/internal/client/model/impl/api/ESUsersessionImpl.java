@@ -51,7 +51,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#getServer()
 	 */
 	public ESServer getServer() {
-		return RunESCommand.runWithResult(new Callable<ESServer>() {
+		return RunESCommand.runReadOnly(new Callable<ESServer>() {
 			public ESServer call() throws Exception {
 				if (toInternalAPI().getServerInfo() == null) {
 					return null;
@@ -69,7 +69,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#getUsername()
 	 */
 	public String getUsername() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnly(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getUsername();
 			}
@@ -83,7 +83,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#getPassword()
 	 */
 	public String getPassword() {
-		return RunESCommand.runWithResult(new Callable<String>() {
+		return RunESCommand.runReadOnly(new Callable<String>() {
 			public String call() throws Exception {
 				return toInternalAPI().getPassword();
 			}
@@ -107,12 +107,8 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#refresh()
 	 */
 	public void refresh() throws ESException {
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				toInternalAPI().logIn();
-				return null;
-			}
-		});
+		// logIn takes a write transaction only to store the result of the server call
+		toInternalAPI().logIn();
 	}
 
 	/**
@@ -122,12 +118,8 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#logout()
 	 */
 	public void logout() throws ESException {
-		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
-			public Void call() throws Exception {
-				toInternalAPI().logout();
-				return null;
-			}
-		});
+		// logout takes a write transaction only to store the result of the server call
+		toInternalAPI().logout();
 	}
 
 	/**
@@ -195,7 +187,7 @@ public class ESUsersessionImpl extends AbstractAPIImpl<ESUsersessionImpl, Userse
 	 * @see org.eclipse.emf.emfstore.client.ESUsersession#getSessionId()
 	 */
 	public ESSessionId getSessionId() {
-		return RunESCommand.runWithResult(new Callable<ESSessionId>() {
+		return RunESCommand.runReadOnly(new Callable<ESSessionId>() {
 			public ESSessionId call() throws Exception {
 				return toInternalAPI().getSessionId().toAPI();
 			}
