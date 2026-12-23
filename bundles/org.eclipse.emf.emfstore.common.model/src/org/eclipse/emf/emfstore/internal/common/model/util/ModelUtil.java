@@ -29,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Platform;
@@ -93,6 +94,14 @@ public final class ModelUtil {
 	 * Constant that may be used in case no checksum computation has taken place.
 	 */
 	public static final long NO_CHECKSUM = -1;
+
+	/**
+	 * The system property choosing whether checksums computed directly from a project are compared with those of a
+	 * copy of it: {@code off} (the default), {@code log} or {@code fail}. The check makes them slower than the copy.
+	 */
+	public static final String VERIFY_CHECKSUM_PROPERTY = "emfstore.checksum.verify"; //$NON-NLS-1$
+
+	private static final AtomicLong CHECKSUM_COPIES = new AtomicLong();
 
 	/**
 	 * URI used to serialize EObject with the model util.
@@ -367,6 +376,46 @@ public final class ModelUtil {
 	}
 
 	private static long computeChecksumInternal(EObject eObject, boolean sort) throws SerializationException {
+		if (eObject instanceof ProjectImpl) {
+			final Long checksum = ProjectChecksum.compute((ProjectImpl) eObject, sort, getChecksumSaveOptions());
+			if (checksum != null) {
+				verifyChecksum(checksum, eObject, sort);
+				return checksum;
+			}
+			CHECKSUM_COPIES.incrementAndGet();
+		}
+		return computeChecksumOfCopy(eObject, sort);
+	}
+
+	/**
+	 * Compares a checksum computed without a copy with that of a copy, if {@link #VERIFY_CHECKSUM_PROPERTY} says so.
+	 */
+	private static void verifyChecksum(long checksum, EObject eObject, boolean sort) throws SerializationException {
+		final String mode = System.getProperty(VERIFY_CHECKSUM_PROPERTY, "off"); //$NON-NLS-1$
+		if ("off".equals(mode)) { //$NON-NLS-1$
+			return;
+		}
+		final long expected = computeChecksumOfCopy(eObject, sort);
+		if (checksum != expected) {
+			final String message = "Checksum " + checksum + " differs from that of a copy, " + expected; //$NON-NLS-1$ //$NON-NLS-2$
+			if ("fail".equals(mode)) { //$NON-NLS-1$
+				throw new IllegalStateException(message);
+			}
+			logError(message);
+		}
+	}
+
+	/**
+	 * Returns how many checksums of projects in this JVM took a copy of the project, which more than doubles the time,
+	 * because of something in the model that {@link ProjectChecksum} does not cover.
+	 *
+	 * @return the number of checksums
+	 */
+	public static long getChecksumCopyCount() {
+		return CHECKSUM_COPIES.get();
+	}
+
+	private static long computeChecksumOfCopy(EObject eObject, boolean sort) throws SerializationException {
 		final ResourceSetImpl resourceSetImpl = new ResourceSetImpl();
 		// TODO: do we need to instantiate the factory registry each time?
 		resourceSetImpl.setResourceFactoryRegistry(new ResourceFactoryRegistry());

@@ -142,7 +142,7 @@
 					<useUIThread>false</useUIThread>
 					<argLine>${tycho.testArgLine}
 						-Dorg.eclipse.swtbot.search.timeout=30000
-						-Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
+						-Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m
 						-DrunPerfTests=${runPerfTests}</argLine>
 					<!-- The plain run must pass. -->
                     <testFailureIgnore>false</testFailureIgnore>
@@ -300,7 +300,7 @@
 							<useUIThread>false</useUIThread>
 							<argLine>${tycho.testArgLine}
 								-Dorg.eclipse.swtbot.search.timeout=30000
-								-Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
+								-Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m
 								-DrunPerfTests=${runPerfTests}</argLine>
 							<testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
@@ -476,7 +476,7 @@
 							<testClass>org.eclipse.emf.emfstore.client.test.alltests.AllSWTandNonSWTTests</testClass>
 							<useUIHarness>true</useUIHarness>
 							<useUIThread>false</useUIThread>
-							<argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5
+							<argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail
 								-Demfstore.inMemoryChangePackage=true -Xms40m -Xmx512m
 							</argLine>
 							<testFailureIgnore>true</testFailureIgnore>

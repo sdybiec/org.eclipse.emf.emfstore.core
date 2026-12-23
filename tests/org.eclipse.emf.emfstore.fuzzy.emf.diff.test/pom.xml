@@ -69,7 +69,7 @@
           <useUIHarness>true</useUIHarness>
           <useUIThread>false</useUIThread>
           
-          <argLine>-Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m -DcreateDiffs=${createDiffs}</argLine>
+          <argLine>-Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m -DcreateDiffs=${createDiffs}</argLine>
           <failIfNoTests>false</failIfNoTests>
           <!-- The plain run must pass. -->
                     <testFailureIgnore>false</testFailureIgnore>

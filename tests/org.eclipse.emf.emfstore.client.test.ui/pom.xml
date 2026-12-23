@@ -150,7 +150,7 @@
 					<testClass>org.eclipse.emf.emfstore.client.test.ui.AllUITestsWithMock</testClass>
 					<useUIHarness>true</useUIHarness>
 					<useUIThread>false</useUIThread>
-					<argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m</argLine>
+					<argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m</argLine>
 					<!-- The plain run must pass. -->
                     <testFailureIgnore>false</testFailureIgnore>
                     <skip>${emfstore.tests.default.skip}</skip>
@@ -325,7 +325,7 @@
 							<testClass>org.eclipse.emf.emfstore.client.test.ui.AllUITestsWithMock</testClass>
 							<useUIHarness>true</useUIHarness>
 							<useUIThread>false</useUIThread>
-							<argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m</argLine>
+							<argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m</argLine>
 							<testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
                             <skip>${emfstore.tests.variants.skip}</skip>
@@ -525,7 +525,7 @@
                             <testClass>org.eclipse.emf.emfstore.client.test.ui.AllUITestsWithMock</testClass>
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
-                            <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m -Demfstore.inMemoryChangePackage=true </argLine>
+                            <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m -Demfstore.inMemoryChangePackage=true </argLine>
                             <testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
                             <skip>${emfstore.tests.variants.skip}</skip>
@@ -720,7 +720,7 @@
                             <testClass>org.eclipse.emf.emfstore.client.test.ui.AllUITests</testClass>                            
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
-                            <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m</argLine>
+                            <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m</argLine>
                             <testFailureIgnore>false</testFailureIgnore>
                             <skip>${emfstore.tests.default.skip}</skip>
                             <dependencies>
@@ -912,7 +912,7 @@
                             <testClass>org.eclipse.emf.emfstore.client.test.ui.AllUITests</testClass>  
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
-                            <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m -Demfstore.server.fileBasedChangePackage=true</argLine>
+                            <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m -Demfstore.server.fileBasedChangePackage=true</argLine>
                             <testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
                             <skip>${emfstore.tests.variants.skip}</skip>

@@ -30,7 +30,7 @@
                     <testClass>org.eclipse.emf.emfstore.internal.migration.edapt.test.AllMigrationEdaptTests</testClass>
                     <useUIHarness>true</useUIHarness>
                     <useUIThread>false</useUIThread>
-                    <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
+                    <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m
                     </argLine>
                     <!-- The plain run must pass. -->
                     <testFailureIgnore>false</testFailureIgnore>

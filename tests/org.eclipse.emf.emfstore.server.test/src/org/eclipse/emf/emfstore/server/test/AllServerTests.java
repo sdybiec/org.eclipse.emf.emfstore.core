@@ -41,6 +41,7 @@ import org.junit.runners.Suite;
 	LoginServiceTest.class,
 	ChangeCertificationTest.class,
 	ChecksumTest.class,
+	ProjectChecksumTest.class,
 	FileManagerTest.class,
 	InvalidArgumentsTest.class,
 	PropertiesTest.class,

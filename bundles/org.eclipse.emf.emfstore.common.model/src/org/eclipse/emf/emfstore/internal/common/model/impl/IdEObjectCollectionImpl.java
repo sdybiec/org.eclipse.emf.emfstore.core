@@ -661,9 +661,21 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	}
 
 	/**
-	 * Returns the id of an element in the collection: the id it holds, if the cache has the element under it.
+	 * Returns whether the id cache is there and no two elements in it have the same id.
+	 *
+	 * @return whether each id in the cache belongs to one element
 	 */
-	private String getCachedId(EObject element) {
+	public boolean hasUniqueCachedIds() {
+		return isCacheInitialized() && shadowedEObjects.isEmpty();
+	}
+
+	/**
+	 * Returns the id of an element in the collection: the id it holds, if the cache has the element under it.
+	 *
+	 * @param element an element
+	 * @return its id, or {@code null} if the element is not in the cache
+	 */
+	public String getCachedId(EObject element) {
 		final String id = ModelElementIdAdapter.getId(element);
 		if (id == null) {
 			return null;

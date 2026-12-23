@@ -140,7 +140,7 @@
 					<testClass>org.eclipse.emf.emfstore.client.conflictdetection.test.AllConflictDetectionTests</testClass>
 					<useUIHarness>true</useUIHarness>
 					<useUIThread>false</useUIThread>
-					<argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
+					<argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m
 					</argLine>
 					<!-- The plain run must pass. -->
                     <testFailureIgnore>false</testFailureIgnore>
@@ -298,7 +298,7 @@
 							<useUIHarness>true</useUIHarness>
 							<useUIThread>false</useUIThread>
 							<argLine>
-								-Dosgi.requiredJavaVersion=1.5 -Xms40m -Xmx512m
+								-Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m
 							</argLine>
 							<testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
@@ -490,7 +490,7 @@
                             <testClass>org.eclipse.emf.emfstore.client.conflictdetection.test.AllConflictDetectionTests</testClass>
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
-                            <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.inMemoryChangePackage=true -Xms40m -Xmx512m
+                            <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Demfstore.inMemoryChangePackage=true -Xms40m -Xmx512m
                             </argLine>
                             <testFailureIgnore>true</testFailureIgnore>
                             <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
