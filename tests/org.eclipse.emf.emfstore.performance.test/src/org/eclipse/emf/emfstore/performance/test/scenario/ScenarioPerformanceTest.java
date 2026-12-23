@@ -526,6 +526,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			json.append(separator).append("    \"").append(entry.getKey()).append("\": {") //$NON-NLS-1$ //$NON-NLS-2$
 				.append(String.format(Locale.ROOT, "\"medianMillis\": %.2f", s.medianMillis)) //$NON-NLS-1$
 				.append(", \"minMillis\": ").append(String.format(Locale.ROOT, "%.2f", s.minMillis)) //$NON-NLS-1$ //$NON-NLS-2$
+				.append(", \"millis\": ").append(s.millis) //$NON-NLS-1$
 				.append(", \"roundTrips\": ").append(s.roundTrips) //$NON-NLS-1$
 				.append(", \"bytesUp\": ").append(s.bytesUp) //$NON-NLS-1$
 				.append(", \"bytesDown\": ").append(s.bytesDown) //$NON-NLS-1$
@@ -615,6 +616,8 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 	private static final class Summary {
 		private final double medianMillis;
 		private final double minMillis;
+		/** The time of every round, in the order they ran. */
+		private final List<Double> millis = new ArrayList<Double>();
 		private long roundTrips;
 		private long bytesUp;
 		private long bytesDown;
@@ -630,6 +633,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			final List<Long> retained = new ArrayList<Long>();
 			for (final Measurement m : measurements) {
 				times.add(m.nanos);
+				millis.add(Math.round(m.nanos / 1e4) / 100.0);
 				allocations.add(m.allocatedBytes);
 				jvmAllocations.add(m.allocatedBytesJvm);
 				if (m.retainedBytes >= 0) {
