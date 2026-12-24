@@ -10,6 +10,10 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
 /**
@@ -24,6 +28,7 @@ public final class ESSyncResult {
 	private final int incomingOperations;
 	private final int outgoingOperations;
 	private final int attempts;
+	private final List<ESDuplicateKey> duplicateKeys;
 
 	/**
 	 * @param baseVersion the project's base version after the sync
@@ -33,10 +38,24 @@ public final class ESSyncResult {
 	 */
 	public ESSyncResult(ESPrimaryVersionSpec baseVersion, int incomingOperations, int outgoingOperations,
 		int attempts) {
+		this(baseVersion, incomingOperations, outgoingOperations, attempts, Collections.<ESDuplicateKey> emptyList());
+	}
+
+	/**
+	 * @param baseVersion the project's base version after the sync
+	 * @param incomingOperations how many operations the sync received
+	 * @param outgoingOperations how many operations the sync committed
+	 * @param attempts how many attempts the sync took
+	 * @param duplicateKeys the duplicate keys the sync reported
+	 * @since 2.1
+	 */
+	public ESSyncResult(ESPrimaryVersionSpec baseVersion, int incomingOperations, int outgoingOperations,
+		int attempts, List<ESDuplicateKey> duplicateKeys) {
 		this.baseVersion = baseVersion;
 		this.incomingOperations = incomingOperations;
 		this.outgoingOperations = outgoingOperations;
 		this.attempts = attempts;
+		this.duplicateKeys = Collections.unmodifiableList(new ArrayList<ESDuplicateKey>(duplicateKeys));
 	}
 
 	/**
@@ -72,6 +91,18 @@ public final class ESSyncResult {
 	 */
 	public int getAttempts() {
 		return attempts;
+	}
+
+	/**
+	 * Elements of one list that have the same key, as the sync found them before its commit. Only those are included
+	 * that the received or the committed changes have a part in; {@link ESLocalProject#findDuplicateKeys()} finds all.
+	 * One that an {@link org.eclipse.emf.emfstore.client.observer.ESDuplicateKeyObserver} repaired is still included.
+	 *
+	 * @return the duplicates; empty if there are none
+	 * @since 2.1
+	 */
+	public List<ESDuplicateKey> getDuplicateKeys() {
+		return duplicateKeys;
 	}
 
 	@Override

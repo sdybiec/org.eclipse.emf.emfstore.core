@@ -130,6 +130,23 @@ public class Behavior {
 	public static final String MERGE_ORDER_PROPERTY = "emfstore.merge.order"; //$NON-NLS-1$
 
 	/**
+	 * System property that sets what happens when elements of one list have the same key: {@code report}, which is
+	 * the default, or {@code off}.
+	 */
+	public static final String DUPLICATE_KEYS_PROPERTY = "emfstore.duplicateKeys"; //$NON-NLS-1$
+
+	/**
+	 * What happens when elements of one list have the same key, see
+	 * {@link org.eclipse.emf.emfstore.client.ESDuplicateKey}.
+	 */
+	public enum DuplicateKeyMode {
+		/** Log them and tell the observers after an update and before a commit. */
+		REPORT,
+		/** Do not look for them. */
+		OFF
+	}
+
+	/**
 	 * How an update merges local with incoming changes.
 	 */
 	public enum MergeMode {
@@ -164,6 +181,7 @@ public class Behavior {
 	private static ForeignChangeMode foreignChangeMode;
 	private static Boolean keepUndoAcrossSync;
 	private static MergeMode mergeMode;
+	private static DuplicateKeyMode duplicateKeyMode;
 	private static SlotMerge.OrderMode mergeOrder;
 	private ESChecksumErrorHandler checksumErrorHandler;
 
@@ -387,6 +405,28 @@ public class Behavior {
 	 */
 	public void setMergeMode(MergeMode mode) {
 		mergeMode = mode;
+	}
+
+	/**
+	 * What happens when elements of one list have the same key. Set by the {@value #DUPLICATE_KEYS_PROPERTY} system
+	 * property; {@link DuplicateKeyMode#REPORT} if it is not set.
+	 *
+	 * @return the mode
+	 */
+	public DuplicateKeyMode getDuplicateKeyMode() {
+		if (duplicateKeyMode == null) {
+			duplicateKeyMode = parse(DuplicateKeyMode.class, DUPLICATE_KEYS_PROPERTY, DuplicateKeyMode.REPORT);
+		}
+		return duplicateKeyMode;
+	}
+
+	/**
+	 * Sets what happens when elements of one list have the same key.
+	 *
+	 * @param mode the mode, or {@code null} to go back to the configured one
+	 */
+	public void setDuplicateKeyMode(DuplicateKeyMode mode) {
+		duplicateKeyMode = mode;
 	}
 
 	/**

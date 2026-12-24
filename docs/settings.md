@@ -11,6 +11,7 @@ point `org.eclipse.emf.emfstore.client.changeRecordingOptions`; if both are set,
 |---|---|---|---|
 | `emfstore.merge` | `slots`, `operations` | `slots` | `slots` merges by property. `operations` is the merge of 1.x. |
 | `emfstore.merge.order` | `theirs-first`, `mine-first`, `report` | `theirs-first` | What `slots` does if both users reordered a list. |
+| `emfstore.duplicateKeys` | `report`, `off` | `report` | Whether elements of one list with the same key (`eKeys`) are logged and reported to observers. |
 | `emfstore.foreignChanges`, option `foreignChanges` | `report`, `strict`, `off` | `report` | What an update does if other code changes the model meanwhile. |
 | `emfstore.keepUndoAcrossSync`, option `keepUndoAcrossSync` | `true`, `false` | `false` | Whether the undo history survives commits and updates. |
 | option `autoSave` | `true`, `false` | `true` | Whether a project is saved after each command. |

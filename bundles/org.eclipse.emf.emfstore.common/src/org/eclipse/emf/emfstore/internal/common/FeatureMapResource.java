@@ -10,6 +10,8 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.common;
 
+import java.util.List;
+
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
@@ -28,7 +30,7 @@ import org.eclipse.emf.ecore.xmi.impl.XMISaveImpl;
 import org.eclipse.emf.ecore.xml.type.XMLTypePackage;
 
 /**
- * An XMI resource that keeps all entries of feature maps.
+ * An XMI resource that keeps all entries of feature maps, and tells elements with the same keys apart.
  * <p>
  * Without extended meta data, which would change how all models are written, EMF reads neither the text between the
  * elements of a feature map nor values of attributes from other classes. Such entries are written as elements named
@@ -59,6 +61,39 @@ public class FeatureMapResource extends XMIResourceImpl {
 				return new FeatureMapResource(uri);
 			}
 		});
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * In a list whose reference has {@link EReference#getEKeys() keys}, EMF names an element by the values of its keys.
+	 * If two elements have the same or none yet, both names lead to the first one, and whatever is stored for the
+	 * second, such as its id in an operation, is lost. So elements are named by their position, as without keys. EMF
+	 * reads both forms.
+	 */
+	@Override
+	public String getURIFragment(EObject eObject) {
+		final String fragment = super.getURIFragment(eObject);
+		return fragment.startsWith("/") && fragment.indexOf('[') != -1 ? getPositions(eObject) : fragment; //$NON-NLS-1$
+	}
+
+	private String getPositions(EObject eObject) {
+		final StringBuilder path = new StringBuilder();
+		InternalEObject element = (InternalEObject) eObject;
+		while (element.eDirectResource() != this) {
+			final InternalEObject container = element.eInternalContainer();
+			if (container == null) {
+				return super.getURIFragment(eObject);
+			}
+			final EStructuralFeature feature = element.eContainingFeature();
+			if (feature instanceof EReference && feature.isMany() && !((EReference) feature).getEKeys().isEmpty()) {
+				path.insert(0, "/@" + feature.getName() + "." + ((List<?>) container.eGet(feature, false)).indexOf(element)); //$NON-NLS-1$ //$NON-NLS-2$
+			} else {
+				path.insert(0, "/" + container.eURIFragmentSegment(feature, element)); //$NON-NLS-1$
+			}
+			element = container;
+		}
+		return "/" + getURIFragmentRootSegment(element) + path; //$NON-NLS-1$
 	}
 
 	@Override

@@ -1,7 +1,8 @@
-# Features new in 2.0
+# Features new in 2.x
 
 - [Sync](#sync)
 - [Conflicts](#conflicts)
+- [Duplicate keys](#duplicate-keys)
 - [Commands that win or lose as a whole](#commands-that-win-or-lose-as-a-whole)
 - [Changing the model while an update runs](#changing-the-model-while-an-update-runs)
 - [Reading without a command](#reading-without-a-command)
@@ -92,6 +93,47 @@ To keep their side, pass two empty sets. If you return `false`, the update stops
 `-Demfstore.merge.order` to `mine-first` for the opposite, or to `report` to get a conflict.
 
 The merge of 1.x is still there: `-Demfstore.merge=operations`.
+
+## Duplicate keys
+
+*Since 2.1.* A reference can name attributes of its elements as their key, with `eKeys` in the Ecore model. The key should be
+unique in the list. Two users who both add an item with the code `A1` break that rule without a conflict: they added two
+different elements, and the merge keeps both. EMFStore tells you, and leaves the rest to you:
+
+```java
+public class DuplicateKeys implements ESDuplicateKeyObserver {
+	public void duplicateKeysFound(ESLocalProject project, List<ESDuplicateKey> duplicates,
+		IProgressMonitor monitor) {
+		for (ESDuplicateKey duplicate : duplicates) {
+			show(duplicate.getOwner(), duplicate.getReference(), duplicate.getValues(), duplicate.getElements());
+		}
+	}
+}
+```
+
+Register it in your `plugin.xml`:
+
+```xml
+<extension point="org.eclipse.emf.emfstore.client.duplicateKeyObserver">
+	<observer duplicateKeyObserver="com.example.DuplicateKeys"/>
+</extension>
+```
+
+Duplicates are also logged as a warning, with or without an observer.
+
+- **When:** after an update that received changes, before a commit, and once in a `sync()`, between its update and its commit.
+  `ESSyncResult.getDuplicateKeys()` returns them too.
+- **What:** only duplicates that the received or the uncommitted changes have a part in. `ESLocalProject.findDuplicateKeys()`
+  finds all, also the old ones.
+- **Whose:** `getLocalElements()` and `getIncomingElements()` tell which elements your changes and the received ones added or
+  gave the key.
+- **It never stops anything.** The update, commit or sync goes on, whatever the observer does. A repair that the observer
+  makes before a commit or in a sync is sent with it.
+
+A reference with several keys compares all of them together. Elements with no key filled in are left out, so two new items
+without a code are no duplicate. A number that has its default value counts as not filled in. Values are compared exactly.
+
+Turn it off with `-Demfstore.duplicateKeys=off`.
 
 ## Commands that win or lose as a whole
 

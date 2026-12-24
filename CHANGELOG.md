@@ -1,5 +1,18 @@
 # Change log
 
+## Unreleased
+
+### Added
+
+- Elements of one list that have the same key (`eKeys`) are reported after an update, before a commit and in a sync:
+  `ESDuplicateKeyObserver`, `ESSyncResult.getDuplicateKeys()` and `ESLocalProject.findDuplicateKeys()`. Nothing is blocked.
+  See [Duplicate keys](docs/features.md#duplicate-keys).
+
+### Fixed
+
+- Creating an element together with contents in a list with `eKeys` failed with a checksum error if two of them had the same
+  key, or no key yet.
+
 ## 2.0.0 (2026-12-23)
 
 The first release of the fork. It starts from the last state of the Eclipse project, which has fixes that were never
