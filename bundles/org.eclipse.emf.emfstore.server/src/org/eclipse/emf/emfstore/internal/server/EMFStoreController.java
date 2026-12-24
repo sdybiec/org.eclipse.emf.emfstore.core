@@ -43,6 +43,7 @@ import org.eclipse.emf.emfstore.common.ESResourceSetProvider;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionElement;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESPriorityComparator;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
@@ -75,6 +76,7 @@ import org.eclipse.emf.emfstore.internal.server.startup.PostStartupListener;
 import org.eclipse.emf.emfstore.internal.server.startup.ServerHrefMigrator;
 import org.eclipse.emf.emfstore.internal.server.startup.StartupListener;
 import org.eclipse.emf.emfstore.internal.server.storage.ServerXMIResourceSetProvider;
+import org.eclipse.emf.emfstore.internal.server.storage.XMIServerURIConverter;
 import org.eclipse.emf.emfstore.server.ESDynamicModelProvider;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerInitException;
@@ -387,7 +389,28 @@ public class EMFStoreController implements IApplication, Runnable {
 		return connectionHandlers;
 	}
 
+	/** Finishes or discards the saves that a crash of the server interrupted. */
+	private static void recoverInterruptedSaves() throws FatalESException {
+		final File home = new File(ServerConfiguration.getServerHome());
+		try {
+			AtomicFileGroup.recover(home);
+			final File[] files = home.listFiles();
+			if (files == null) {
+				return;
+			}
+			for (final File file : files) {
+				if (file.isDirectory() && file.getName().startsWith(XMIServerURIConverter.FILE_PREFIX_PROJECTFOLDER)) {
+					AtomicFileGroup.recover(file);
+				}
+			}
+		} catch (final IOException ex) {
+			throw new FatalESException("Could not finish a save that was interrupted", ex); //$NON-NLS-1$
+		}
+	}
+
 	private ServerSpace initServerSpace(boolean migrationMode) throws FatalESException {
+
+		recoverInterruptedSaves();
 
 		final ESResourceSetProvider resourceSetProvider = getResourceSetProvider();
 
@@ -402,7 +425,7 @@ public class EMFStoreController implements IApplication, Runnable {
 				resource = resourceSet.createResource(serverspaceURI);
 				final ServerSpace serverspace = ModelFactory.eINSTANCE.createServerSpace();
 				resource.getContents().add(serverspace);
-				ModelUtil.saveResource(resource, ModelUtil.getResourceLogger());
+				ModelUtil.saveResourceAtomically(resource, ModelUtil.getResourceLogger());
 			} catch (final IOException e) {
 				throw new FatalESException(Messages.EMFStoreController_Could_Not_Init_XMLResource, e);
 			}

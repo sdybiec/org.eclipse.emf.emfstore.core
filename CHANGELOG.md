@@ -12,6 +12,13 @@
 
 - Creating an element together with contents in a list with `eKeys` failed with a checksum error if two of them had the same
   key, or no key yet.
+- A crash of the server, or a full disk, could leave half-written files. A commit now replaces all its files or none, and
+  the server finishes or discards an interrupted save when it starts.
+- Sessions stayed open after their user was deleted or got a new password. They now end at once. Users who change their own
+  password stay logged in; their other clients have to log in again.
+- Deleting a project together with its files left its attachments on the server.
+- If the server could not store its project list, deleting a project still deleted the project's files.
+- An import that failed or was interrupted could leave the server with a project whose files were missing.
 
 ## 2.0.0 (2026-12-23)
 

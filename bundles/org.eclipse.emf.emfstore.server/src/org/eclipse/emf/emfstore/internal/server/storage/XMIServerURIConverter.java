@@ -12,9 +12,13 @@
 package org.eclipse.emf.emfstore.internal.server.storage;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.HashSet;
+import java.util.Map;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.VersionImpl;
 import org.eclipse.emf.emfstore.server.ESAbstractServerURIConverter;
@@ -78,6 +82,24 @@ public class XMIServerURIConverter extends ESAbstractServerURIConverter {
 	public XMIServerURIConverter() {
 		super();
 		getURIHandlers().add(0, new ServerSpaceFileURIHandler(getExtensionsMap()));
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * A file written while a save group is open on its directory is staged, so that the group's files land together;
+	 * see {@link AtomicFileGroup}.
+	 */
+	@Override
+	public OutputStream createOutputStream(URI uri, Map<?, ?> options) throws IOException {
+		final URI normalized = normalize(uri);
+		if (normalized.isFile()) {
+			final File file = new File(normalized.toFileString());
+			if (AtomicFileGroup.target(file) != file) {
+				return AtomicFileGroup.openOutputStream(file);
+			}
+		}
+		return super.createOutputStream(uri, options);
 	}
 
 	@Override

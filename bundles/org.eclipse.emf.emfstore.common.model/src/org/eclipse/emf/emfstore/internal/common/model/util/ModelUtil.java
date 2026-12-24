@@ -591,6 +591,24 @@ public final class ModelUtil {
 	}
 
 	/**
+	 * Saves a resource so that its file is either replaced completely or, if the save fails or a crash interrupts it,
+	 * not at all. This takes a URI converter that writes through {@link AtomicFileGroup}.
+	 *
+	 * @param resource the resource to save
+	 * @param logger logs the resource's warnings and errors
+	 * @throws IOException if the save fails; the previous file is kept
+	 */
+	public static void saveResourceAtomically(Resource resource, IResourceLogger logger) throws IOException {
+		final AtomicFileGroup group = AtomicFileGroup.beginFor(resource);
+		try {
+			saveResource(resource, logger);
+			group.commit();
+		} finally {
+			group.close();
+		}
+	}
+
+	/**
 	 * Loads a given resource and logs any warning and/or errors.
 	 *
 	 * @param resource

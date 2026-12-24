@@ -286,7 +286,7 @@ public class ServerSpaceImpl extends EObjectImpl implements ServerSpace {
 	public void save() throws IOException {
 		// FIXME: refactor when backend independent provider is available
 		if (resource != null) {
-			ModelUtil.saveResource(resource, ModelUtil.getResourceLogger());
+			ModelUtil.saveResourceAtomically(resource, ModelUtil.getResourceLogger());
 		}
 	}
 

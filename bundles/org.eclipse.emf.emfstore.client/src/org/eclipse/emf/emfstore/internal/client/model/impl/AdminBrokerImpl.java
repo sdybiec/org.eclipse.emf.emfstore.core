@@ -12,11 +12,16 @@
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
 import java.util.List;
+import java.util.concurrent.Callable;
 
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.AdminBroker;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
+import org.eclipse.emf.emfstore.internal.client.model.Usersession;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.exceptions.ConnectionException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectInfo;
@@ -36,7 +41,8 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  */
 public class AdminBrokerImpl implements AdminBroker {
 
-	private final SessionId sessionId;
+	private final ServerInfo serverInfo;
+	private SessionId sessionId;
 
 	/**
 	 * Constructor.
@@ -46,6 +52,7 @@ public class AdminBrokerImpl implements AdminBroker {
 	 * @throws ConnectionException if connection init fails
 	 */
 	public AdminBrokerImpl(ServerInfo serverInfo, SessionId sessionId) throws ConnectionException {
+		this.serverInfo = serverInfo;
 		this.sessionId = sessionId;
 		ESWorkspaceProviderImpl.getInstance().getAdminConnectionManager().initConnection(serverInfo, sessionId);
 	}
@@ -268,6 +275,60 @@ public class AdminBrokerImpl implements AdminBroker {
 	public void changeUser(ACOrgUnitId userId, String name, String password) throws ESException {
 		ESWorkspaceProviderImpl.getInstance().getAdminConnectionManager()
 			.changeUser(getSessionId(), userId, name, password);
+		// the server ended the sessions of that user
+		final Usersession own = findOwnSession();
+		if (own != null && own.getACUser() != null && userId.equals(own.getACUser().getId())) {
+			logInAgain(own, name, password);
+		}
+	}
+
+	private Usersession findOwnSession() {
+		final ESWorkspaceImpl workspace = ESWorkspaceProviderImpl.getInstance().getWorkspace();
+		for (final Usersession usersession : workspace.toInternalAPI().getUsersessions()) {
+			if (sessionId.equals(usersession.getSessionId())) {
+				return usersession;
+			}
+		}
+		return null;
+	}
+
+	private void logInAgain(Usersession usersession, String name, String password) throws ConnectionException {
+		final String oldName = usersession.getUsername();
+		final String oldPassword = usersession.getPassword();
+		setCredentials(usersession, name, password, false);
+		try {
+			usersession.logIn();
+		} catch (final ESException ex) {
+			// the server doesn't check logins against the password it just stored, but against a file or LDAP
+			setCredentials(usersession, oldName, oldPassword, true);
+			try {
+				usersession.logIn();
+			} catch (final ESException again) {
+				// the password was changed all the same; the next call to the server asks for it
+				ModelUtil.logWarning("Could not log in again after the password was changed", again); //$NON-NLS-1$
+				return;
+			}
+		}
+		sessionId = ModelUtil.clone(usersession.getSessionId());
+		ESWorkspaceProviderImpl.getInstance().getAdminConnectionManager().initConnection(serverInfo, sessionId);
+	}
+
+	private static void setCredentials(final Usersession usersession, final String name, final String password,
+		final boolean encrypted) {
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				usersession.setUsername(name);
+				if (encrypted) {
+					((UsersessionImpl) usersession).setPasswordGen(password);
+					if (usersession.isSavePassword()) {
+						usersession.setPersistentPassword(password);
+					}
+				} else {
+					usersession.setPassword(password);
+				}
+				return null;
+			}
+		});
 	}
 
 	/**

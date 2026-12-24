@@ -797,6 +797,7 @@ public class AdminEmfStoreImpl extends AbstractEmfstoreInterface implements Admi
 			getAccessControl().getOrgUnitProviderService().removeUser(userToDelete.toAPI());
 			// TODO: move ecore delete into ServerSpace#deleteUser implementation
 			EcoreUtil.delete(userToDelete);
+			getAccessControl().getLoginService().endSessions(userId);
 			save();
 		}
 	}
@@ -884,6 +885,8 @@ public class AdminEmfStoreImpl extends AbstractEmfstoreInterface implements Admi
 		user.setName(name);
 		final ESHashAndSalt hashAndSalt = passwordHashGenerator.hashPassword(password);
 		user.setPassword(hashAndSalt.getHash() + ESHashAndSalt.SEPARATOR + hashAndSalt.getSalt());
+		// whoever logged in with the old password has to log in again
+		getAccessControl().getLoginService().endSessions(userId);
 		save();
 	}
 
