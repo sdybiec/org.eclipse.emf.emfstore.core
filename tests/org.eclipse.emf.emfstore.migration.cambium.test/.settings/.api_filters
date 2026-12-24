@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<component id="org.eclipse.emf.emfstore.migration.cambium.test" version="2">
+    <resource path="src/org/eclipse/emf/emfstore/server/test/InvalidArgumentsTest.java" type="org.eclipse.emf.emfstore.migration.cambium.test.InvalidArgumentsTest">
+        <filter comment="internal API usage" id="572522506">
+            <message_arguments>
+                <message_argument value="ESException"/>
+                <message_argument value="InvalidArgumentsTest"/>
+            </message_arguments>
+        </filter>
+    </resource>
+</component>

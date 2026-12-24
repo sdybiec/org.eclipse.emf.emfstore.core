@@ -21,11 +21,15 @@
 - A server that gets the signal `TERM` lets running syncs finish before it stops.
 - `-Demfstore.migration=dry-run` tries an upgrade of the stored models without changing them. See
   [Upgrading stored models](docs/administration.md#upgrading-stored-models).
+- An optional feature that upgrades stored projects with Cambium. It also upgrades feature maps, change packages that a server
+  keeps in files, and projects with branches. See
+  [Upgrading models with Cambium](docs/features.md#upgrading-models-with-cambium).
 
 ### Changed
 
 - The migration of stored models (`-Demfstore.migration=true`) works on copies, checks them, makes a backup, and only then
-  replaces files, those of a project all or none.
+  replaces files, those of a project all or none. Migrators get the changes that a server keeps in files as one file per
+  operation, in a folder next to the project's, and may delete the files of operations that have no meaning any more.
 
 ### Fixed
 

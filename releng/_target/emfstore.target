@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <?pde version="3.8"?>
-<target name="EMFStore" sequenceNumber="250">
+<target name="EMFStore" sequenceNumber="251">
 <locations>
 <location includeAllPlatforms="false" includeConfigurePhase="false" includeMode="planner" includeSource="true" type="InstallableUnit">
 <unit id="org.eclipse.platform.feature.group" version="0.0.0"/>
@@ -38,6 +38,23 @@
 <unit id="org.eclipse.swtbot.eclipse.feature.group" version="0.0.0"/>
 <unit id="org.eclipse.swtbot.eclipse.test.junit.feature.group" version="0.0.0"/>
 <repository location="https://download.eclipse.org/technology/swtbot/releases/latest/"/>
+</location>
+<!-- Cambium, for the optional migration. The evolution builder is only for tests. -->
+<location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" label="Cambium" missingManifest="error" type="Maven">
+<dependencies>
+<dependency>
+<groupId>com.humanfactor.emf</groupId>
+<artifactId>emodel</artifactId>
+<version>2.1.1</version>
+<type>jar</type>
+</dependency>
+<dependency>
+<groupId>com.humanfactor.emf</groupId>
+<artifactId>com.humanfactor.emf.emodel.evolutionbuilder</artifactId>
+<version>2.1.1</version>
+<type>jar</type>
+</dependency>
+</dependencies>
 </location>
 </locations>
 </target>
