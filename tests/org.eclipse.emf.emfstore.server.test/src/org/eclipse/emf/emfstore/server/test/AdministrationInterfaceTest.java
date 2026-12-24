@@ -414,6 +414,32 @@ public class AdministrationInterfaceTest {
 	}
 
 	/**
+	 * Whoever is logged in as an administrator needs no second login, for as long as the session lasts.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void aSessionOfAnAdministratorIsEnough() throws Exception {
+		createAlice();
+		final String url = (String) access().get("url");
+		final String certificate = (String) access().get("certificate");
+		final AdminClient superUser = AdminClient.session(url, certificate, id(admin).getId());
+		assertEquals(2, ((List<?>) superUser.get("/admin/users")).size());
+		superUser.post("/admin/users/create", Json.object("name", "bob"));
+		assertTrue(list("audit").stream()
+			.anyMatch(line -> "users/create".equals(line.get("action"))
+				&& ServerUtil.superUser().equals(line.get("user"))));
+
+		final ESUsersession alice = server.login("alice", PASSWORD);
+		assertRefused(401, () -> AdminClient.session(url, certificate, id(alice).getId()).get("/admin/status"));
+		assertRefused(401, () -> AdminClient.session(url, certificate, "made up").get("/admin/status"));
+		assertRefused(401, () -> AdminClient.session(url, certificate, "").get("/admin/status"));
+
+		admin.logout();
+		assertRefused(401, () -> superUser.get("/admin/status"));
+	}
+
+	/**
 	 * Another certificate than the expected one ends the connection before the password is sent.
 	 *
 	 * @throws Exception if the test fails

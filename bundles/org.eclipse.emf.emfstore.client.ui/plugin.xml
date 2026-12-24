@@ -159,6 +159,9 @@
               <iterate
                     ifEmpty="false"
                     operator="and">
+                 <instanceof
+                       value="org.eclipse.emf.emfstore.internal.client.model.ServerInfo">
+                 </instanceof>
                  <test
                        forcePluginActivation="true"
                        property="org.eclipse.emf.emfstore.internal.client.ui.testers.serverInfoIsLoggedIn"
@@ -177,6 +180,9 @@
               <iterate
                     ifEmpty="false"
                     operator="and">
+                 <instanceof
+                       value="org.eclipse.emf.emfstore.internal.client.model.ServerInfo">
+                 </instanceof>
                  <test
                        forcePluginActivation="true"
                        property="org.eclipse.emf.emfstore.internal.client.ui.testers.serverInfoIsLoggedIn"
@@ -229,6 +235,9 @@
 				<iterate
 	               ifEmpty="false"
 	               operator="and">
+                 <instanceof
+                       value="org.eclipse.emf.emfstore.internal.client.model.ServerInfo">
+                 </instanceof>
                  <test
                        forcePluginActivation="true"
                        property="org.eclipse.emf.emfstore.internal.client.ui.testers.isServerAdmin"
@@ -252,6 +261,9 @@
               <iterate
                     ifEmpty="false"
                     operator="and">
+                 <instanceof
+                       value="org.eclipse.emf.emfstore.internal.client.model.ServerInfo">
+                 </instanceof>
                  <test
                        forcePluginActivation="true"
                        property="org.eclipse.emf.emfstore.internal.client.ui.testers.isServerAdmin"
@@ -277,7 +289,7 @@
                     operator="and">
                  <test
                        forcePluginActivation="true"
-                       property="org.eclipse.emf.emfstore.internal.client.ui.commands.isServerAdmin"
+                       property="org.eclipse.emf.emfstore.internal.client.ui.testers.isServerAdmin"
                        value="true">
                  </test>
                  <instanceof
@@ -298,7 +310,7 @@
                     operator="and">
                  <test
                        forcePluginActivation="true"
-                       property="org.eclipse.emf.emfstore.internal.client.ui.commands.isServerAdmin"
+                       property="org.eclipse.emf.emfstore.internal.client.ui.testers.isServerAdmin"
                        value="true">
                  </test>
                  <instanceof
@@ -383,6 +395,16 @@
                  </instanceof>
               </iterate>
            </visibleWhen>
+        </command>
+     </menuContribution>
+          <menuContribution
+           locationURI="toolbar:org.eclipse.emf.emfstore.client.ui.views.RepositoryView">
+        <command
+              commandId="org.eclipse.emf.emfstore.client.ui.repositorybrowser.AddServer"
+              icon="icons/serverAdd.png"
+              label="New Repository..."
+              style="push"
+              tooltip="Adds a new EMFStore Repository">
         </command>
      </menuContribution>
           <menuContribution
@@ -489,7 +511,7 @@
              </command>
           </menuContribution>
           <menuContribution
-                locationURI="popup:org.eclipse.emf.emfstore.client.ui.views.RepositoryView?after=org.eclipse.emf.emfstore.internal.client.ui.repositorybrowser.ManageOrgUnits">
+                locationURI="popup:org.eclipse.emf.emfstore.client.ui.views.RepositoryView?after=org.eclipse.emf.emfstore.client.ui.repositorybrowser.ManageOrgUnits">
              <command
                    commandId="org.eclipse.emf.emfstore.client.ui.repositorybrowser.RegisterEPackage"
                    icon="icons/arrow_up.png"
@@ -500,6 +522,9 @@
                    <iterate
                          ifEmpty="false"
                          operator="and">
+                      <instanceof
+                            value="org.eclipse.emf.emfstore.internal.client.model.ServerInfo">
+                      </instanceof>
                       <test
                             forcePluginActivation="true"
                             property="org.eclipse.emf.emfstore.internal.client.ui.testers.isServerAdmin"
@@ -621,6 +646,15 @@
         
            <extension
          point="org.eclipse.ui.views">
+      <view
+            allowMultiple="false"
+            category="org.eclipse.emf.emfstore.client.ui.category"
+            class="org.eclipse.emf.emfstore.internal.client.ui.views.repositories.RepositoryView"
+            icon="icons/serverDB.png"
+            id="org.eclipse.emf.emfstore.client.ui.views.RepositoryView"
+            name="EMFStore Servers"
+            restorable="true">
+      </view>
       <view
             allowMultiple="false"
             category="org.eclipse.emf.emfstore.client.ui.category"

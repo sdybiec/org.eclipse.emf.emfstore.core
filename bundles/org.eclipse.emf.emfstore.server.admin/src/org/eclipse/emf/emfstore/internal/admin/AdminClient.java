@@ -106,6 +106,19 @@ public final class AdminClient {
 	}
 
 	/**
+	 * Connects with the session of a client that is logged in.
+	 *
+	 * @param url the address of the administration interface
+	 * @param fingerprint the SHA-256 fingerprint of the server's certificate
+	 * @param sessionId the id of the session
+	 * @return the client
+	 * @throws IOException if the address or the fingerprint is not valid
+	 */
+	public static AdminClient session(String url, String fingerprint, String sessionId) throws IOException {
+		return new AdminClient(url, fingerprint, "Session " + sessionId); //$NON-NLS-1$
+	}
+
+	/**
 	 * Reads something.
 	 *
 	 * @param path the path

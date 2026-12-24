@@ -58,6 +58,9 @@ Every call passes `ServerCalls`, which refuses changes in maintenance, counts ca
 second Jetty server for the [administration interface](administration.md); `AdminOperations` does the work. `Backups` copies the
 files while it holds all monitors in the order of `ServerLocks`. Code that needs several monitors has to take them in that order.
 The command line and the format of backups are in the bundle `org.eclipse.emf.emfstore.server.admin`, which uses only the JDK.
+The view for administrators is in `org.eclipse.emf.emfstore.client.ui.admin` and uses the same `AdminClient`. The view of the
+servers is `RepositoryView` in `org.eclipse.emf.emfstore.client.ui`; plug-ins add commands to it with menu contributions to
+`popup:org.eclipse.emf.emfstore.client.ui.views.RepositoryView`.
 
 To add a server call, add the method to the interface (`EMFStore` or `AdminEmfStore`), its implementation, the client's
 `HttpConnectionManager`, and a value in `ESMethod` for the access check. If it only reads,

@@ -56,7 +56,9 @@ An administrator of the server machine, and a super user of EMFStore, are truste
   stay open until they time out. End them with the command `session-end`, or restart the server.
 - **The administration interface** was added after this review. By default only the server's machine reaches it. Whoever can read
   `admin.json` in the server's folder administrates the server, but could also change its data directly. Passwords are checked
-  and slowed down like other logins. Health checks and monitoring numbers need no password, so limit who reaches the port.
+  and slowed down like other logins. The session of a client that is logged in as an administrator or operator is accepted
+  too, so whoever steals such a session can run the server as long as it lasts. Health checks and monitoring numbers need no
+  password, so limit who reaches the port.
 - **Backups** contain the server's key, password hashes and all models, and are not encrypted.
 - **The user interface** was not reviewed.
 

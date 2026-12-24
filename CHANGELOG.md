@@ -13,6 +13,9 @@
 - Applications can show and change the roles of a project's users: `ESRemoteProject.getUserRoles`, `setUserRole` and
   `removeUserRole`. See [Roles of a project's users](docs/features.md#roles-of-a-projects-users). Server and client need this
   version.
+- Two views for Eclipse: EMFStore Servers lists servers and their projects and offers the commands that had no view since
+  it was removed, and Server Administration uses the administration interface. See
+  [In Eclipse](docs/administration.md#in-eclipse).
 - A server that gets the signal `TERM` lets running syncs finish before it stops.
 
 ### Fixed
@@ -26,6 +29,8 @@
 - Deleting a project together with its files left its attachments on the server.
 - If the server could not store its project list, deleting a project still deleted the project's files.
 - Changes to users, groups and shared properties could interfere with a commit that ran at the same time.
+- Closing the dialog for a new project on the server created a project without a name.
+- The commands to export and import a project's history were never shown in the context menu of servers.
 - An import that failed or was interrupted could leave the server with a project whose files were missing.
 
 ## 2.0.0 (2026-12-23)
