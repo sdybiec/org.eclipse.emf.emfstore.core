@@ -59,7 +59,7 @@ build() { # NAME BINDERY_COMMIT
 		sed -i "s#$jar#$copy/bundles/$(basename "$jar")#" "$config"
 	done
 	tr ',' '\n' < "$copy/$bundle/target/work/configuration/config.ini" |
-		grep -o "org.eclipse.emf.emfstore.server[-_/][0-9][^/]*" | head -1
+		grep -o "org.eclipse.emf.emfstore.server[-_/][0-9][^/]*" | grep -v -m 1 -e "-sources"
 }
 if [ "${JOBS:-2}" -gt 1 ]; then
 	build 1.9.0 "$old_bindery" & first=$!
