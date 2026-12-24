@@ -31,7 +31,6 @@ mkdir "$out/proxy"
 javac -d "$out/proxy" "$here/proxy/ProxyMain.java" \
 	"$root/tests/org.eclipse.emf.emfstore.performance.test/src/org/eclipse/emf/emfstore/performance/test/scenario/LatencyProxy.java"
 cp -r "$p2" "$out/p2"
-mkdir "$out/replaced"
 
 build() { # NAME BINDERY_COMMIT
 	local copy=$out/$1 library=com/humanfactor/emf/bindery/examples/library
@@ -43,12 +42,10 @@ build() { # NAME BINDERY_COMMIT
 		cp -r ./*.java impl util "$copy/$bundle/src-gen/$library")
 	sed -i "0,/<module>/s//<module>$bundle<\/module>\n    <module>/" "$copy/pom.xml"
 	if [ "$1" = fork ]; then
-		# Bindery reads the fork's bundles from this folder; it must have the ones to measure
-		local site=$copy/releng/emfstore/site/plugins old
-		for old in "$site"/*.jar; do
-			mv "$old" "$out/replaced/"
-		done
-		cp "$out"/p2/plugins/org.eclipse.emf.emfstore.{client,server,server.model,common,common.model,migration}_*.jar "$site/"
+		# Bindery's target takes the fork from its published site; it must take the build to measure
+		local target=$copy/releng/bindery.target
+		sed -i "s#https://[^\"]*/org.eclipse.emf.emfstore.core/releases/[^\"]*#file:$out/p2/#" "$target"
+		grep -q "\"file:$out/p2/\"" "$target" || { echo "Bindery's target doesn't name the fork's p2 site" >&2; return 1; }
 	fi
 	# localArtifacts=ignore: a locally installed EMFStore must not replace the one the target names
 	(cd "$copy" && mvn -B -pl $bundle -am -Dtycho.localArtifacts=ignore \
