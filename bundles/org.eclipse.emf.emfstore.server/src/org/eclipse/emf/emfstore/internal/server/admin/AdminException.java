@@ -13,7 +13,7 @@ package org.eclipse.emf.emfstore.internal.server.admin;
 /**
  * The administration interface refuses a request.
  */
-class AdminException extends Exception {
+public class AdminException extends Exception {
 
 	private static final long serialVersionUID = 1L;
 	private final int status;

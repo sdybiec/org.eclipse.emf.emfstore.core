@@ -19,6 +19,13 @@
   it was removed, and Server Administration uses the administration interface. See
   [In Eclipse](docs/administration.md#in-eclipse).
 - A server that gets the signal `TERM` lets running syncs finish before it stops.
+- `-Demfstore.migration=dry-run` tries an upgrade of the stored models without changing them. See
+  [Upgrading stored models](docs/administration.md#upgrading-stored-models).
+
+### Changed
+
+- The migration of stored models (`-Demfstore.migration=true`) works on copies, checks them, makes a backup, and only then
+  replaces files, those of a project all or none.
 
 ### Fixed
 
@@ -36,6 +43,8 @@
 - Changes to users, groups and shared properties could interfere with a commit that ran at the same time.
 - Closing the dialog for a new project on the server created a project without a name.
 - The commands to export and import a project's history were never shown in the context menu of servers.
+- A migration of stored models that failed only wrote to the log, and could leave projects half upgraded. It now ends with an
+  error, and the projects are as they were.
 - An import that failed or was interrupted could leave the server with a project whose files were missing.
 
 ## 2.0.0 (2026-12-23)

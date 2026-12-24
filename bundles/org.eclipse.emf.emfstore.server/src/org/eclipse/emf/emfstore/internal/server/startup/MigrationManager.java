@@ -15,29 +15,41 @@ package org.eclipse.emf.emfstore.internal.server.startup;
 
 import java.io.File;
 import java.io.IOException;
-import java.text.MessageFormat;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
-import org.apache.commons.io.FileUtils;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.resource.URIConverter;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.emfstore.common.ESResourceSetProvider;
 import org.eclipse.emf.emfstore.common.ESSystemOutProgressMonitor;
+import org.eclipse.emf.emfstore.internal.admin.BackupArchive;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigratorUtil;
+import org.eclipse.emf.emfstore.internal.server.admin.AdminException;
+import org.eclipse.emf.emfstore.internal.server.admin.Backups;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
 import org.eclipse.emf.emfstore.internal.server.model.ServerSpace;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Version;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.FileBasedChangePackageImpl;
@@ -45,12 +57,18 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.SerializedOperationEmitter;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsPackage;
+import org.eclipse.emf.emfstore.internal.server.storage.ServerXMIResourceSetProvider;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
 
 import com.google.common.base.Optional;
 
 /**
- * Applies migrator to files on server.
+ * Upgrades the models that a stopped server has stored to the latest version of their metamodels.
+ * <p>
+ * The migrator only ever sees copies. When every project has been upgraded and its files can be read again, the server
+ * is backed up, and the files are replaced, those of a project all or none. If anything fails before that, the
+ * server's folder is as it was.
  *
  * @author koegel
  * @author wesendon
@@ -59,168 +77,388 @@ import com.google.common.base.Optional;
 @SuppressWarnings("restriction")
 public final class MigrationManager {
 
-	private MigrationManager() {
+	/** Turns the migration on. See {@link #isRequested()} and {@link #isDryRun()}. */
+	public static final String MIGRATION = "emfstore.migration"; //$NON-NLS-1$
+
+	private static final String DRY_RUN = "dry-run"; //$NON-NLS-1$
+	private static final String WORK_FOLDER = ".migration"; //$NON-NLS-1$
+
+	private final EMFStoreMigrator migrator;
+	private final Path backups;
+
+	private MigrationManager(EMFStoreMigrator migrator, Path backups) {
+		this.migrator = migrator;
+		this.backups = backups;
+	}
+
+	/** One project: its folder, and the copy that is upgraded. */
+	private static final class StagedProject {
+		private final String name;
+		private final Path folder;
+		private final Path copy;
+		private final Path operations;
+		/* the content of a project, which the migrator upgrades */
+		private final Set<URI> files = new LinkedHashSet<URI>();
+		/* the operations of a change package that keeps them in a file, each in a file of its own */
+		private final Map<Path, List<URI>> operationFiles = new LinkedHashMap<Path, List<URI>>();
+
+		StagedProject(String name, Path folder, Path work) {
+			this.name = name;
+			this.folder = folder;
+			copy = work.resolve(folder.getFileName());
+			operations = work.resolve(folder.getFileName() + ".operations"); //$NON-NLS-1$
+		}
 	}
 
 	/**
-	 * Performs a migration of the server space.
+	 * Whether the server was started to migrate its data, and not to serve.
 	 *
-	 * @param resourceSet a resource set which contains all necessary converters/handler and may be safely used by the
-	 *            migrator.
-	 * @param inMemoryChangePackage <code>true</code> if server is configured to use in memory change packages,
-	 *            <code>false</code> otherwise
-	 * @throws FatalESException in case of a fatal state
+	 * @return <code>true</code> for a migration or a dry run
+	 * @throws FatalESException if the setting isn't understood
 	 */
-	public static void migrate(ResourceSet resourceSet, boolean inMemoryChangePackage) throws FatalESException {
-		/* check if migrator is available */
+	public static boolean isRequested() throws FatalESException {
+		final String value = System.getProperty(MIGRATION, Boolean.FALSE.toString());
+		if (isDryRun() || Boolean.TRUE.toString().equalsIgnoreCase(value)) {
+			return true;
+		}
+		if (Boolean.FALSE.toString().equalsIgnoreCase(value)) {
+			return false;
+		}
+		throw new FatalESException("Set " + MIGRATION + " to true, " + DRY_RUN + " or false, not to \"" + value + "\"."); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+	}
+
+	/**
+	 * Whether the migration should only be tried.
+	 *
+	 * @return <code>true</code> if nothing is to be changed
+	 */
+	public static boolean isDryRun() {
+		return DRY_RUN.equalsIgnoreCase(System.getProperty(MIGRATION));
+	}
+
+	/**
+	 * Migrates the server's data with the migrator that is installed.
+	 *
+	 * @param resourceSet a resource set that can load the server space
+	 * @param backups the folder for the backup, where the copies are made, too
+	 * @param dryRun <code>true</code> to change nothing
+	 * @return the names of the projects that were upgraded, or would be
+	 * @throws FatalESException if the migration failed; the message tells what was changed
+	 */
+	public static List<String> migrate(ResourceSet resourceSet, Path backups, boolean dryRun)
+		throws FatalESException {
 		if (!EMFStoreMigratorUtil.isMigratorAvailable()) {
-			return;
-		}
-
-		/* get migrator */
-		EMFStoreMigrator migrator = null;
-		try {
-			migrator = EMFStoreMigratorUtil.getEMFStoreMigrator();
-		} catch (final EMFStoreMigrationException ex1) {
 			throw new FatalESException(
-				"No EMFStore Migrator could be created even though a migrator should be available."); //$NON-NLS-1$
+				"Nothing was changed: no migrator is installed. Add the bundle with your application's migrator."); //$NON-NLS-1$
 		}
-
-		/* load server space in order to access versions */
-		final URI serverSpaceURI = ESServerURIUtil.createServerSpaceURI();
-		final Resource resource = resourceSet.createResource(serverSpaceURI);
 		try {
-			resource.load(null);
-		} catch (final IOException ex) {
-			ModelUtil.logException(ex);
-			return;
-		}
-		final ServerSpace serverSpace = (ServerSpace) resource.getContents().get(0);
-
-		/* get uris which might have to be migrated */
-		final Set<URI> urisToMigrate = new LinkedHashSet<URI>();
-		final Map<URI, List<URI>> fileBasedCPToTempFiles = new LinkedHashMap<URI, List<URI>>();
-		fillURIsToMigrate(resourceSet.getURIConverter(), serverSpace, urisToMigrate, fileBasedCPToTempFiles,
-			inMemoryChangePackage);
-
-		/* check if all URIs may be handled by the migrator */
-		final Set<URI> urisWhichCantBeHandled = migrator.canHandle(urisToMigrate);
-		if (!urisWhichCantBeHandled.isEmpty()) {
-			urisToMigrate.removeAll(urisWhichCantBeHandled);
-			for (final URI uri : urisWhichCantBeHandled) {
-				ModelUtil.logInfo(MessageFormat.format(
-					"No migrator found for URI {0}. If a migration is needed for this URI you may encounter problems.", //$NON-NLS-1$
-					uri));
-			}
-		}
-
-		/* get URIs that actually need migration */
-		final Set<URI> urisWhichNeedMigration = migrator.needsMigration(urisToMigrate);
-
-		if (urisWhichNeedMigration.isEmpty()) {
-			return;
-		}
-
-		/* perform the actual migration */
-		try {
-			migrator.migrate(urisWhichNeedMigration, new ESSystemOutProgressMonitor());
+			return migrate(resourceSet, EMFStoreMigratorUtil.getEMFStoreMigrator(), backups, dryRun);
 		} catch (final EMFStoreMigrationException ex) {
-			ModelUtil.logException(ex);
+			throw new FatalESException("Nothing was changed: the migrator could not be created.", ex); //$NON-NLS-1$
 		}
-
-		/*
-		 * fix file based changepackages (every operation was migrated on its own in a temp file. these need to be
-		 * reassembled)
-		 */
-		fixFileBasedCPs(fileBasedCPToTempFiles);
-
 	}
 
-	private static void fixFileBasedCPs(final Map<URI, List<URI>> fileBasedCPToTempFiles) {
-		for (final URI fileBasedCPURI : fileBasedCPToTempFiles.keySet()) {
-			/* create a new file based changepackage and add all migrated operations to it */
-			final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
-			changePackage.initialize(fileBasedCPURI.toFileString());
-			for (final URI tempOperationFileURI : fileBasedCPToTempFiles.get(fileBasedCPURI)) {
-				try {
-					final AbstractOperation operation = ModelUtil.loadEObjectFromResource(
-						OperationsPackage.eINSTANCE.getAbstractOperation(),
-						tempOperationFileURI, false);
-					changePackage.add(operation);
-				} catch (final IOException ex) {
-					ModelUtil.logException(ex);
-				}
+	/**
+	 * Migrates the server's data.
+	 *
+	 * @param resourceSet a resource set that can load the server space
+	 * @param migrator upgrades the files
+	 * @param backups the folder for the backup, where the copies are made, too
+	 * @param dryRun <code>true</code> to change nothing
+	 * @return the names of the projects that were upgraded, or would be
+	 * @throws FatalESException if the migration failed; the message tells what was changed
+	 */
+	// BEGIN SUPRESS CATCH EXCEPTION
+	public static List<String> migrate(ResourceSet resourceSet, EMFStoreMigrator migrator, Path backups,
+		boolean dryRun) throws FatalESException {
+		final Path work = backups.resolve(WORK_FOLDER);
+		try {
+			final boolean exists = Files.exists(backups);
+			Files.createDirectories(backups);
+			if (!exists) {
+				BackupArchive.restrict(backups, true);
 			}
-
-			/* copy temp file to regular file */
+			// what a crash left behind
+			BackupArchive.clear(work, true);
+			Files.createDirectory(work);
+			BackupArchive.restrict(work, true);
 			try {
-				FileUtils.copyFile(new File(changePackage.getTempFilePath()),
-					new File(changePackage.getFilePath()));
-			} catch (final IOException ex) {
-				ModelUtil.logException(ex);
+				return new MigrationManager(migrator, backups).run(resourceSet, work, dryRun);
+			} finally {
+				discard(work);
+			}
+		} catch (final IOException ex) {
+			throw new FatalESException("Nothing was changed: " + ex.getMessage(), ex); //$NON-NLS-1$
+		}
+	}
+
+	/* The migration is over, so what is left there does no harm; the next one deletes it. */
+	private static void discard(Path work) {
+		try {
+			BackupArchive.clear(work, true);
+		} catch (final IOException ex) {
+			ModelUtil.logException("Could not delete " + work, ex); //$NON-NLS-1$
+		}
+	}
+
+	private List<String> run(ResourceSet resourceSet, Path work, boolean dryRun)
+		throws IOException, FatalESException {
+		final ServerSpace serverSpace = load(resourceSet);
+		final Path home = Path.of(
+			resourceSet.getURIConverter().normalize(serverSpace.eResource().getURI()).toFileString()).toAbsolutePath()
+			.getParent();
+		final List<StagedProject> upgraded = new ArrayList<StagedProject>();
+		final List<String> names = new ArrayList<String>();
+		final List<String> failures = new ArrayList<String>();
+		for (final ProjectHistory history : serverSpace.getProjects()) {
+			String name = String.valueOf(EcoreUtil.getURI(history));
+			try {
+				name = '"' + history.getProjectName() + "\" (" + history.getProjectId().getId() + ')'; //$NON-NLS-1$
+				final StagedProject project = stage(resourceSet, name, history, work);
+				if (upgrade(project)) {
+					upgraded.add(project);
+					names.add(name);
+					ModelUtil.logInfo("Upgraded a copy of project " + name + "."); //$NON-NLS-1$ //$NON-NLS-2$
+				} else {
+					ModelUtil.logInfo("Project " + name + " needs no upgrade."); //$NON-NLS-1$ //$NON-NLS-2$
+					BackupArchive.clear(project.copy, true);
+				}
+			} catch (final Exception ex) {
+				// go on, so that one run tells about all projects
+				ModelUtil.logException("Project " + name + " can't be upgraded.", ex); //$NON-NLS-1$ //$NON-NLS-2$
+				failures.add(name + ": " + ex.getMessage()); //$NON-NLS-1$
+			}
+		}
+		// END SUPRESS CATCH EXCEPTION
+		if (!failures.isEmpty()) {
+			throw new FatalESException("Nothing was changed: " + failures.size() + " of " //$NON-NLS-1$ //$NON-NLS-2$
+				+ serverSpace.getProjects().size() + " projects can't be upgraded. " + String.join("; ", failures)); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+		if (dryRun || upgraded.isEmpty()) {
+			ModelUtil.logInfo(upgraded.isEmpty() ? "All projects are up to date. Nothing was changed." //$NON-NLS-1$
+				: "Dry run: " + upgraded.size() + " projects can be upgraded. Nothing was changed."); //$NON-NLS-1$ //$NON-NLS-2$
+			return names;
+		}
+		final Object backup = backUp(home);
+		replace(upgraded, backup);
+		ModelUtil.logInfo("Upgraded " + upgraded.size() + " projects. The data from before is in " + backup + '.'); //$NON-NLS-1$ //$NON-NLS-2$
+		return names;
+	}
+
+	private static ServerSpace load(ResourceSet resourceSet) throws IOException {
+		final URI uri = ESServerURIUtil.createServerSpaceURI();
+		if (!resourceSet.getURIConverter().normalize(uri).isFile()) {
+			throw new IOException("only data in files can be migrated, and this server has a database."); //$NON-NLS-1$
+		}
+		final Resource resource = resourceSet.createResource(uri);
+		resource.load(null);
+		return (ServerSpace) resource.getContents().get(0);
+	}
+
+	private static StagedProject stage(ResourceSet resourceSet, String name, ProjectHistory history, Path work)
+		throws IOException {
+		StagedProject result = null;
+		for (final Version version : history.getVersions()) {
+			if (version.eIsProxy()) {
+				throw new IOException("the file of a version is missing or can't be read: " //$NON-NLS-1$
+					+ EcoreUtil.getURI(version).trimFragment());
+			}
+			final URI versionURI = EcoreUtil.getURI(version);
+			final Path state = file(resourceSet, ESServerURIUtil.createProjectStateURI(versionURI));
+			final Path changes = file(resourceSet, ESServerURIUtil.createChangePackageURI(versionURI));
+			if (result == null) {
+				result = new StagedProject(name, state.getParent(), work);
+				copyFiles(result.folder, result.copy);
+			}
+			final Path stateCopy = result.copy.resolve(state.getFileName());
+			if (Files.exists(stateCopy)) {
+				result.files.add(URI.createFileURI(stateCopy.toString()));
+			}
+			final Path changesCopy = result.copy.resolve(changes.getFileName());
+			final Path operationsCopy = result.copy.resolve(changes.getFileName()
+				+ FileBasedChangePackageImpl.FILE_OP_INDEX);
+			if (Files.exists(operationsCopy)) {
+				splitOperations(result, operationsCopy);
+			} else if (Files.exists(changesCopy)) {
+				result.files.add(URI.createFileURI(changesCopy.toString()));
+			}
+		}
+		if (result == null) {
+			throw new IOException("it has no versions."); //$NON-NLS-1$
+		}
+		return result;
+	}
+
+	private static Path file(ResourceSet resourceSet, URI uri) {
+		return Path.of(resourceSet.getURIConverter().normalize(uri).toFileString()).toAbsolutePath();
+	}
+
+	/* Not the folders in it, which hold attachments: no migrator needs them, and they can be large. */
+	private static void copyFiles(Path from, Path to) throws IOException {
+		Files.createDirectory(to);
+		for (final Path file : files(from)) {
+			Files.copy(file, to.resolve(file.getFileName()), StandardCopyOption.COPY_ATTRIBUTES);
+		}
+	}
+
+	private static List<Path> files(Path folder) throws IOException {
+		try (Stream<Path> files = Files.list(folder)) {
+			return files.filter(Files::isRegularFile).sorted().toList();
+		}
+	}
+
+	private static void splitOperations(StagedProject project, Path file) throws IOException {
+		final List<URI> operations = new ArrayList<URI>();
+		project.operationFiles.put(file, operations);
+		Files.createDirectories(project.operations);
+		final SerializedOperationEmitter emitter = new SerializedOperationEmitter(Direction.Forward, file.toFile());
+		try {
+			Optional<String> operation = emitter.tryEmit();
+			while (operation.isPresent()) {
+				final Path target = project.operations.resolve(file.getFileName() + "-" + operations.size() + ".xmi"); //$NON-NLS-1$ //$NON-NLS-2$
+				Files.write(target, ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + operation.get()) //$NON-NLS-1$
+					.getBytes(StandardCharsets.UTF_8));
+				operations.add(URI.createFileURI(target.toString()));
+				operation = emitter.tryEmit();
+			}
+		} finally {
+			emitter.close();
+		}
+		project.files.addAll(operations);
+	}
+
+	private static void joinOperations(StagedProject project) throws IOException {
+		for (final Map.Entry<Path, List<URI>> entry : project.operationFiles.entrySet()) {
+			final Path file = entry.getKey();
+			final Path temporary = Path.of(file + FileBasedChangePackageImpl.TEMP_SUFFIX);
+			final boolean existed = Files.deleteIfExists(temporary);
+			final FileBasedChangePackage changePackage = VersioningFactory.eINSTANCE.createFileBasedChangePackage();
+			changePackage.initialize(file.toString());
+			for (final URI uri : entry.getValue()) {
+				changePackage.add(ModelUtil.<AbstractOperation> loadEObjectFromResource(
+					OperationsPackage.eINSTANCE.getAbstractOperation(), uri, false));
+			}
+			int count = 0;
+			final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+			try {
+				for (final AbstractOperation operation : operations.iterable()) {
+					count += operation == null ? 0 : 1;
+				}
+			} finally {
+				operations.close();
+			}
+			if (count != entry.getValue().size()) {
+				throw new IOException(file.getFileName() + " has " + count + " changes after the upgrade, and had " //$NON-NLS-1$ //$NON-NLS-2$
+					+ entry.getValue().size() + '.');
+			}
+			Files.copy(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+			if (!existed) {
+				Files.delete(temporary);
 			}
 		}
 	}
 
-	private static void fillURIsToMigrate(
-		URIConverter uriConverter,
-		final ServerSpace serverSpace,
-		Set<URI> urisToMigrate,
-		Map<URI, List<URI>> fileBasedCPToTempFiles,
-		boolean inMemoryChangePackage) {
-		/* loop over all versions and check if changepackage/projectstate resources are available */
-		for (final ProjectHistory project : serverSpace.getProjects()) {
-			for (final Version version : project.getVersions()) {
-				final URI versionURI = EcoreUtil.getURI(version);
-				final URI projectStateURI = ESServerURIUtil.createProjectStateURI(versionURI);
-				if (uriConverter.exists(projectStateURI, null)) {
-					urisToMigrate.add(uriConverter.normalize(projectStateURI));
-				}
-				final URI changePackageURI = ESServerURIUtil.createChangePackageURI(versionURI);
-				if (!inMemoryChangePackage) {
-					fillURIsToMigrateForFileBasedCP(uriConverter, changePackageURI, urisToMigrate,
-						fileBasedCPToTempFiles);
-				} else {
-					if (uriConverter.exists(changePackageURI, null)) {
-						urisToMigrate.add(uriConverter.normalize(changePackageURI));
+	/** @return <code>false</code> if the project is up to date */
+	private boolean upgrade(StagedProject project) throws IOException, EMFStoreMigrationException {
+		// what the migrator can't handle, whatever its name says
+		final Set<URI> refused = migrator.canHandle(new LinkedHashSet<URI>(project.files));
+		if (!refused.isEmpty()) {
+			throw new IOException("the migrator can't handle " + refused.size() + " of its " + project.files.size() //$NON-NLS-1$ //$NON-NLS-2$
+				+ " files, among them " + refused.iterator().next().lastSegment() + '.'); //$NON-NLS-1$
+		}
+		final Set<URI> outdated = migrator.needsMigration(new LinkedHashSet<URI>(project.files));
+		if (outdated.isEmpty()) {
+			return false;
+		}
+		migrator.migrate(outdated, new ESSystemOutProgressMonitor());
+		final Collection<URI> left = migrator.needsMigration(new LinkedHashSet<URI>(project.files));
+		if (!left.isEmpty()) {
+			throw new IOException("the migrator left " + left.size() + " files as they were, among them " //$NON-NLS-1$ //$NON-NLS-2$
+				+ left.iterator().next().lastSegment() + '.');
+		}
+		joinOperations(project);
+		check(project);
+		return true;
+	}
+
+	/** Reads what was upgraded, as the server would. */
+	private static void check(StagedProject project) throws IOException {
+		final ESResourceSetProvider provider = new ServerXMIResourceSetProvider();
+		int outdatedChecksums = 0;
+		for (final URI uri : project.files) {
+			if (!Path.of(uri.toFileString()).startsWith(project.copy)) {
+				// joined and read already
+				continue;
+			}
+			final EObject content = read(provider, uri);
+			if (content instanceof Project && !hasChecksum(provider, uri, (Project) content)) {
+				outdatedChecksums++;
+			}
+		}
+		if (outdatedChecksums > 0) {
+			ModelUtil.logWarning("The migrator didn't update the checksums of " + outdatedChecksums //$NON-NLS-1$
+				+ " versions of project " + project.name //$NON-NLS-1$
+				+ ". Updates of local copies will report checksum errors; check the project out again."); //$NON-NLS-1$
+		}
+	}
+
+	private static EObject read(ESResourceSetProvider provider, URI uri) throws IOException {
+		final Resource resource = provider.getResourceSet().createResource(uri);
+		resource.load(ModelUtil.getResourceLoadOptions());
+		if (!resource.getErrors().isEmpty()) {
+			throw new IOException(uri.lastSegment() + " can't be read after the upgrade: " //$NON-NLS-1$
+				+ resource.getErrors().get(0).getMessage());
+		}
+		if (resource.getContents().isEmpty()) {
+			throw new IOException(uri.lastSegment() + " is empty after the upgrade."); //$NON-NLS-1$
+		}
+		return resource.getContents().get(0);
+	}
+
+	private static boolean hasChecksum(ESResourceSetProvider provider, URI state, Project project)
+		throws IOException {
+		final String version = state.trimFileExtension().lastSegment().replace("projectstate-", "version-"); //$NON-NLS-1$ //$NON-NLS-2$
+		final PrimaryVersionSpec spec = ((Version) read(provider,
+			state.trimSegments(1).appendSegment(version).appendFileExtension("upv"))).getPrimarySpec(); //$NON-NLS-1$
+		final long expected = spec == null ? ModelUtil.NO_CHECKSUM : spec.getProjectStateChecksum();
+		try {
+			// the first version of a project never gets a checksum, and has 0
+			return expected == ModelUtil.NO_CHECKSUM || expected == 0 || expected == ModelUtil.computeChecksum(project);
+		} catch (final SerializationException ex) {
+			throw new IOException(state.lastSegment() + " can't be saved after the upgrade.", ex); //$NON-NLS-1$
+		}
+	}
+
+	private Object backUp(Path home) throws IOException {
+		try {
+			final Map<String, Object> result = new Backups(home, backups).create(null);
+			if (result.containsKey("warning")) { //$NON-NLS-1$
+				ModelUtil.logWarning(String.valueOf(result.get("warning"))); //$NON-NLS-1$
+			}
+			return result.get("backup"); //$NON-NLS-1$
+		} catch (final AdminException ex) {
+			throw new IOException("the backup failed. " + ex.getMessage(), ex); //$NON-NLS-1$
+		}
+	}
+
+	private static void replace(List<StagedProject> projects, Object backup) throws FatalESException {
+		int done = 0;
+		for (final StagedProject project : projects) {
+			try (AtomicFileGroup group = AtomicFileGroup.begin(project.folder.toFile())) {
+				for (final Path file : files(project.copy)) {
+					final File target = project.folder.resolve(file.getFileName()).toFile();
+					if (!target.exists() || Files.mismatch(file, target.toPath()) >= 0) {
+						AtomicFileGroup.copy(file.toFile(), target);
 					}
 				}
+				group.commit();
+				done++;
+			} catch (final IOException ex) {
+				throw new FatalESException("Stopped after " + done + " of " + projects.size() //$NON-NLS-1$ //$NON-NLS-2$
+					+ " projects: the files of project " + project.name + " could not be replaced (" + ex.getMessage() //$NON-NLS-1$ //$NON-NLS-2$
+					+ "). Each project is either upgraded or as it was. Run the migration again, or restore " + backup //$NON-NLS-1$
+					+ '.', ex);
 			}
-		}
-	}
-
-	private static void fillURIsToMigrateForFileBasedCP(
-		URIConverter uriConverter,
-		URI changePackageURI,
-		Set<URI> urisToMigrate,
-		Map<URI, List<URI>> fileBasedCPToTempFiles) {
-		final URI normalizedFileBasedChangePackageURI = uriConverter.normalize(changePackageURI);
-		final URI operationsFile = URI.createURI(
-			normalizedFileBasedChangePackageURI.toString() + FileBasedChangePackageImpl.FILE_OP_INDEX);
-		try {
-			final File operationsJavaFile = new File(operationsFile.toFileString());
-			if (!operationsJavaFile.exists()) {
-				/* no file -> nothing to add */
-				return;
-			}
-			fileBasedCPToTempFiles.put(operationsFile, new ArrayList<URI>());
-			final SerializedOperationEmitter operationEmitter = new SerializedOperationEmitter(
-				Direction.Forward, operationsJavaFile);
-			Optional<String> operation = operationEmitter.tryEmit();
-			while (operation.isPresent()) {
-				final File tempFile = File.createTempFile("esMigration", ".xmi"); //$NON-NLS-1$//$NON-NLS-2$
-				tempFile.deleteOnExit();
-				FileUtils.writeStringToFile(tempFile,
-					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + operation.get(), //$NON-NLS-1$
-					"UTF-8"); //$NON-NLS-1$
-				final URI tempFileURI = URI.createFileURI(tempFile.getAbsolutePath());
-				urisToMigrate.add(tempFileURI);
-				fileBasedCPToTempFiles.get(operationsFile).add(tempFileURI);
-				operation = operationEmitter.tryEmit();
-			}
-			operationEmitter.close();
-		} catch (final IOException ex) {
-			ModelUtil.logException(ex);
 		}
 	}
 }

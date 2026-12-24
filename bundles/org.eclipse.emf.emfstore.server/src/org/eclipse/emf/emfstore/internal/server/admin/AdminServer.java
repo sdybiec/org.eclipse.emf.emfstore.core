@@ -93,9 +93,7 @@ public final class AdminServer {
 		this.leases = leases;
 		accessControl = controller.getAccessControl();
 		home = Path.of(ServerConfiguration.getServerHome()).toAbsolutePath().normalize();
-		final String folder = ServerConfiguration.getAdminSetting(ServerConfiguration.ADMIN_BACKUP_FOLDER, null);
-		backups = new Backups(home, folder == null ? home.resolve("backups") : Path.of(folder), //$NON-NLS-1$
-			controller.getServerSpace());
+		backups = new Backups(home, Backups.getFolder(home), controller.getServerSpace());
 		operations = new AdminOperations(controller, adminEmfStore, leases, audit, backups, home);
 		final byte[] random = new byte[TOKEN_BYTES];
 		new SecureRandom().nextBytes(random);

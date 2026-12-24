@@ -8,6 +8,7 @@ monitoring use it, and so does a view in Eclipse. By default only programs on th
 - [In Eclipse](#in-eclipse)
 - [Who may do what](#who-may-do-what)
 - [Backup and restore](#backup-and-restore)
+- [Upgrading stored models](#upgrading-stored-models)
 - [Storage and history](#storage-and-history)
 - [Maintenance and stopping](#maintenance-and-stopping)
 - [Health checks and monitoring](#health-checks-and-monitoring)
@@ -144,6 +145,37 @@ To restore:
 
 **Clients after a restore.** Commits made after the backup are gone from the server. A client that already has a later version
 than the server can't go on with its copy. Save what is needed from it and check the project out again.
+
+## Upgrading stored models
+
+When a new version of your application changes its metamodel, the projects on the server have to be upgraded too. EMFStore
+doesn't do that itself. It calls a migrator, which your application adds to the server as a bundle (extension point
+`org.eclipse.emf.emfstore.migration.migrator`). A server without one only reports that it is missing.
+
+1. Let users commit their changes. The migration doesn't touch the copies on their machines.
+2. Stop the server.
+3. Try it: start the server with the VM argument `-Demfstore.migration=dry-run`. It upgrades copies of all projects, checks
+   that the result can be read, writes to the log what it found, and ends without changing anything.
+4. Migrate: start the server with `-Demfstore.migration=true`. It does the same again, makes a backup, and then replaces the
+   files. It ends when it is done.
+5. Start the server without the argument.
+
+**If something goes wrong.** The start fails with a message that begins with "Nothing was changed" and names every project that
+can't be upgraded. This also happens if the migrator can't handle some of a project's files or leaves files as they were. One
+such project keeps all others from being upgraded.
+
+If the server is interrupted while it replaces files, each project is either upgraded or as it was. Run the migration again,
+and it does the rest.
+
+**To go back**, restore the backup with [the usual steps](#backup-and-restore). The log names its file.
+
+**Checksums.** The log has a warning if a migrator didn't update the checksums that are stored with a project's versions.
+Updates of existing local copies then report checksum errors, so users have to check the project out again.
+
+**Space.** The copies are made in the backup folder and deleted at the end. Attachments aren't copied for this, but they are in
+the backup.
+
+A server with a database can't be migrated this way.
 
 ## Storage and history
 

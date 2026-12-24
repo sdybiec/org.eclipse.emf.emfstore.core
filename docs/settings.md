@@ -65,6 +65,9 @@ rights of project administrators.
 | `emfstore.shutdown.wait` | `5000` | How many milliseconds a server that is told to stop waits for running changes. |
 | `emfstore.keystore.alias`, `emfstore.keystore.password` | set by the server | The key in `emfstoreServer.keystore`. |
 
+`-Demfstore.migration=dry-run` or `true` makes the server [upgrade the stored models](administration.md#upgrading-stored-models)
+and end, instead of serving.
+
 `-Demfstore.server.fileBasedChangePackage=true` makes the server keep change packages in files, which needs less memory for
 large commits.
 
