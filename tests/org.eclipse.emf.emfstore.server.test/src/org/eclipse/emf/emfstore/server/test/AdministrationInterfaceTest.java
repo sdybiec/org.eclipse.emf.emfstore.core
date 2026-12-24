@@ -16,6 +16,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.junit.Assume.assumeFalse;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -1111,6 +1112,8 @@ public class AdministrationInterfaceTest {
 	 */
 	@Test
 	public void damagedVersionsAreReported() throws Exception {
+		// such a server keeps the changes in files of their own, which 2.0.0 wrote correctly
+		assumeFalse(ServerConfiguration.useFileBasedChangePackageOnServer());
 		shareWithVersions(4);
 		ServerUtil.stopServer();
 		start();

@@ -294,8 +294,8 @@
 							<useUIThread>false</useUIThread>
 							<argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m
 						    </argLine>
-							<testFailureIgnore>true</testFailureIgnore>
-                            <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
+							<testFailureIgnore>false</testFailureIgnore>
+                            <!-- CI runs these in a job of their own. A failure fails the build. -->
                             <skip>${emfstore.tests.variants.skip}</skip>
 
 							<dependencies>
@@ -485,8 +485,8 @@
                             <useUIThread>false</useUIThread>
                             <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Demfstore.inMemoryChangePackage=true -Xms40m -Xmx512m
                             </argLine>
-                            <testFailureIgnore>true</testFailureIgnore>
-                            <!-- Known TED threading hangs: CI runs these separately, not blocking. -->
+                            <testFailureIgnore>false</testFailureIgnore>
+                            <!-- CI runs these in a job of their own. A failure fails the build. -->
                             <skip>${emfstore.tests.variants.skip}</skip>
 
                             <dependencies>
