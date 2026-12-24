@@ -20,6 +20,7 @@ project and is not endorsed by one.
 - **Security:** each server makes its own key, passwords are stored as salted hashes, and data from the network is
   checked before it is used. See the [security review](docs/security-review.md).
 - **Models:** feature maps are recorded and merged. An optional bundle adds a directory tree to a project.
+  Another upgrades stored projects to a new version of the metamodel.
 - **Speed:** see the [measurements against 1.9.0](releng/performance/README.md).
 
 [Running a server](docs/administration.md) covers backup, maintenance and monitoring. The [documentation](docs/README.md)
@@ -89,4 +90,5 @@ explains how to run the tests and set up a workspace, and [docs/releasing.md](do
 
 ## License
 
-[Eclipse Public License 1.0](LICENSE), as the original.
+[Eclipse Public License 1.0](LICENSE), as the original. The optional Cambium migration is under the
+[Eclipse Public License 2.0](https://www.eclipse.org/legal/epl-2.0/).

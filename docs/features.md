@@ -235,6 +235,42 @@ ProjectDirectories.move(project, node, archive, null);
 
 `PrototypeMigration` converts trees made with an earlier prototype of this bundle.
 
+## Upgrading models with Cambium
+
+The optional feature *EMFStore Cambium Migration* (`org.eclipse.emf.emfstore.migration.cambium.feature`) upgrades stored
+projects to a new version of your metamodel with [Cambium](https://sdybiec.github.io/EMF-Model-Evolution/). It includes the Cambium
+runtime.
+
+**On a server**, install the feature and the bundles with your metamodel's versions and upgrade steps. The migrator finds them
+through Cambium's extension points `emodel_evolution` and `emodel_migrator`. Then follow
+[Upgrading stored models](administration.md#upgrading-stored-models).
+
+**A local copy** is upgraded with its uncommitted changes, while no client has it open:
+
+```java
+boolean upgraded = new CambiumMigrator().migrate(folder);   // the project's folder, ps-…, in the workspace
+```
+
+This needs changes that are kept in memory (`useInMemoryChangePackage`). A copy whose uncommitted changes are in a file, which
+is the default, is refused and stays as it was. Commit them first.
+
+What is upgraded:
+
+- **States** go through your upgrade steps. Elements keep their ids.
+- **History:** changes get the new names of features, also of entries in feature maps. Changes to a feature that no longer
+  exists are removed.
+- **Checksums** are worked out again for every version and branch.
+
+What to know:
+
+- **Steps that compute values** can't change the history, so it no longer leads to the upgraded states. The log names the
+  versions. The newest version is right, but updating a copy of an older one fails with a checksum error; check it out again.
+- **Text in feature maps:** Cambium 2.1.1 to 2.3.1 can't copy feature maps that contain text or other attribute values. The
+  migration then fails and changes nothing.
+- **Memory:** a project is upgraded with its whole history in memory.
+
+The feature is under the Eclipse Public License 2.0, unlike the rest of EMFStore.
+
 ## Roles of a project's users
 
 An application can let a project's administrators decide who may use it:

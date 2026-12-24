@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature
+      id="org.eclipse.emf.emfstore.migration.cambium.feature"
+      label="EMFStore Cambium Migration"
+      version="2.0.0.qualifier"
+      provider-name="Eclipse Modeling Project">
+
+   <description url="https://github.com/sdybiec/org.eclipse.emf.emfstore.core">
+      This optional feature upgrades stored projects to a new version of their metamodel with Cambium. It includes the
+      Cambium runtime. Unlike the rest of EMFStore, it is under the Eclipse Public License 2.0.
+   </description>
+
+   <copyright>
+      Copyright (c) 2026 Bindery contributors.
+   </copyright>
+
+   <license url="https://www.eclipse.org/legal/epl-2.0/">
+      This feature is made available under the terms of the Eclipse Public License 2.0, which is available at
+      https://www.eclipse.org/legal/epl-2.0/
+   </license>
+
+   <requires>
+      <import plugin="org.eclipse.emf.emfstore.migration" version="2.0.0" match="compatible"/>
+      <import plugin="org.eclipse.emf.emfstore.server.model" version="2.0.0" match="compatible"/>
+   </requires>
+
+   <plugin
+         id="org.eclipse.emf.emfstore.migration.cambium"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         unpack="false"/>
+
+   <plugin
+         id="com.humanfactor.emf.emodel"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         unpack="false"/>
+
+</feature>
