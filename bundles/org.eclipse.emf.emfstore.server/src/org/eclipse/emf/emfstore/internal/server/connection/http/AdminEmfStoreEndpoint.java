@@ -228,4 +228,19 @@ public class AdminEmfStoreEndpoint implements AdminEmfStore {
 		getAdminEmfStore().addInitialParticipant(sessionId, projectId, participantId, roleClass);
 
 	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void setUserRole(SessionId sessionId, ProjectId projectId, String userName, EClass role)
+		throws ESException {
+		getAdminEmfStore().setUserRole(sessionId, projectId, userName, role);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void removeUserRole(SessionId sessionId, ProjectId projectId, String userName) throws ESException {
+		getAdminEmfStore().removeUserRole(sessionId, projectId, userName);
+	}
 }
