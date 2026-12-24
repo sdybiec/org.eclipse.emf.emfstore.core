@@ -12,7 +12,9 @@
 package org.eclipse.emf.emfstore.internal.server.accesscontrol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Map.Entry;
 
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.ACUserContainer;
@@ -63,5 +65,14 @@ public class EMFStoreSessions extends ESSessions {
 			}
 		}
 		return removed;
+	}
+
+	/**
+	 * Returns all sessions.
+	 *
+	 * @return the ids of the sessions and who logged in
+	 */
+	Map<SessionId, ACUserContainer> getAll() {
+		return Collections.unmodifiableMap(sessionUserMap);
 	}
 }

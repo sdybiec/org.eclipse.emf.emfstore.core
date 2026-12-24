@@ -22,9 +22,10 @@ project and is not endorsed by one.
 - **Models:** feature maps are recorded and merged. An optional bundle adds a directory tree to a project.
 - **Speed:** see the [measurements against 1.9.0](releng/performance/README.md).
 
-The [documentation](docs/README.md) explains the new features, all settings and the architecture. The
-[change log](CHANGELOG.md) lists every change. **EMFStore 2.0 clients and servers cannot talk to 1.x ones.** Read the
-[migration guide](docs/migrating-from-1.x.md) before you upgrade.
+[Running a server](docs/administration.md) covers backup, maintenance and monitoring. The [documentation](docs/README.md)
+explains the new features, all settings and the architecture. The [change log](CHANGELOG.md) lists every change.
+**EMFStore 2.0 clients and servers cannot talk to 1.x ones.** Read the [migration guide](docs/migrating-from-1.x.md) before you
+upgrade.
 
 ## Install
 

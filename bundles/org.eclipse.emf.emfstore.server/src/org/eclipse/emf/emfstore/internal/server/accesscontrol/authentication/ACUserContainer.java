@@ -85,4 +85,13 @@ public class ACUserContainer {
 	public void active() {
 		lastActive = System.currentTimeMillis();
 	}
+
+	/**
+	 * Returns when the user was last active.
+	 *
+	 * @return the time in milliseconds
+	 */
+	public long getLastActive() {
+		return lastActive;
+	}
 }

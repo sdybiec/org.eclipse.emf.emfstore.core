@@ -50,6 +50,7 @@
       <plugin id="org.eclipse.emf.emfstore.examplemodel.edit"/>
       <plugin id="org.eclipse.emf.emfstore.migration"/>
       <plugin id="org.eclipse.emf.emfstore.server"/>
+      <plugin id="org.eclipse.emf.emfstore.server.admin"/>
       <plugin id="org.eclipse.emf.emfstore.server.model"/>
    </plugins>
 

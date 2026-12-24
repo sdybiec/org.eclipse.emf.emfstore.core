@@ -271,6 +271,39 @@ public final class ServerConfiguration {
 	 */
 	public static final String LEASE_DURATION_DEFAULT = "30000"; //$NON-NLS-1$
 
+	/** The port of the administration interface. There is none if it is not set. */
+	public static final String ADMIN_PORT = "emfstore.admin.port"; //$NON-NLS-1$
+
+	/** The address the administration interface listens on. */
+	public static final String ADMIN_ADDRESS = "emfstore.admin.address"; //$NON-NLS-1$
+
+	/** By default only this machine reaches the administration interface. */
+	public static final String ADMIN_ADDRESS_DEFAULT = "127.0.0.1"; //$NON-NLS-1$
+
+	/** The names of users, separated by commas, who may operate the server without being its administrators. */
+	public static final String ADMIN_OPERATORS = "emfstore.admin.operators"; //$NON-NLS-1$
+
+	/** The folder for backups; <code>backups</code> in the server's folder if it is not set. */
+	public static final String ADMIN_BACKUP_FOLDER = "emfstore.admin.backup.folder"; //$NON-NLS-1$
+
+	/** How long a server that is told to stop waits for running changes, in milliseconds. */
+	public static final String SHUTDOWN_WAIT = "emfstore.shutdown.wait"; //$NON-NLS-1$
+
+	/** The default for {@link #SHUTDOWN_WAIT}. */
+	public static final String SHUTDOWN_WAIT_DEFAULT = "5000"; //$NON-NLS-1$
+
+	/**
+	 * Returns a setting for administration. A system property of the same name wins over the configuration file.
+	 *
+	 * @param name the setting
+	 * @param defaultValue the value if it is not set or blank
+	 * @return the value
+	 */
+	public static String getAdminSetting(String name, String defaultValue) {
+		final String value = System.getProperty(name, getProperties().getProperty(name));
+		return value == null || value.isBlank() ? defaultValue : value.trim();
+	}
+
 	/**
 	 * Property for how long a commit made without a lease waits in line for the project, in milliseconds.
 	 *

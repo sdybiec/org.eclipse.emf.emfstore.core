@@ -19,7 +19,7 @@ dependencies=$(grep -ho '<repository location="[^"]*"' "$root/releng/_target/emf
 	-Drepositories="$site,$dependencies" \
 	-DinstallIUs=org.eclipse.emf.emfstore.sdk.feature.feature.group,org.eclipse.emf.emfstore.client.directory.feature.feature.group \
 	-Ddestination="$work/eclipse" -Dbundlepool="$work/eclipse" -Dprofile=Check
-for bundle in client client.ui client.directory server; do
+for bundle in client client.ui client.directory server server.admin; do
 	ls "$work/eclipse/plugins/org.eclipse.emf.emfstore.${bundle}_$version".* > /dev/null
 done
 echo "The SDK and the project folders install from $site"
@@ -33,11 +33,18 @@ for _ in $(seq 60); do
 	# Any HTTP status will do: it takes a TLS connection that the certificate vouches for.
 	if [ -n "$certificate" ] && status=$(curl -s --noproxy localhost --cacert "$certificate" -o /dev/null -w '%{http_code}' https://localhost:8080/); then
 		echo "The server answers with HTTP status $status"
-		exit 0
+		# The administration interface starts just after this port.
+		for _ in $(seq 10); do
+			if java -jar "$work"/server/plugins/org.eclipse.emf.emfstore.server.admin_*.jar ready --home "$work/home"; then
+				exit 0
+			fi
+			sleep 1
+		done
+		break
 	fi
 	kill -0 "$pid" 2>/dev/null || break
 	sleep 2
 done
 cat "$work/server.log"
-echo "The server doesn't answer" >&2
+echo "The server or its administration interface doesn't answer" >&2
 exit 1

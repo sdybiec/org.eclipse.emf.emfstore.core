@@ -42,6 +42,8 @@ import org.junit.runners.Suite;
 	PasswordStorageTest.class,
 	NewServerTest.class,
 	ServerAdministrationTest.class,
+	AdministrationInterfaceTest.class,
+	JsonTest.class,
 	ChangeCertificationTest.class,
 	ChecksumTest.class,
 	ProjectChecksumTest.class,

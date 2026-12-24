@@ -58,6 +58,11 @@ rights of project administrators.
 | `emfstore.accesscontrol.authentication.superuser.password` | none | A new password for the super user. The server replaces it with a hash when it starts. |
 | `emfstore.accesscontrol.authentication.delay` | `1000` | For how many milliseconds a user name is blocked after five failed logins in a row. |
 | `emfstore.accesscontrol.session.timeout` | `1800000` | After how many idle milliseconds a session ends. |
+| `emfstore.admin.port` | `8090` in a new file, otherwise none | HTTPS port of the [administration interface](administration.md). |
+| `emfstore.admin.address` | `127.0.0.1` | The address it listens on. `0.0.0.0` lets other machines in. |
+| `emfstore.admin.operators` | none | Users, separated by commas, who may operate the server but not change users. |
+| `emfstore.admin.backup.folder` | `backups` in the server's folder | Where backups are stored. |
+| `emfstore.shutdown.wait` | `5000` | How many milliseconds a server that is told to stop waits for running changes. |
 | `emfstore.keystore.alias`, `emfstore.keystore.password` | set by the server | The key in `emfstoreServer.keystore`. |
 
 `-Demfstore.server.fileBasedChangePackage=true` makes the server keep change packages in files, which needs less memory for

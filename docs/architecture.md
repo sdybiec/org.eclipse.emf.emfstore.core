@@ -54,8 +54,14 @@ the list of projects is written last. `EMFStoreController` recovers interrupted 
 written to the stream as they are visited, so a large project isn't held in memory a second time. Large change packages
 go from file to file. Java objects in attribute values go through `SerializationFilter`.
 
+Every call passes `ServerCalls`, which refuses changes in maintenance, counts calls and writes the audit log. `AdminServer` is a
+second Jetty server for the [administration interface](administration.md); `AdminOperations` does the work. `Backups` copies the
+files while it holds all monitors in the order of `ServerLocks`. Code that needs several monitors has to take them in that order.
+The command line and the format of backups are in the bundle `org.eclipse.emf.emfstore.server.admin`, which uses only the JDK.
+
 To add a server call, add the method to the interface (`EMFStore` or `AdminEmfStore`), its implementation, the client's
-`HttpConnectionManager`, and a value in `ESMethod` for the access check.
+`HttpConnectionManager`, and a value in `ESMethod` for the access check. If it only reads,
+its name should start with `get`; `ServerCalls` takes any other new name for a change.
 
 ## Threads
 

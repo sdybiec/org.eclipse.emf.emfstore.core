@@ -53,7 +53,11 @@ An administrator of the server machine, and a super user of EMFStore, are truste
 - **Client versions:** the default configuration accepts all of them.
 - **Self-signed certificates** can't be revoked. If a server's key is stolen, every client has to remove the certificate.
 - **Passwords outside the server's data:** if you change one in the property file or in LDAP, sessions that are already open
-  stay open until they time out. Restart the server to end them.
+  stay open until they time out. End them with the command `session-end`, or restart the server.
+- **The administration interface** was added after this review. By default only the server's machine reaches it. Whoever can read
+  `admin.json` in the server's folder administrates the server, but could also change its data directly. Passwords are checked
+  and slowed down like other logins. Health checks and monitoring numbers need no password, so limit who reaches the port.
+- **Backups** contain the server's key, password hashes and all models, and are not encrypted.
 - **The user interface** was not reviewed.
 
 Tests cover each fix: `NewServerTest`, `PasswordStorageTest`, `FileManagerTest`, `HttpTransportTest`,

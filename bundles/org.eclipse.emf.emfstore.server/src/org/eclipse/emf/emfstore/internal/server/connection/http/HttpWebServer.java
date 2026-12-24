@@ -30,6 +30,7 @@ import javax.net.ssl.SSLContext;
 
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
+import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
@@ -142,20 +143,8 @@ public final class HttpWebServer {
 		threads.setName("emfstore-http"); //$NON-NLS-1$
 		final Server newServer = new Server(threads);
 
-		final SslContextFactory.Server ssl = new SslContextFactory.Server();
-		ssl.setSslContext(createSslContext());
-		ssl.setIncludeProtocols("TLSv1.3", "TLSv1.2"); //$NON-NLS-1$ //$NON-NLS-2$
-		ssl.setSniRequired(false);
-		final HttpConfiguration httpConfiguration = new HttpConfiguration();
-		final SecureRequestCustomizer secure = new SecureRequestCustomizer();
-		// EMFStore's certificates need not name the host; clients trust the certificate itself
-		secure.setSniHostCheck(false);
-		secure.setSniRequired(false);
-		httpConfiguration.addCustomizer(secure);
-		final ServerConnector connector = new ServerConnector(newServer, ssl,
-			new HttpConnectionFactory(httpConfiguration));
+		final ServerConnector connector = createConnector(newServer);
 		connector.setPort(requestedPort);
-		connector.setIdleTimeout(IDLE_TIMEOUT_MS);
 		newServer.addConnector(connector);
 		newServer.setHandler(new CallHandler());
 		try {
@@ -172,6 +161,30 @@ public final class HttpWebServer {
 		server = newServer;
 		port = connector.getLocalPort();
 		ModelUtil.logInfo("HTTP transport listening on port " + port); //$NON-NLS-1$
+	}
+
+	/**
+	 * Creates a connector for HTTPS with the server's own key.
+	 *
+	 * @param newServer the Jetty server it is for
+	 * @return the connector, without a port
+	 * @throws ESServerInitException if the server's key can't be used
+	 */
+	public static ServerConnector createConnector(Server newServer) throws ESServerInitException {
+		final SslContextFactory.Server ssl = new SslContextFactory.Server();
+		ssl.setSslContext(createSslContext());
+		ssl.setIncludeProtocols("TLSv1.3", "TLSv1.2"); //$NON-NLS-1$ //$NON-NLS-2$
+		ssl.setSniRequired(false);
+		final HttpConfiguration httpConfiguration = new HttpConfiguration();
+		final SecureRequestCustomizer secure = new SecureRequestCustomizer();
+		// EMFStore's certificates need not name the host; clients trust the certificate itself
+		secure.setSniHostCheck(false);
+		secure.setSniRequired(false);
+		httpConfiguration.addCustomizer(secure);
+		final ServerConnector connector = new ServerConnector(newServer, ssl,
+			new HttpConnectionFactory(httpConfiguration));
+		connector.setIdleTimeout(IDLE_TIMEOUT_MS);
+		return connector;
 	}
 
 	private static SSLContext createSslContext() throws ESServerInitException {
@@ -261,7 +274,7 @@ public final class HttpWebServer {
 			Throwable error = null;
 			final Map<FileBasedChangePackage, String> receivedFiles = receivedFiles(arguments);
 			try {
-				result = endpoint.invoke(methodName, sessionId, arguments);
+				result = ServerCalls.getInstance().invoke(endpoint, methodName, sessionId, arguments);
 			} catch (final InvocationTargetException ex) {
 				error = ex.getCause();
 			} catch (final IllegalArgumentException ex) {
