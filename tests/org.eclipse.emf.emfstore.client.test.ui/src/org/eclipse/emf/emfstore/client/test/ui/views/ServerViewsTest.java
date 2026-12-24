@@ -31,6 +31,8 @@ import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.client.test.common.dsl.Add;
+import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.internal.admin.AdminClient;
 import org.eclipse.emf.emfstore.internal.admin.Json;
@@ -345,6 +347,40 @@ public class ServerViewsTest {
 		click(view, "End Maintenance");
 		awaitMessage("The server accepts changes again.");
 		assertEquals(Boolean.TRUE, status().get("acceptsChanges"));
+	}
+
+	/** The view says what takes up space, and deletes old versions once the user has seen how much that frees. */
+	@Test
+	public void trimsTheHistory() throws Exception {
+		final ESLocalProject project = ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().get(0);
+		for (int i = 0; i < 2; i++) {
+			Add.toProject(project, Create.testElement());
+			project.commit(new NullProgressMonitor());
+		}
+		final SWTBotView view = administer();
+		assertEquals("Shared", tab("Storage").cell(0, 0));
+		assertEquals("2", tab("Storage").cell(0, 5));
+		assertEquals("0", tab("Storage").cell(0, 6));
+
+		tab("Storage").select(0);
+		view.bot().button("Trim History...").click();
+		bot.shell("Server Administration").bot().button("OK").click();
+		awaitMessage("There is nothing to delete.");
+
+		for (final String answer : List.of("Cancel", "OK")) {
+			tab("Storage").select(0);
+			view.bot().button("Trim History...").click();
+			final SWTBotShell days = bot.shell("Server Administration");
+			days.bot().text().setText("0");
+			days.bot().button("OK").click();
+			await("no question", () -> bot.shell("Server Administration").bot().label(0).getText()
+				.contains("before version 2"));
+			bot.shell("Server Administration").bot().button(answer).click();
+			await("still running", () -> view.getToolbarButtons().stream()
+				.anyMatch(button -> "Refresh".equals(button.getToolTipText()) && button.isEnabled()));
+			assertEquals("OK".equals(answer) ? "2" : "0", tab("Storage").cell(0, 6));
+		}
+		awaitMessage("The history of Shared is trimmed. That freed ");
 	}
 
 	/** A client that is stuck loses its lease. */

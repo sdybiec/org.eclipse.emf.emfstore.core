@@ -54,6 +54,9 @@ public class ServerAdministrationView extends ViewPart {
 
 	private static final String BUNDLE = "org.eclipse.emf.emfstore.client.ui.admin"; //$NON-NLS-1$
 
+	private static final String STORAGE = "storage"; //$NON-NLS-1$
+	private static final String DEFAULT_DAYS = "90"; //$NON-NLS-1$
+
 	private final Map<String, Section> sections = new LinkedHashMap<String, Section>();
 	private Display display;
 	private Label title;
@@ -125,6 +128,15 @@ public class ServerAdministrationView extends ViewPart {
 			.column(Messages.View_Waiting, "waiting", 1) //$NON-NLS-1$
 			.column(Messages.View_ProjectId, "project", 2) //$NON-NLS-1$
 			.button(Messages.View_ReleaseLease, this::releaseLease));
+		sections.put(STORAGE, new Section(folder, Messages.View_Storage)
+			.column(Messages.View_Project, "name", 2) //$NON-NLS-1$
+			.column(Messages.View_Bytes, "bytes", 1) //$NON-NLS-1$
+			.column(Messages.View_StatesBytes, "statesBytes", 1) //$NON-NLS-1$
+			.column(Messages.View_ChangesBytes, "changesBytes", 1) //$NON-NLS-1$
+			.column(Messages.View_AttachmentsBytes, "attachmentsBytes", 1) //$NON-NLS-1$
+			.column(Messages.View_Version, "latest", 1) //$NON-NLS-1$
+			.column(Messages.View_CompleteFrom, "completeFrom", 1) //$NON-NLS-1$
+			.button(Messages.View_TrimHistory, this::trimHistory));
 		sections.put("backups", new Section(folder, Messages.View_Backups) //$NON-NLS-1$
 			.column(Messages.View_Created, "created", 1) //$NON-NLS-1$
 			.column(Messages.View_Bytes, "bytes", 1) //$NON-NLS-1$
@@ -265,9 +277,19 @@ public class ServerAdministrationView extends ViewPart {
 		final Map<String, Object> state = new LinkedHashMap<String, Object>();
 		state.put("status", client.get("/admin/status")); //$NON-NLS-1$ //$NON-NLS-2$
 		for (final String section : sections.keySet()) {
-			state.put(section, client.get("/admin/" + section)); //$NON-NLS-1$
+			state.put(section, STORAGE.equals(section) ? loadStorage(client)
+				: client.get("/admin/" + section)); //$NON-NLS-1$
 		}
 		return state;
+	}
+
+	private static Object loadStorage(AdminClient client) throws IOException {
+		try {
+			return ((Map<?, ?>) client.get("/admin/storage")).get("projects"); //$NON-NLS-1$ //$NON-NLS-2$
+		} catch (final AdminClient.Refused ex) {
+			// an older server
+			return Collections.emptyList();
+		}
 	}
 
 	private void finished(Job job, Connection used, Map<String, Object> state, String text) {
@@ -378,6 +400,44 @@ public class ServerAdministrationView extends ViewPart {
 				return MessageFormat.format(Messages.View_Released, name);
 			});
 		}
+	}
+
+	private void trimHistory(Map<?, ?> row) {
+		final Object name = row.get("name"); //$NON-NLS-1$
+		final InputDialog dialog = new InputDialog(getSite().getShell(), Messages.View_Title,
+			MessageFormat.format(Messages.View_TrimHistory_Message, name), DEFAULT_DAYS,
+			text -> text.matches("\\d{1,5}") ? null : Messages.View_TrimHistory_Days); //$NON-NLS-1$
+		if (dialog.open() != Window.OK) {
+			return;
+		}
+		final Map<String, Object> body = Json.object("project", row.get("id"), //$NON-NLS-1$ //$NON-NLS-2$
+			"keepDays", Long.valueOf(dialog.getValue())); //$NON-NLS-1$
+		call(Messages.View_TrimHistory, client -> {
+			final Map<?, ?> planned = trim(client, body);
+			final String heldBack = ((List<?>) planned.get("heldBackBy")).isEmpty() ? "" //$NON-NLS-1$ //$NON-NLS-2$
+				: ' ' + MessageFormat.format(Messages.View_HeldBack,
+					Values.format("heldBackBy", planned.get("heldBackBy"))); //$NON-NLS-1$ //$NON-NLS-2$
+			final String bytes = Values.format("bytes", planned.get("bytes")); //$NON-NLS-1$ //$NON-NLS-2$
+			if (Long.valueOf(0).equals(planned.get("bytes"))) { //$NON-NLS-1$
+				return Messages.View_NothingToTrim + heldBack;
+			}
+			final String question = MessageFormat.format(Messages.View_TrimHistory_Confirm, name,
+				String.valueOf(planned.get("completeFrom")), bytes) + heldBack; //$NON-NLS-1$
+			final boolean[] confirmed = new boolean[1];
+			display.syncExec(() -> confirmed[0] = !title.isDisposed()
+				&& MessageDialog.openConfirm(getSite().getShell(), Messages.View_Title, question));
+			if (!confirmed[0]) {
+				return null;
+			}
+			body.put("run", true); //$NON-NLS-1$
+			final Map<?, ?> done = trim(client, body);
+			return MessageFormat.format(Messages.View_Trimmed, name, Values.format("bytes", done.get("bytes"))); //$NON-NLS-1$ //$NON-NLS-2$
+		});
+	}
+
+	private static Map<?, ?> trim(AdminClient client, Map<String, Object> body) throws IOException {
+		return (Map<?, ?>) ((List<?>) ((Map<?, ?>) client.post("/admin/history/trim", body)) //$NON-NLS-1$
+			.get("projects")).get(0); //$NON-NLS-1$
 	}
 
 	private void changeAddress() {

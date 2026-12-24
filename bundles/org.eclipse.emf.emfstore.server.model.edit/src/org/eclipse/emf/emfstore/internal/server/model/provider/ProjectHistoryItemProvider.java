@@ -173,6 +173,7 @@ public class ProjectHistoryItemProvider extends ItemProviderAdapter
 		switch (notification.getFeatureID(ProjectHistory.class)) {
 		case ModelPackage.PROJECT_HISTORY__PROJECT_NAME:
 		case ModelPackage.PROJECT_HISTORY__PROJECT_DESCRIPTION:
+		case ModelPackage.PROJECT_HISTORY__TRIMMED_TO:
 			fireNotifyChanged(new ViewerNotification(notification, notification.getNotifier(), false, true));
 			return;
 		case ModelPackage.PROJECT_HISTORY__PROJECT_ID:

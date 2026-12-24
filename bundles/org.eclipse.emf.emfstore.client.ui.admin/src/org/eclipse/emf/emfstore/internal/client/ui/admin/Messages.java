@@ -43,6 +43,7 @@ public final class Messages extends NLS {
 	public static String View_Action;
 	public static String View_Address_Message;
 	public static String View_Address_Title;
+	public static String View_AttachmentsBytes;
 	public static String View_Audit;
 	public static String View_Backup;
 	public static String View_BackupDone;
@@ -52,7 +53,9 @@ public final class Messages extends NLS {
 	public static String View_ChangeAddress;
 	public static String View_Changed;
 	public static String View_ChangedBy;
+	public static String View_ChangesBytes;
 	public static String View_ChooseServer;
+	public static String View_CompleteFrom;
 	public static String View_Connected;
 	public static String View_Created;
 	public static String View_EndMaintenance;
@@ -62,6 +65,7 @@ public final class Messages extends NLS {
 	public static String View_EndsIn;
 	public static String View_File;
 	public static String View_Groups;
+	public static String View_HeldBack;
 	public static String View_Id;
 	public static String View_LastActive;
 	public static String View_Leases;
@@ -74,6 +78,7 @@ public final class Messages extends NLS {
 	public static String View_Name;
 	public static String View_NoCertificate;
 	public static String View_NotLoggedIn;
+	public static String View_NothingToTrim;
 	public static String View_Overview;
 	public static String View_Project;
 	public static String View_ProjectId;
@@ -88,9 +93,16 @@ public final class Messages extends NLS {
 	public static String View_SessionEnded;
 	public static String View_Sessions;
 	public static String View_StartMaintenance;
+	public static String View_StatesBytes;
+	public static String View_Storage;
 	public static String View_Target;
 	public static String View_Time;
 	public static String View_Title;
+	public static String View_TrimHistory;
+	public static String View_TrimHistory_Confirm;
+	public static String View_TrimHistory_Days;
+	public static String View_TrimHistory_Message;
+	public static String View_Trimmed;
 	public static String View_User;
 	public static String View_Users;
 	public static String View_Value;

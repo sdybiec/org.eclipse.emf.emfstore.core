@@ -59,6 +59,7 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.Htt
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.PropertiesFile;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
@@ -66,7 +67,11 @@ import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerMaintenanceException;
+import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -813,6 +818,320 @@ public class AdministrationInterfaceTest {
 		assertFalse(Files.exists(temp.resolve("evil")));
 	}
 
+	// ---- storage and history
+
+	private ESRemoteProject remote() throws ESException {
+		final List<ESRemoteProject> projects = server.getRemoteProjects(admin);
+		assertEquals(1, projects.size());
+		return projects.get(0);
+	}
+
+	/* each version of the test projects has as many elements as its number says */
+	private void assertComplete(int version) throws ESException, IOException {
+		assertComplete(ESVersionSpec.FACTORY.createPRIMARY(version), version);
+	}
+
+	private void assertComplete(ESPrimaryVersionSpec version, int elements) throws ESException, IOException {
+		final ESLocalProject checkout = remote().checkout("version " + elements, admin, version,
+			new NullProgressMonitor());
+		assertEquals(elements, checkout.getModelElements().size());
+		checkout.delete(new NullProgressMonitor());
+	}
+
+	private void assertTrimmed(int version) throws ESException, IOException {
+		try {
+			assertComplete(version);
+			fail("version " + version + " is still there");
+		} catch (final ESHistoryTrimmedException ex) {
+			assertTrue(ex.getMessage(), ex.getMessage().contains("checked out again"));
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> trim(String... arguments) {
+		final List<String> all = new ArrayList<String>(List.of("history-trim", "all"));
+		all.addAll(List.of(arguments));
+		return ((List<Map<String, Object>>) object(all.toArray(new String[0])).get("projects")).get(0);
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> storage() {
+		return ((List<Map<String, Object>>) object("storage").get("projects")).get(0);
+	}
+
+	private ESLocalProject shareWithVersions(int count) throws ESException {
+		final ESLocalProject project = share("trimmed");
+		for (int i = 0; i < count; i++) {
+			commitElement(project);
+		}
+		return project;
+	}
+
+	/**
+	 * The report counts every file once, and tells which project it belongs to.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void showsWhatTakesUpSpace() throws Exception {
+		final ESLocalProject project = shareWithVersions(2);
+		final Map<String, Object> shown = storage();
+		assertEquals(projectId(project).getId(), shown.get("id"));
+		assertEquals(2L, shown.get("latest"));
+		assertEquals(0L, shown.get("completeFrom"));
+		assertTrue((Long) shown.get("statesBytes") > 0);
+		assertTrue((Long) shown.get("changesBytes") > 0);
+		assertEquals(0L, shown.get("attachmentsBytes"));
+		assertEquals(FileUtils.sizeOfDirectory(new File(home(), "project-" + shown.get("id"))),
+			((Long) shown.get("bytes")).longValue());
+
+		assertEquals(0L, object("storage").get("backupsBytes"));
+		cli("backup");
+		assertTrue((Long) object("storage").get("backupsBytes") > 0);
+		assertEquals(AdminCli.OK, run("storage", "--home", home().getPath()));
+		assertTrue(output, output.contains("trimmed  ") && output.contains("usedBytes: "));
+	}
+
+	/**
+	 * From the first complete version on, everything works as before, also after further commits and a restart. An
+	 * older copy is told what to do instead of getting an incomplete project.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void trimmingKeepsTheLaterVersions() throws Exception {
+		final ESLocalProject project = share("trimmed");
+		commitElement(project);
+		final ESLocalProject old = remote().checkout("old", admin, new NullProgressMonitor());
+		final ESLocalProject recent = remote().checkout("recent", admin, new NullProgressMonitor());
+		for (int i = 0; i < 4; i++) {
+			commitElement(project);
+			if (i == 2) {
+				recent.update(new NullProgressMonitor());
+			}
+		}
+		final long before = (Long) storage().get("bytes");
+
+		final Map<String, Object> planned = trim("--keep-versions", "2");
+		assertEquals(3L, planned.get("completeFrom"));
+		assertTrue((Long) planned.get("bytes") > 0);
+		assertEquals("nothing is deleted yet", before, ((Long) storage().get("bytes")).longValue());
+		assertComplete(1);
+		assertEquals("the versions are too new", 0L, trim("--yes").get("completeFrom"));
+		assertComplete(1);
+		assertEquals("this user now has version 1", 1L, trim("--keep-versions", "2").get("completeFrom"));
+		assertComplete(5);
+
+		assertEquals(3L, trim("--keep-versions", "2", "--yes").get("completeFrom"));
+		assertTrue((Long) storage().get("bytes") < before);
+		assertEquals(0L, trim("--keep-versions", "2").get("bytes"));
+		for (int round = 0; round < 2; round++) {
+			for (final int version : new int[] { 0, 1, 2 }) {
+				assertTrimmed(version);
+			}
+			for (final int version : new int[] { 3, 4, 5 }) {
+				assertComplete(version);
+			}
+			assertEquals("the history lists every version", 6 + round * 2, remote().getHistoryInfos(admin,
+				ESHistoryQuery.FACTORY.rangeQuery(ESVersionSpec.FACTORY.createPRIMARY(0), 20, 0, false, false, false,
+					true),
+				new NullProgressMonitor()).size());
+			if (round == 0) {
+				recent.update(new NullProgressMonitor());
+				assertEquals(5, recent.getModelElements().size());
+				commitElement(recent);
+				commitElement(recent);
+				ServerUtil.stopServer();
+				start();
+			}
+		}
+
+		Add.toProject(old, Create.testElement());
+		try {
+			old.update(new NullProgressMonitor());
+			fail("updated without the deleted changes");
+		} catch (final ESHistoryTrimmedException ex) {
+			assertEquals(1, old.getBaseVersion().getIdentifier());
+			assertEquals("the unsent change is kept", 2, old.getModelElements().size());
+			assertTrue(old.hasUncommitedChanges());
+		}
+
+		// again, now that later versions depend on the state of version 3
+		assertComplete(7);
+		assertEquals(6L, trim("--keep-versions", "1", "--yes").get("completeFrom"));
+		assertTrimmed(3);
+		assertTrimmed(5);
+		assertComplete(6);
+		assertComplete(7);
+	}
+
+	/**
+	 * A user whose copy is older than the limit holds the limit back, unless the administrator insists.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void trimmingWaitsForUsersWhoAreOffline() throws Exception {
+		createAlice();
+		final ESLocalProject project = shareWithVersions(2);
+		cli("user-role", "alice", "writer", projectId(project).getId());
+		final ESUsersession alice = server.login("alice", PASSWORD);
+		final ESLocalProject offline = server.getRemoteProjects(alice).get(0).checkout("offline", alice,
+			new NullProgressMonitor());
+		Add.toProject(offline, Create.testElement());
+		for (int i = 0; i < 3; i++) {
+			commitElement(project);
+		}
+
+		final Map<String, Object> held = trim("--keep-versions", "0", "--yes");
+		assertEquals(2L, held.get("completeFrom"));
+		assertTrue(held.toString(), held.get("heldBackBy").toString().contains("alice got version 2"));
+		assertNotNull(held.get("clientsKnownSince"));
+
+		// she can still sync, and then doesn't hold it back any longer
+		offline.update(new NullProgressMonitor());
+		offline.commit("back online", null, new NullProgressMonitor());
+		assertEquals(6, offline.getBaseVersion().getIdentifier());
+		project.update(new NullProgressMonitor());
+		commitElement(project);
+		assertEquals(6L, trim("--keep-versions", "0").get("completeFrom"));
+		assertEquals(7L, trim("--keep-versions", "0", "--force", "--yes").get("completeFrom"));
+		try {
+			offline.update(new NullProgressMonitor());
+			fail("updated without the deleted changes");
+		} catch (final ESHistoryTrimmedException ex) {
+			assertEquals(6, offline.getBaseVersion().getIdentifier());
+		}
+
+		cli("user-delete", "alice");
+		commitElement(project);
+		assertEquals("a deleted user needs nothing", 8L, trim("--keep-versions", "0").get("completeFrom"));
+	}
+
+	/**
+	 * A tagged version can still be checked out, and a branch can still be read and continued.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void trimmingKeepsTagsAndBranches() throws Exception {
+		final ESLocalProject project = shareWithVersions(2);
+		project.addTag(ESVersionSpec.FACTORY.createPRIMARY(1),
+			ESVersionSpec.FACTORY.createTAG("release", "trunk"), new NullProgressMonitor());
+		final ESLocalProject branch = remote().checkout("branch", admin, new NullProgressMonitor());
+		Add.toProject(branch, Create.testElement());
+		branch.commitToBranch(ESVersionSpec.FACTORY.createBRANCH("side"), "branch", null, new NullProgressMonitor());
+		assertEquals(3, branch.getBaseVersion().getIdentifier());
+		for (int i = 0; i < 3; i++) {
+			// 4 to 6
+			commitElement(project);
+		}
+		final Map<String, Object> held = trim("--keep-versions", "0");
+		assertEquals(2L, held.get("completeFrom"));
+		assertTrue(held.toString(), held.get("heldBackBy").toString().contains("branch side starts at version 2"));
+
+		assertEquals(5L, trim("--keep-versions", "1", "--force", "--yes").get("completeFrom"));
+		assertComplete(1);
+		assertComplete(ESVersionSpec.FACTORY.createPRIMARY("side", 3), 3);
+		assertTrimmed(2);
+		assertTrimmed(4);
+		final ESLocalProject trunk = remote().checkout("trunk", admin, new NullProgressMonitor());
+		assertEquals(5, trunk.getModelElements().size());
+		commitElement(branch);
+		assertEquals(4, branch.getModelElements().size());
+		assertEquals(7, branch.getBaseVersion().getIdentifier());
+	}
+
+	/**
+	 * A crash while the history is trimmed leaves every version that should stay, and the next trim finishes the job.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void aCrashWhileTrimmingLosesNothing() throws Exception {
+		shareWithVersions(4);
+		final List<Path> crashes = new ArrayList<Path>();
+		final List<Throwable> failures = Collections.synchronizedList(new ArrayList<Throwable>());
+		AtomicFileGroup.setStepListener(() -> {
+			try {
+				final Path copy = temp.resolve("crash" + crashes.size());
+				copyStorage(home(), copy.toFile());
+				crashes.add(copy);
+			} catch (final IOException ex) {
+				failures.add(ex);
+			}
+		});
+		try {
+			assertEquals(2L, trim("--keep-versions", "2", "--yes").get("completeFrom"));
+		} finally {
+			AtomicFileGroup.setStepListener(null);
+		}
+		assertEquals(Collections.emptyList(), failures);
+		assertTrue("steps: " + crashes.size(), crashes.size() >= 2);
+		for (final Path crash : crashes) {
+			ServerUtil.stopServer();
+			for (final File file : home().listFiles()) {
+				if (file.getName().startsWith("project-") || file.getName().startsWith("storage.uss")) {
+					FileUtils.forceDelete(file);
+				}
+			}
+			copyStorage(crash.toFile(), home());
+			start();
+			for (final int version : new int[] { 2, 3, 4 }) {
+				assertComplete(version);
+			}
+			assertEquals(2L, trim("--keep-versions", "2", "--yes").get("completeFrom"));
+			assertEquals(0L, trim("--keep-versions", "2").get("bytes"));
+			assertTrimmed(1);
+			assertComplete(2);
+		}
+	}
+
+	private static void copyStorage(File from, File to) throws IOException {
+		for (final File file : from.listFiles()) {
+			if (file.getName().startsWith("project-")) {
+				FileUtils.copyDirectory(file, new File(to, file.getName()));
+			} else if (file.getName().startsWith("storage.uss")) {
+				FileUtils.copyFile(file, new File(to, file.getName()));
+			}
+		}
+	}
+
+	private void changeStoredChanges(int version, String from, String to) throws IOException {
+		final File file = new File(home(), "project-" + storage().get("id") + "/changepackage-" + version + ".ucp");
+		final String text = FileUtils.readFileToString(file, "UTF-8");
+		assertTrue(text, java.util.regex.Pattern.compile(from).matcher(text).find());
+		FileUtils.writeStringToFile(file, text.replaceAll(from, to), "UTF-8");
+	}
+
+	/**
+	 * 2.0.0 stored links instead of the changes. Whoever needs such a version is told, and trimming gets rid of them.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void damagedVersionsAreReported() throws Exception {
+		shareWithVersions(4);
+		ServerUtil.stopServer();
+		start();
+		changeStoredChanges(2, "(?s)<operations .*</operations>",
+			"<operations xsi:type=\"org.eclipse.emf.emfstore.internal.server.model.versioning.operations:"
+				+ "CreateDeleteOperation\" href=\"virtualResource.xmi#_x\"/>");
+		try {
+			assertComplete(2);
+			fail("a damaged version was checked out");
+		} catch (final ESException ex) {
+			assertTrue(ex.getMessage(), ex.getMessage().contains("version 2 is damaged on the server"));
+		}
+		assertComplete(4);
+		refused("version 2 is damaged", "history-trim", "all", "--keep-versions", "1", "--yes");
+		assertEquals(4L, trim("--keep-versions", "0", "--yes").get("completeFrom"));
+		assertTrimmed(2);
+		commitElement(remote().checkout("new", admin, new NullProgressMonitor()));
+		assertComplete(4);
+		assertComplete(5);
+	}
+
 	/** What isn't understood is not run. */
 	@Test
 	public void explainsWrongCommands() {
@@ -822,6 +1141,8 @@ public class AdministrationInterfaceTest {
 		assertEquals(AdminCli.USAGE, run("status", "extra"));
 		assertEquals(AdminCli.USAGE, run("backup", "--keep", "many"));
 		assertEquals(AdminCli.USAGE, run("maintenance", "maybe"));
+		assertEquals(AdminCli.USAGE, run("history-trim"));
+		assertEquals(AdminCli.USAGE, run("history-trim", "all", "--keep-days", "-1"));
 		assertEquals(AdminCli.USAGE, run("restore", "backup.zip"));
 		assertEquals(AdminCli.USAGE, run("status", "--url", "https://localhost:1"));
 	}

@@ -19,6 +19,7 @@
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//ProjectHistory/projectDescription"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference server.ecore#//ProjectHistory/sharedProperties"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference server.ecore#//ProjectHistory/branches"/>
+      <genFeatures property="None" createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//ProjectHistory/trimmedTo"/>
     </genClasses>
     <genClasses ecoreClass="server.ecore#//ProjectInfo">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute server.ecore#//ProjectInfo/name"/>

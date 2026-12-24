@@ -32,6 +32,7 @@ import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.helper.ResourceHelper;
+import org.eclipse.emf.emfstore.internal.server.core.helper.TrimmedHistory;
 import org.eclipse.emf.emfstore.internal.server.exceptions.BranchInfoMissingException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
@@ -697,6 +698,11 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		Version previousHeadVersion,
 		ResourceHelper resourceHelper) {
 
+		if (TrimmedHistory.hasNoChanges(previousHeadVersion)) {
+			// it can't be computed again, and later versions may start from it
+			return false;
+		}
+
 		final boolean keepBecauseOfTaggedVersion = ServerConfiguration.createProjectStateOnTag()
 			&& !previousHeadVersion.getTagSpecs().isEmpty();
 		if (keepBecauseOfTaggedVersion) {
@@ -773,6 +779,8 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 			List<AbstractChangePackage> result = new ArrayList<AbstractChangePackage>();
 			for (final Version version : versions) {
+				// skipping them would leave the client with an incomplete project
+				TrimmedHistory.checkHasChanges(version);
 				final AbstractChangePackage changes = version.getChanges();
 				if (changes != null) {
 					changes.setLogMessage(ModelUtil.clone(version.getLogMessage()));
@@ -919,7 +927,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	}
 
 	private PrimaryVersionSpec resolvePagedUpdateVersionSpec(ProjectHistory projectHistory,
-		PagedUpdateVersionSpec baseVersion) {
+		PagedUpdateVersionSpec baseVersion) throws ESException {
 
 		int changes = 0;
 		PrimaryVersionSpec resolvedSpec = baseVersion.getBaseVersionSpec();
@@ -932,6 +940,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		if (i == projectHistory.getVersions().size() - 1) {
 			return projectHistory.getVersions().get(i).getPrimarySpec();
 		}
+		TrimmedHistory.checkHasChanges(projectHistory.getVersions().get(i + 1));
 
 		do {
 			cp = projectHistory.getVersions().get(++i).getChanges();

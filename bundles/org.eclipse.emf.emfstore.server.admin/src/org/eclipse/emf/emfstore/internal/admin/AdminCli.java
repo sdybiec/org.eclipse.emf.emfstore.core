@@ -22,6 +22,7 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -51,6 +52,7 @@ public final class AdminCli {
 		  users                           users with their roles
 		  sessions                        who is logged in
 		  leases                          which clients are syncing
+		  storage                         what takes up space
 		  audit [COUNT]                   the latest administrative actions
 
 		Operate
@@ -59,6 +61,10 @@ public final class AdminCli {
 		  maintenance off                 accept changes again
 		  backup [--keep COUNT]           back up the server, and delete all but the latest COUNT backups
 		  backups                         list the backups
+		  history-trim PROJECT-ID|all [--keep-days DAYS] [--keep-versions COUNT] [--force] [--yes]
+		                                  tell what deleting the content of old versions frees, and
+		                                  delete it with --yes; keeps 90 days if not said otherwise;
+		                                  --force ignores users and branches that still need it
 		  session-end ID                  end a session
 		  lease-release PROJECT-ID        take a lease from a client that is stuck
 		  shutdown [--wait SECONDS]       stop the server, after running changes have finished
@@ -131,7 +137,8 @@ public final class AdminCli {
 
 	private void parse(String... arguments) {
 		final List<String> withValue = Arrays.asList("--home", "--url", "--user", "--certificate", "--message", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
-			"--wait", "--keep"); //$NON-NLS-1$ //$NON-NLS-2$
+			"--wait", "--keep", "--keep-days", "--keep-versions"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+		final List<String> flags = Arrays.asList("--json", "--force", "--yes"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 		for (int i = 0; i < arguments.length; i++) {
 			final String argument = arguments[i];
 			if (withValue.contains(argument)) {
@@ -139,7 +146,7 @@ public final class AdminCli {
 					throw new IllegalArgumentException(argument + " needs a value."); //$NON-NLS-1$
 				}
 				options.put(argument, arguments[++i]);
-			} else if ("--json".equals(argument)) { //$NON-NLS-1$
+			} else if (flags.contains(argument)) {
 				options.put(argument, argument);
 			} else if ("--help".equals(argument) || "-h".equals(argument)) { //$NON-NLS-1$ //$NON-NLS-2$
 				words.addFirst("help"); //$NON-NLS-1$
@@ -172,6 +179,11 @@ public final class AdminCli {
 			return show("/admin/leases"); //$NON-NLS-1$
 		case "backups": //$NON-NLS-1$
 			return show("/admin/backups"); //$NON-NLS-1$
+		case "storage": //$NON-NLS-1$
+			noMoreWords();
+			return printProjects((Map<?, ?>) connect().get("/admin/storage")); //$NON-NLS-1$
+		case "history-trim": //$NON-NLS-1$
+			return trimHistory();
 		case "audit": //$NON-NLS-1$
 			return show("/admin/audit?limit=" + (words.isEmpty() ? 20 : number("COUNT", words.removeFirst()))); //$NON-NLS-1$ //$NON-NLS-2$
 		case "maintenance": //$NON-NLS-1$
@@ -245,6 +257,36 @@ public final class AdminCli {
 			body.put("message", options.get("--message")); //$NON-NLS-1$ //$NON-NLS-2$
 		}
 		return change("/admin/maintenance", with(body, "--wait", "wait")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+	}
+
+	private int trimHistory() throws IOException {
+		final String project = word("PROJECT-ID or all"); //$NON-NLS-1$
+		noMoreWords();
+		final boolean run = options.containsKey("--yes"); //$NON-NLS-1$
+		final Map<String, Object> body = "all".equals(project) ? Json.object("all", true) //$NON-NLS-1$ //$NON-NLS-2$
+			: Json.object("project", project); //$NON-NLS-1$
+		body.put("run", run); //$NON-NLS-1$
+		body.put("force", options.containsKey("--force")); //$NON-NLS-1$ //$NON-NLS-2$
+		with(body, "--keep-days", "keepDays"); //$NON-NLS-1$ //$NON-NLS-2$
+		with(body, "--keep-versions", "keepVersions"); //$NON-NLS-1$ //$NON-NLS-2$
+		final int result = printProjects((Map<?, ?>) connect().post("/admin/history/trim", body)); //$NON-NLS-1$
+		if (!run && !options.containsKey("--json")) { //$NON-NLS-1$
+			out.println("Nothing was deleted. Repeat the command with --yes to delete it."); //$NON-NLS-1$
+		}
+		return result;
+	}
+
+	/* a table, and then what applies to all */
+	private int printProjects(Map<?, ?> answer) {
+		if (options.containsKey("--json")) { //$NON-NLS-1$
+			print(answer);
+			return OK;
+		}
+		printTable((List<?>) answer.get("projects")); //$NON-NLS-1$
+		final Map<Object, Object> rest = new LinkedHashMap<Object, Object>(answer);
+		rest.remove("projects"); //$NON-NLS-1$
+		print(rest);
+		return OK;
 	}
 
 	private int user(String path, boolean create) throws IOException {

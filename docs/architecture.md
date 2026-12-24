@@ -57,6 +57,9 @@ go from file to file. Java objects in attribute values go through `Serialization
 Every call passes `ServerCalls`, which refuses changes in maintenance, counts calls and writes the audit log. `AdminServer` is a
 second Jetty server for the [administration interface](administration.md); `AdminOperations` does the work. `Backups` copies the
 files while it holds all monitors in the order of `ServerLocks`. Code that needs several monitors has to take them in that order.
+`HistoryTrimmer` deletes the content of old versions. The versions themselves stay, because a version's number is its position in
+the history; `ProjectHistory.trimmedTo` says from where on the changes are complete. `ClientPositions` remembers what each user
+got last. Code that needs what changed in a version calls `TrimmedHistory.checkHasChanges` first.
 The command line and the format of backups are in the bundle `org.eclipse.emf.emfstore.server.admin`, which uses only the JDK.
 The view for administrators is in `org.eclipse.emf.emfstore.client.ui.admin` and uses the same `AdminClient`. The view of the
 servers is `RepositoryView` in `org.eclipse.emf.emfstore.client.ui`; plug-ins add commands to it with menu contributions to

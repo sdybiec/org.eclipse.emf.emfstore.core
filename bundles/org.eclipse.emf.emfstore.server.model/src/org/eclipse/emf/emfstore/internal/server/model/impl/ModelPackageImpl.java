@@ -292,6 +292,15 @@ public class ModelPackageImpl extends EPackageImpl implements ModelPackage {
 	 *
 	 * @generated
 	 */
+	public EAttribute getProjectHistory_TrimmedTo() {
+		return (EAttribute) projectHistoryEClass.getEStructuralFeatures().get(6);
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
 	public EClass getProjectInfo() {
 		return projectInfoEClass;
 	}
@@ -514,6 +523,7 @@ public class ModelPackageImpl extends EPackageImpl implements ModelPackage {
 		createEAttribute(projectHistoryEClass, PROJECT_HISTORY__PROJECT_DESCRIPTION);
 		createEReference(projectHistoryEClass, PROJECT_HISTORY__SHARED_PROPERTIES);
 		createEReference(projectHistoryEClass, PROJECT_HISTORY__BRANCHES);
+		createEAttribute(projectHistoryEClass, PROJECT_HISTORY__TRIMMED_TO);
 
 		projectInfoEClass = createEClass(PROJECT_INFO);
 		createEAttribute(projectInfoEClass, PROJECT_INFO__NAME);
@@ -614,6 +624,9 @@ public class ModelPackageImpl extends EPackageImpl implements ModelPackage {
 		initEReference(getProjectHistory_Branches(), theVersioningPackage.getBranchInfo(), null, "branches", null, 0, //$NON-NLS-1$
 			-1, ProjectHistory.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, IS_RESOLVE_PROXIES,
 			!IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
+		initEAttribute(getProjectHistory_TrimmedTo(), ecorePackage.getEInt(), "trimmedTo", null, 0, 1, //$NON-NLS-1$
+			ProjectHistory.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE,
+			!IS_DERIVED, IS_ORDERED);
 
 		initEClass(projectInfoEClass, ProjectInfo.class, "ProjectInfo", !IS_ABSTRACT, !IS_INTERFACE, //$NON-NLS-1$
 			IS_GENERATED_INSTANCE_CLASS);

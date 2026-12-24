@@ -215,6 +215,20 @@ class Backups {
 	}
 
 	/**
+	 * Returns the size of all backups.
+	 *
+	 * @return the size in bytes
+	 * @throws IOException if they can't be read
+	 */
+	long getBytes() throws IOException {
+		long result = 0;
+		for (final Path archive : archives()) {
+			result += Files.size(archive);
+		}
+		return result;
+	}
+
+	/**
 	 * Lists the archives.
 	 *
 	 * @return the archives, the latest first

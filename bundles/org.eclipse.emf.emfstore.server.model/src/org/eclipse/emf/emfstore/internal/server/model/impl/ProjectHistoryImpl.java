@@ -150,6 +150,26 @@ public class ProjectHistoryImpl extends EObjectImpl implements ProjectHistory {
 	protected EList<BranchInfo> branches;
 
 	/**
+	 * The default value of the '{@link #getTrimmedTo() <em>Trimmed To</em>}' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @see #getTrimmedTo()
+	 * @generated
+	 * @ordered
+	 */
+	protected static final int TRIMMED_TO_EDEFAULT = 0;
+
+	/**
+	 * The cached value of the '{@link #getTrimmedTo() <em>Trimmed To</em>}' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @see #getTrimmedTo()
+	 * @generated
+	 * @ordered
+	 */
+	protected int trimmedTo = TRIMMED_TO_EDEFAULT;
+
+	/**
 	 * <!-- begin-user-doc --> <!-- end-user-doc -->
 	 *
 	 * @generated
@@ -355,6 +375,29 @@ public class ProjectHistoryImpl extends EObjectImpl implements ProjectHistory {
 	 *
 	 * @generated
 	 */
+	public int getTrimmedTo() {
+		return trimmedTo;
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
+	public void setTrimmedTo(int newTrimmedTo) {
+		final int oldTrimmedTo = trimmedTo;
+		trimmedTo = newTrimmedTo;
+		if (eNotificationRequired()) {
+			eNotify(new ENotificationImpl(this, Notification.SET, ModelPackage.PROJECT_HISTORY__TRIMMED_TO,
+				oldTrimmedTo, trimmedTo));
+		}
+	}
+
+	/**
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 */
 	@Override
 	public NotificationChain eInverseRemove(InternalEObject otherEnd, int featureID, NotificationChain msgs) {
 		switch (featureID) {
@@ -393,6 +436,8 @@ public class ProjectHistoryImpl extends EObjectImpl implements ProjectHistory {
 			return getSharedProperties();
 		case ModelPackage.PROJECT_HISTORY__BRANCHES:
 			return getBranches();
+		case ModelPackage.PROJECT_HISTORY__TRIMMED_TO:
+			return getTrimmedTo();
 		}
 		return super.eGet(featureID, resolve, coreType);
 	}
@@ -427,6 +472,9 @@ public class ProjectHistoryImpl extends EObjectImpl implements ProjectHistory {
 			getBranches().clear();
 			getBranches().addAll((Collection<? extends BranchInfo>) newValue);
 			return;
+		case ModelPackage.PROJECT_HISTORY__TRIMMED_TO:
+			setTrimmedTo((Integer) newValue);
+			return;
 		}
 		super.eSet(featureID, newValue);
 	}
@@ -457,6 +505,9 @@ public class ProjectHistoryImpl extends EObjectImpl implements ProjectHistory {
 		case ModelPackage.PROJECT_HISTORY__BRANCHES:
 			getBranches().clear();
 			return;
+		case ModelPackage.PROJECT_HISTORY__TRIMMED_TO:
+			setTrimmedTo(TRIMMED_TO_EDEFAULT);
+			return;
 		}
 		super.eUnset(featureID);
 	}
@@ -482,6 +533,8 @@ public class ProjectHistoryImpl extends EObjectImpl implements ProjectHistory {
 			return sharedProperties != null && !sharedProperties.isEmpty();
 		case ModelPackage.PROJECT_HISTORY__BRANCHES:
 			return branches != null && !branches.isEmpty();
+		case ModelPackage.PROJECT_HISTORY__TRIMMED_TO:
+			return trimmedTo != TRIMMED_TO_EDEFAULT;
 		}
 		return super.eIsSet(featureID);
 	}
@@ -502,6 +555,8 @@ public class ProjectHistoryImpl extends EObjectImpl implements ProjectHistory {
 		result.append(projectName);
 		result.append(", projectDescription: "); //$NON-NLS-1$
 		result.append(projectDescription);
+		result.append(", trimmedTo: "); //$NON-NLS-1$
+		result.append(trimmedTo);
 		result.append(')');
 		return result.toString();
 	}

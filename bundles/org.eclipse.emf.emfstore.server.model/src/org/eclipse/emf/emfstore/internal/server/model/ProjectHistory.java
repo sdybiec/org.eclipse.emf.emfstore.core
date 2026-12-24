@@ -196,4 +196,30 @@ public interface ProjectHistory extends EObject, APIDelegate<ESProjectHistory> {
 	 */
 	EList<BranchInfo> getBranches();
 
+	/**
+	 * Returns the value of the '<em><b>Trimmed To</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * The first version whose content is still there completely. What changed in this version and in those before it is
+	 * deleted, and so are the states of the versions before it, except of tagged ones. 0 if nothing is deleted.
+	 * <!-- end-user-doc -->
+	 *
+	 * @return the value of the '<em>Trimmed To</em>' attribute.
+	 * @see #setTrimmedTo(int)
+	 * @see org.eclipse.emf.emfstore.internal.server.model.ModelPackage#getProjectHistory_TrimmedTo()
+	 * @model
+	 * @generated
+	 */
+	int getTrimmedTo();
+
+	/**
+	 * Sets the value of the '{@link org.eclipse.emf.emfstore.internal.server.model.ProjectHistory#getTrimmedTo
+	 * <em>Trimmed To</em>}' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @param value the new value of the '<em>Trimmed To</em>' attribute.
+	 * @see #getTrimmedTo()
+	 * @generated
+	 */
+	void setTrimmedTo(int value);
+
 } // ProjectHistory
