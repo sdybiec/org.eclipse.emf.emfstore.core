@@ -29,6 +29,13 @@ import org.eclipse.emf.common.util.URI;
 public interface EMFStoreMigrator {
 
 	/**
+	 * The migrator gets whole project folders. If a change package keeps its operations in a file, each of them is in a
+	 * file of its own, <code>changepackage-N.ucp.1-I.xmi</code>, in a folder next to the project's that is named like it
+	 * with this suffix. A migrator may delete the file of an operation that has no meaning any more.
+	 */
+	String OPERATIONS_FOLDER_SUFFIX = ".operations"; //$NON-NLS-1$
+
+	/**
 	 * Checks if this migrator can work with the specified URIs.
 	 *
 	 * @param uris the physical URIs

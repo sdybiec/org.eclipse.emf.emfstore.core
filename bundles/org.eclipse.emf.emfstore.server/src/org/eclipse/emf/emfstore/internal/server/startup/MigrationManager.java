@@ -106,7 +106,7 @@ public final class MigrationManager {
 			this.name = name;
 			this.folder = folder;
 			copy = work.resolve(folder.getFileName());
-			operations = work.resolve(folder.getFileName() + ".operations"); //$NON-NLS-1$
+			operations = work.resolve(folder.getFileName() + EMFStoreMigrator.OPERATIONS_FOLDER_SUFFIX);
 		}
 	}
 
@@ -371,6 +371,9 @@ public final class MigrationManager {
 			return false;
 		}
 		migrator.migrate(outdated, new ESSystemOutProgressMonitor());
+		// the migrator deletes operations that have no meaning any more
+		project.files.removeIf(uri -> !Files.exists(Path.of(uri.toFileString())));
+		project.operationFiles.values().forEach(uris -> uris.retainAll(project.files));
 		final Collection<URI> left = migrator.needsMigration(new LinkedHashSet<URI>(project.files));
 		if (!left.isEmpty()) {
 			throw new IOException("the migrator left " + left.size() + " files as they were, among them " //$NON-NLS-1$ //$NON-NLS-2$

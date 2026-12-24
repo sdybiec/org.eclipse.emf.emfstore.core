@@ -1,6 +1,6 @@
 #!/bin/bash
-# Checks a release the way its users get it: installs the SDK and the project folders from the p2 site into an empty
-# Eclipse installation, then starts the server product and connects to it with the certificate it made.
+# Checks a release the way its users get it: installs the SDK, the project folders and the Cambium migration from the p2
+# site into an empty Eclipse installation, then starts the server product and connects to it with the certificate it made.
 #
 #   releng/release/check.sh SITE SERVER VERSION
 #
@@ -17,12 +17,12 @@ trap '[ -z "$pid" ] || kill -- "-$pid" 2>/dev/null || true' EXIT
 dependencies=$(grep -ho '<repository location="[^"]*"' "$root/releng/_target/emfstore.target" | cut -d'"' -f2 | sort -u | paste -sd,)
 "$root/mvnw" -B -q -N -f "$root/releng/emfstore-parent/pom.xml" org.eclipse.tycho:tycho-p2-director-plugin:5.0.4:director \
 	-Drepositories="$site,$dependencies" \
-	-DinstallIUs=org.eclipse.emf.emfstore.sdk.feature.feature.group,org.eclipse.emf.emfstore.client.directory.feature.feature.group \
+	-DinstallIUs=org.eclipse.emf.emfstore.sdk.feature.feature.group,org.eclipse.emf.emfstore.client.directory.feature.feature.group,org.eclipse.emf.emfstore.migration.cambium.feature.feature.group \
 	-Ddestination="$work/eclipse" -Dbundlepool="$work/eclipse" -Dprofile=Check
-for bundle in client client.ui client.directory server server.admin; do
+for bundle in client client.ui client.directory migration.cambium server server.admin; do
 	ls "$work/eclipse/plugins/org.eclipse.emf.emfstore.${bundle}_$version".* > /dev/null
 done
-echo "The SDK and the project folders install from $site"
+echo "The SDK, the project folders and the Cambium migration install from $site"
 
 mkdir "$work/server"
 tar -xzf "$server" -C "$work/server"

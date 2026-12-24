@@ -150,9 +150,12 @@ than the server can't go on with its copy. Save what is needed from it and check
 
 When a new version of your application changes its metamodel, the projects on the server have to be upgraded too. EMFStore
 doesn't do that itself. It calls a migrator, which your application adds to the server as a bundle (extension point
-`org.eclipse.emf.emfstore.migration.migrator`). A server without one only reports that it is missing.
+`org.eclipse.emf.emfstore.migration.migrator`), or one of the two that come with EMFStore: the one for
+[Cambium](features.md#upgrading-models-with-cambium), or the older one for Edapt. Install exactly one. A server without one
+only reports that it is missing.
 
-1. Let users commit their changes. The migration doesn't touch the copies on their machines.
+1. Let users commit their changes. The migration doesn't touch the copies on their machines, so with the new version of the
+   application they check their projects out again.
 2. Stop the server.
 3. Try it: start the server with the VM argument `-Demfstore.migration=dry-run`. It upgrades copies of all projects, checks
    that the result can be read, writes to the log what it found, and ends without changing anything.
@@ -170,7 +173,8 @@ and it does the rest.
 **To go back**, restore the backup with [the usual steps](#backup-and-restore). The log names its file.
 
 **Checksums.** The log has a warning if a migrator didn't update the checksums that are stored with a project's versions.
-Updates of existing local copies then report checksum errors, so users have to check the project out again.
+Updates of existing local copies then report checksum errors, so users have to check the project out again. The migrator for
+Cambium updates them, but has a warning of its own if an upgrade step computes values.
 
 **Space.** The copies are made in the backup folder and deleted at the end. Attachments aren't copied for this, but they are in
 the backup.
