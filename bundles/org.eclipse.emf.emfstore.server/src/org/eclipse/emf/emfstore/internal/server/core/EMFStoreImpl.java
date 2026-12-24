@@ -35,6 +35,7 @@ import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.ProjectSubInt
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.UserSubInterfaceImpl;
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.VersionSubInterfaceImpl;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
+import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
 import org.eclipse.emf.emfstore.internal.server.model.ServerSpace;
 import org.eclipse.emf.emfstore.server.auth.ESMethod;
 import org.eclipse.emf.emfstore.server.auth.ESMethod.MethodId;
@@ -227,4 +228,15 @@ public class EMFStoreImpl extends AbstractEmfstoreInterface implements Invocatio
 			new EMFStoreImpl(serverSpace, accessControl));
 	}
 
+
+	/**
+	 * Returns the leases of the projects.
+	 *
+	 * @param emfStore what {@link #createInterface(ServerSpace, AccessControl)} returned
+	 * @return the leases
+	 */
+	public static ProjectLeaseManager getLeases(EMFStore emfStore) {
+		return ((EMFStoreImpl) Proxy.getInvocationHandler(emfStore)).getSubInterface(LeaseSubInterfaceImpl.class)
+			.getLeases();
+	}
 }

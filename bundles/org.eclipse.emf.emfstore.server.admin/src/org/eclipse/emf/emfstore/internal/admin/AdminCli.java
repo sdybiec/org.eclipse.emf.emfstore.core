@@ -1,0 +1,420 @@
+/*******************************************************************************
+ * Copyright (c) 2026 Contributors to this EMFStore fork.
+ *
+ * All rights reserved. This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License v1.0
+ * which accompanies this distribution, and is available at
+ * http://www.eclipse.org/legal/epl-v10.html
+ *
+ * Contributors: see the git history
+ ******************************************************************************/
+package org.eclipse.emf.emfstore.internal.admin;
+
+import java.io.BufferedReader;
+import java.io.Console;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The command line for administrators of an EMFStore server. It needs only a Java runtime.
+ */
+public final class AdminCli {
+
+	/** The exit code of a successful command. */
+	public static final int OK = 0;
+	/** The exit code if the command failed. */
+	public static final int FAILED = 1;
+	/** The exit code if the command was not understood. */
+	public static final int USAGE = 2;
+
+	private static final String HOME_VARIABLE = "EMFSTORE_SERVER_HOME"; //$NON-NLS-1$
+	private static final String PASSWORD_VARIABLE = "EMFSTORE_ADMIN_PASSWORD"; //$NON-NLS-1$
+	private static final String NEW_PASSWORD_VARIABLE = "EMFSTORE_NEW_PASSWORD"; //$NON-NLS-1$
+
+	private static final String HELP = """
+		Usage: java -jar org.eclipse.emf.emfstore.server.admin_VERSION.jar [OPTIONS] COMMAND
+
+		Look
+		  status                          what the server is doing
+		  ready                           exit code 0 if the server accepts changes
+		  projects                        projects with their latest version
+		  users                           users with their roles
+		  sessions                        who is logged in
+		  leases                          which clients are syncing
+		  audit [COUNT]                   the latest administrative actions
+
+		Operate
+		  maintenance on [--message TEXT] [--wait SECONDS]
+		                                  refuse changes, after the running ones have finished
+		  maintenance off                 accept changes again
+		  backup [--keep COUNT]           back up the server, and delete all but the latest COUNT backups
+		  backups                         list the backups
+		  session-end ID                  end a session
+		  lease-release PROJECT-ID        take a lease from a client that is stuck
+		  shutdown [--wait SECONDS]       stop the server, after running changes have finished
+
+		Users (for server administrators)
+		  user-create NAME                create a user; asks for the password if
+		                                  the server keeps the passwords
+		  user-password NAME              set a password
+		  user-delete NAME                delete a user
+		  user-role NAME ROLE [PROJECT-ID]
+		                                  ROLE is reader, writer, project-admin or none for a project,
+		                                  or server-admin without a project
+
+		Without a server
+		  verify FILE                     check that a backup is complete and not damaged
+		  restore FILE --home FOLDER      restore a backup into an empty folder; stop the server first
+
+		Options
+		  --home FOLDER                   the server's folder (or the variable EMFSTORE_SERVER_HOME);
+		                                  ~/.emfstore/server/profiles/default if not given
+		  --url URL --user NAME --certificate FINGERPRINT
+		                                  a server on another machine; asks for the password, or reads
+		                                  the variable EMFSTORE_ADMIN_PASSWORD
+		  --json                          print the server's answer as JSON
+		"""; //$NON-NLS-1$
+
+	private final Deque<String> words = new ArrayDeque<String>();
+	private final Map<String, String> options = new HashMap<String, String>();
+	private final PrintStream out;
+	private final Map<String, String> environment;
+	private BufferedReader input;
+
+	private AdminCli(PrintStream out, Map<String, String> environment) {
+		this.out = out;
+		this.environment = environment;
+	}
+
+	/**
+	 * Runs a command and exits.
+	 *
+	 * @param arguments the command
+	 */
+	public static void main(String[] arguments) {
+		System.exit(run(System.out, System.err, System.getenv(), arguments));
+	}
+
+	/**
+	 * Runs a command.
+	 *
+	 * @param out where to print the result
+	 * @param err where to print errors
+	 * @param environment the environment variables
+	 * @param arguments the command
+	 * @return the exit code
+	 */
+	public static int run(PrintStream out, PrintStream err, Map<String, String> environment, String... arguments) {
+		final AdminCli cli = new AdminCli(out, environment);
+		try {
+			cli.parse(arguments);
+			return cli.execute();
+		} catch (final IllegalArgumentException ex) {
+			err.println(ex.getMessage());
+			err.println("Run it with the command help to see all commands."); //$NON-NLS-1$
+			return USAGE;
+		} catch (final IOException ex) {
+			err.println(ex.getMessage() == null ? ex.toString() : ex.getMessage());
+			return FAILED;
+		}
+	}
+
+	private void parse(String... arguments) {
+		final List<String> withValue = Arrays.asList("--home", "--url", "--user", "--certificate", "--message", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
+			"--wait", "--keep"); //$NON-NLS-1$ //$NON-NLS-2$
+		for (int i = 0; i < arguments.length; i++) {
+			final String argument = arguments[i];
+			if (withValue.contains(argument)) {
+				if (i + 1 == arguments.length) {
+					throw new IllegalArgumentException(argument + " needs a value."); //$NON-NLS-1$
+				}
+				options.put(argument, arguments[++i]);
+			} else if ("--json".equals(argument)) { //$NON-NLS-1$
+				options.put(argument, argument);
+			} else if ("--help".equals(argument) || "-h".equals(argument)) { //$NON-NLS-1$ //$NON-NLS-2$
+				words.addFirst("help"); //$NON-NLS-1$
+			} else if (argument.startsWith("--")) { //$NON-NLS-1$
+				throw new IllegalArgumentException("Unknown option " + argument + '.'); //$NON-NLS-1$
+			} else {
+				words.addLast(argument);
+			}
+		}
+	}
+
+	// BEGIN COMPLEX CODE
+	private int execute() throws IOException {
+		final String command = words.isEmpty() ? "help" : words.removeFirst(); //$NON-NLS-1$
+		switch (command) {
+		case "help": //$NON-NLS-1$
+			out.print(HELP);
+			return OK;
+		case "status": //$NON-NLS-1$
+			return show("/admin/status"); //$NON-NLS-1$
+		case "ready": //$NON-NLS-1$
+			return ready();
+		case "projects": //$NON-NLS-1$
+			return show("/admin/projects"); //$NON-NLS-1$
+		case "users": //$NON-NLS-1$
+			return show("/admin/users"); //$NON-NLS-1$
+		case "sessions": //$NON-NLS-1$
+			return show("/admin/sessions"); //$NON-NLS-1$
+		case "leases": //$NON-NLS-1$
+			return show("/admin/leases"); //$NON-NLS-1$
+		case "backups": //$NON-NLS-1$
+			return show("/admin/backups"); //$NON-NLS-1$
+		case "audit": //$NON-NLS-1$
+			return show("/admin/audit?limit=" + (words.isEmpty() ? 20 : number("COUNT", words.removeFirst()))); //$NON-NLS-1$ //$NON-NLS-2$
+		case "maintenance": //$NON-NLS-1$
+			return maintenance();
+		case "backup": //$NON-NLS-1$
+			return change("/admin/backups", with(Json.object(), "--keep", "keep")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "session-end": //$NON-NLS-1$
+			return change("/admin/sessions/end", Json.object("session", word("ID"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "lease-release": //$NON-NLS-1$
+			return change("/admin/leases/release", Json.object("project", word("PROJECT-ID"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "shutdown": //$NON-NLS-1$
+			return change("/admin/shutdown", with(Json.object(), "--wait", "wait")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "user-create": //$NON-NLS-1$
+			return user("/admin/users/create", true); //$NON-NLS-1$
+		case "user-password": //$NON-NLS-1$
+			return user("/admin/users/password", false); //$NON-NLS-1$
+		case "user-delete": //$NON-NLS-1$
+			return change("/admin/users/delete", Json.object("name", word("NAME"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "user-role": //$NON-NLS-1$
+			return change("/admin/users/role", Json.object("name", word("NAME"), "role", word("ROLE"), "project", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
+				words.pollFirst()));
+		case "verify": //$NON-NLS-1$
+			return archive(false);
+		case "restore": //$NON-NLS-1$
+			return archive(true);
+		default:
+			throw new IllegalArgumentException("Unknown command " + command + '.'); //$NON-NLS-1$
+		}
+	}
+	// END COMPLEX CODE
+
+	private String word(String name) {
+		if (words.isEmpty()) {
+			throw new IllegalArgumentException(name + " is missing."); //$NON-NLS-1$
+		}
+		return words.removeFirst();
+	}
+
+	private void noMoreWords() {
+		if (!words.isEmpty()) {
+			throw new IllegalArgumentException("Unexpected argument " + words.getFirst() + '.'); //$NON-NLS-1$
+		}
+	}
+
+	private static long number(String name, String value) {
+		try {
+			final long number = Long.parseLong(value);
+			if (number >= 0) {
+				return number;
+			}
+		} catch (final NumberFormatException ex) {
+			// reported below
+		}
+		throw new IllegalArgumentException(name + " has to be a number, not " + value + '.'); //$NON-NLS-1$
+	}
+
+	private Map<String, Object> with(Map<String, Object> body, String option, String name) {
+		if (options.containsKey(option)) {
+			body.put(name, number(option, options.get(option)));
+		}
+		return body;
+	}
+
+	private int maintenance() throws IOException {
+		final String state = word("on or off"); //$NON-NLS-1$
+		if (!"on".equals(state) && !"off".equals(state)) { //$NON-NLS-1$ //$NON-NLS-2$
+			throw new IllegalArgumentException("Say maintenance on or maintenance off."); //$NON-NLS-1$
+		}
+		final Map<String, Object> body = Json.object("on", "on".equals(state)); //$NON-NLS-1$ //$NON-NLS-2$
+		if (options.containsKey("--message")) { //$NON-NLS-1$
+			body.put("message", options.get("--message")); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+		return change("/admin/maintenance", with(body, "--wait", "wait")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+	}
+
+	private int user(String path, boolean create) throws IOException {
+		final Map<String, Object> body = Json.object("name", word("NAME")); //$NON-NLS-1$ //$NON-NLS-2$
+		noMoreWords();
+		final AdminClient client = connect();
+		// a server that reads passwords from a file or a directory needs none for a new user
+		if (!create || "model".equals(((Map<?, ?>) client.get("/admin/status")).get("passwords"))) { //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			body.put("password", new String(readPassword("New password: ", NEW_PASSWORD_VARIABLE))); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+		print(client.post(path, body));
+		return OK;
+	}
+
+	private int show(String path) throws IOException {
+		noMoreWords();
+		print(connect().get(path));
+		return OK;
+	}
+
+	private int change(String path, Map<String, Object> body) throws IOException {
+		noMoreWords();
+		print(connect().post(path, body));
+		return OK;
+	}
+
+	private int ready() throws IOException {
+		noMoreWords();
+		try {
+			print(connect().get("/readyz")); //$NON-NLS-1$
+			return OK;
+		} catch (final AdminClient.Refused ex) {
+			out.println(ex.getMessage());
+			return FAILED;
+		}
+	}
+
+	private int archive(boolean restore) throws IOException {
+		final Path file = Path.of(word("FILE")); //$NON-NLS-1$
+		noMoreWords();
+		final Map<String, Object> manifest;
+		if (restore) {
+			final String home = options.get("--home"); //$NON-NLS-1$
+			if (home == null) {
+				throw new IllegalArgumentException("Name the empty folder to restore into with --home."); //$NON-NLS-1$
+			}
+			manifest = BackupArchive.restore(file, Path.of(home));
+		} else {
+			manifest = BackupArchive.verify(file);
+		}
+		final int count = ((List<?>) manifest.remove("files")).size(); //$NON-NLS-1$
+		manifest.put("files", count); //$NON-NLS-1$
+		manifest.put("result", restore ? "restored" : "complete and not damaged"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		print(manifest);
+		return OK;
+	}
+
+	private AdminClient connect() throws IOException {
+		final String url = options.get("--url"); //$NON-NLS-1$
+		if (url == null) {
+			return AdminClient.local(home());
+		}
+		final String user = options.get("--user"); //$NON-NLS-1$
+		final String certificate = options.get("--certificate"); //$NON-NLS-1$
+		if (user == null || certificate == null) {
+			throw new IllegalArgumentException("--url needs --user and --certificate."); //$NON-NLS-1$
+		}
+		return AdminClient.remote(url, certificate, user, readPassword("Password: ", PASSWORD_VARIABLE)); //$NON-NLS-1$
+	}
+
+	private Path home() {
+		String home = options.get("--home"); //$NON-NLS-1$
+		if (home == null) {
+			home = environment.get(HOME_VARIABLE);
+		}
+		final Path folder = home == null
+			? Path.of(System.getProperty("user.home"), ".emfstore", "server") //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			: Path.of(home);
+		// what the server calls -EMFStoreHome is the folder above the profiles
+		final Path profile = folder.resolve("profiles").resolve("default"); //$NON-NLS-1$ //$NON-NLS-2$
+		return Files.isDirectory(profile) || home == null ? profile : folder;
+	}
+
+	private char[] readPassword(String prompt, String variable) throws IOException {
+		final String value = environment.get(variable);
+		if (value != null) {
+			return value.toCharArray();
+		}
+		final Console console = System.console();
+		if (console != null) {
+			final char[] password = console.readPassword(prompt);
+			if (password != null) {
+				return password;
+			}
+		} else {
+			if (input == null) {
+				input = new BufferedReader(new InputStreamReader(System.in, Charset.defaultCharset()));
+			}
+			final String line = input.readLine();
+			if (line != null) {
+				return line.toCharArray();
+			}
+		}
+		throw new IOException("No password. Type it, pipe it in or set the variable " + variable + '.'); //$NON-NLS-1$
+	}
+
+	// ---- output
+
+	private void print(Object answer) {
+		if (options.containsKey("--json")) { //$NON-NLS-1$
+			out.println(Json.write(answer));
+		} else if (answer instanceof List) {
+			printTable((List<?>) answer);
+		} else {
+			for (final Map.Entry<?, ?> entry : ((Map<?, ?>) answer).entrySet()) {
+				out.println(entry.getKey() + ": " + text(entry.getValue())); //$NON-NLS-1$
+			}
+		}
+	}
+
+	private void printTable(List<?> rows) {
+		if (rows.isEmpty()) {
+			out.println("none"); //$NON-NLS-1$
+			return;
+		}
+		final Object[] names = ((Map<?, ?>) rows.get(0)).keySet().toArray();
+		final int[] widths = new int[names.length];
+		for (int i = 0; i < names.length; i++) {
+			widths[i] = names[i].toString().length();
+			for (final Object row : rows) {
+				widths[i] = Math.max(widths[i], text(((Map<?, ?>) row).get(names[i])).length());
+			}
+		}
+		printRow(names, widths);
+		for (final Object row : rows) {
+			final Object[] values = new Object[names.length];
+			for (int i = 0; i < names.length; i++) {
+				values[i] = text(((Map<?, ?>) row).get(names[i]));
+			}
+			printRow(values, widths);
+		}
+	}
+
+	private void printRow(Object[] values, int[] widths) {
+		final StringBuilder line = new StringBuilder();
+		for (int i = 0; i < values.length; i++) {
+			line.append(values[i]);
+			if (i + 1 < values.length) {
+				line.append(" ".repeat(widths[i] - values[i].toString().length() + 2)); //$NON-NLS-1$
+			}
+		}
+		out.println(line);
+	}
+
+	/* names come from users, so they must not be able to send control characters to the terminal */
+	private static String text(Object value) {
+		final String text;
+		if (value == null) {
+			text = "-"; //$NON-NLS-1$
+		} else if (value instanceof List) {
+			final StringBuilder joined = new StringBuilder();
+			for (final Object item : (List<?>) value) {
+				joined.append(joined.length() == 0 ? "" : ", ").append(text(item)); //$NON-NLS-1$ //$NON-NLS-2$
+			}
+			text = joined.length() == 0 ? "-" : joined.toString(); //$NON-NLS-1$
+		} else if (value instanceof Map) {
+			text = Json.write(value);
+		} else {
+			text = value.toString();
+		}
+		return text.replaceAll("\\p{Cntrl}", "?"); //$NON-NLS-1$ //$NON-NLS-2$
+	}
+}

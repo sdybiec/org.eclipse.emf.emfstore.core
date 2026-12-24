@@ -30,6 +30,7 @@
 		<module>../../bundles/org.eclipse.emf.emfstore.client</module>
 		<module>../../bundles/org.eclipse.emf.emfstore.client.transaction</module>
 		<module>../../bundles/org.eclipse.emf.emfstore.client.directory</module>
+		<module>../../bundles/org.eclipse.emf.emfstore.server.admin</module>
 		<module>../../bundles/org.eclipse.emf.emfstore.client.ui.transaction</module>
 		<module>../../bundles/org.eclipse.emf.emfstore.client.ui.historybrowsercomparator</module>
 		<module>../../bundles/org.eclipse.emf.emfstore.example.helloworld</module>

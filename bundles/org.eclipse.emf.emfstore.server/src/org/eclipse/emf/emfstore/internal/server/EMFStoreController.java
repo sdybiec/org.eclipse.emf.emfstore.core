@@ -21,6 +21,7 @@ import java.io.InputStreamReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.text.MessageFormat;
 import java.util.Arrays;
@@ -48,6 +49,10 @@ import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
+import org.eclipse.emf.emfstore.internal.server.admin.AdminServer;
+import org.eclipse.emf.emfstore.internal.server.admin.AuditLog;
+import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
+import org.eclipse.emf.emfstore.internal.server.admin.ServerLocks;
 import org.eclipse.emf.emfstore.internal.server.connection.ConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpAdminConnectionHandler;
@@ -119,6 +124,7 @@ public class EMFStoreController implements IApplication, Runnable {
 
 	private EMFStore emfStore;
 	private AdminEmfStore adminEmfStore;
+	private AdminServer adminServer;
 	private AccessControl accessControl;
 	private Set<ConnectionHandler<? extends EMFStoreInterface>> connectionHandlers;
 	private ServerSpace serverSpace;
@@ -184,7 +190,7 @@ public class EMFStoreController implements IApplication, Runnable {
 		accessControl = initAccessControl(serverSpace);
 		// TODO: ugly
 		emfStore = EMFStoreImpl.createInterface(serverSpace, accessControl);
-		adminEmfStore = new AdminEmfStoreImpl(serverSpace, accessControl);
+		adminEmfStore = ServerLocks.guard(new AdminEmfStoreImpl(serverSpace, accessControl));
 
 		// copy keystore file to workspace if not existent
 		copyFileToWorkspace(ServerConfiguration.getServerKeyStorePath(), ServerConfiguration.SERVER_KEYSTORE_FILE,
@@ -195,7 +201,10 @@ public class EMFStoreController implements IApplication, Runnable {
 			throw new FatalESException("The server has no key for encrypted connections and could not create one", ex); //$NON-NLS-1$
 		}
 
+		final AuditLog audit = new AuditLog(Path.of(ServerConfiguration.getServerHome()));
+		ServerCalls.getInstance().reset(accessControl, serverSpace, EMFStoreImpl.getLeases(emfStore), audit);
 		connectionHandlers = initConnectionHandlers();
+		adminServer = AdminServer.start(this, adminEmfStore, EMFStoreImpl.getLeases(emfStore), audit);
 
 		handlePostStartupListener();
 		registerShutdownHook();
@@ -225,7 +234,17 @@ public class EMFStoreController implements IApplication, Runnable {
 		Runtime.getRuntime().addShutdownHook(new Thread() {
 			@Override
 			public void run() {
-				stopServer();
+				if (instance == null) {
+					return;
+				}
+				long wait;
+				try {
+					wait = Long.parseLong(ServerConfiguration.getAdminSetting(ServerConfiguration.SHUTDOWN_WAIT,
+						ServerConfiguration.SHUTDOWN_WAIT_DEFAULT));
+				} catch (final NumberFormatException ex) {
+					wait = Long.parseLong(ServerConfiguration.SHUTDOWN_WAIT_DEFAULT);
+				}
+				stopGracefully(wait);
 			}
 		});
 	}
@@ -627,12 +646,33 @@ public class EMFStoreController implements IApplication, Runnable {
 	}
 
 	/**
+	 * Accepts no more changes, waits for those that are running, and stops the server.
+	 *
+	 * @param maxWaitMs how long to wait at most
+	 */
+	public void stopGracefully(long maxWaitMs) {
+		ServerCalls.getInstance().setMaintenance("The server is stopping. Your changes are kept; try again later."); //$NON-NLS-1$
+		try {
+			if (!ServerCalls.getInstance().awaitQuiet(maxWaitMs)) {
+				ModelUtil.logWarning("Stopping although changes are still running"); //$NON-NLS-1$
+			}
+		} catch (final InterruptedException ex) {
+			Thread.currentThread().interrupt();
+		}
+		stopServer();
+	}
+
+	/**
 	 * Stops the EMFStore gracefully.
 	 */
 	public void stopServer() {
 		if (instance == null) {
 			// server already has been stopped manually
 			return;
+		}
+		if (adminServer != null) {
+			adminServer.stop();
+			adminServer = null;
 		}
 		wakeForTermination();
 		// connection handlers may be null in case an exception has been thrown
@@ -647,6 +687,7 @@ public class EMFStoreController implements IApplication, Runnable {
 				}
 			}
 		}
+		ServerCalls.getInstance().setMaintenance(null);
 		ModelUtil.logInfo(Messages.EMFStoreController_Server_Was_Stopped);
 		instance = null;
 		wakeForTermination();

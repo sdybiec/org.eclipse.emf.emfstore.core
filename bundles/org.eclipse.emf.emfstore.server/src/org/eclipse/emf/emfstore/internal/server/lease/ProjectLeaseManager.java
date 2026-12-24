@@ -12,10 +12,12 @@ package org.eclipse.emf.emfstore.internal.server.lease;
 
 import java.text.MessageFormat;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -351,6 +353,60 @@ public final class ProjectLeaseManager {
 				count += it.next().waiters.size();
 			}
 			return count;
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	/**
+	 * A lease that a client holds.
+	 *
+	 * @param projectId the project
+	 * @param sessionId the client's session
+	 * @param endsInMs when the lease ends unless the client renews it
+	 * @param waiting how many clients wait for the project
+	 */
+	public record ActiveLease(String projectId, String sessionId, long endsInMs, int waiting) {
+	}
+
+	/**
+	 * Returns the leases that are held.
+	 *
+	 * @return the leases
+	 */
+	public List<ActiveLease> getActive() {
+		lock.lock();
+		try {
+			final List<ActiveLease> result = new ArrayList<ActiveLease>();
+			for (final Map.Entry<String, ProjectState> entry : projects.entrySet()) {
+				final ProjectState state = entry.getValue();
+				endIfExpired(state);
+				if (state.held != null) {
+					result.add(new ActiveLease(entry.getKey(), state.held.session, state.held.expiresAt - now(),
+						state.waiters.size()));
+				}
+			}
+			return result;
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	/**
+	 * Ends a project's lease, whoever holds it. The holder's next call fails as if the lease had run out.
+	 *
+	 * @param projectId the project
+	 * @return whether somebody held it
+	 */
+	public boolean releaseProject(String projectId) {
+		lock.lock();
+		try {
+			final ProjectState state = projects.get(projectId);
+			if (state == null || state.held == null) {
+				return false;
+			}
+			end(state);
+			return true;
 		} finally {
 			lock.unlock();
 		}

@@ -47,6 +47,7 @@
       <plugin id="org.eclipse.emf.emfstore.common.model"/>
       <plugin id="org.eclipse.emf.emfstore.migration"/>
       <plugin id="org.eclipse.emf.emfstore.server"/>
+      <plugin id="org.eclipse.emf.emfstore.server.admin"/>
       <plugin id="org.eclipse.emf.emfstore.server.model"/>
       <plugin id="org.eclipse.equinox.app"/>
       <plugin id="org.eclipse.equinox.common"/>

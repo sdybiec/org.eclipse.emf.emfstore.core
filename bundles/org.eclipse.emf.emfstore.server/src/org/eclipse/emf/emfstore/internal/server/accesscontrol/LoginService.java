@@ -13,18 +13,24 @@
 package org.eclipse.emf.emfstore.internal.server.accesscontrol;
 
 import java.text.MessageFormat;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map.Entry;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import org.apache.commons.codec.digest.DigestUtils;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionElement;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPointException;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.ACUserContainer;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.ESUserVerifierFactory;
 import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACUser;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESAuthenticationInformationImpl;
@@ -209,6 +215,72 @@ public class LoginService {
 		for (final ESSessionId sessionId : ended) {
 			notifyLoggedOut(sessionId);
 		}
+	}
+
+	/**
+	 * A session as administrators see it.
+	 *
+	 * @param handle names the session; whoever knows it can't use the session
+	 * @param user the user's name
+	 * @param lastActive when the user last called the server
+	 */
+	public record ActiveSession(String handle, String user, Instant lastActive) {
+	}
+
+	/**
+	 * Returns all sessions.
+	 *
+	 * @return the sessions
+	 */
+	public List<ActiveSession> getActiveSessions() {
+		final List<ActiveSession> result = new ArrayList<ActiveSession>();
+		// not while an administrative call uses a session of its own
+		synchronized (MonitorProvider.getInstance().getMonitor(MONITOR_NAME)) {
+			for (final Entry<SessionId, ACUserContainer> entry : sessions.getAll().entrySet()) {
+				result.add(new ActiveSession(getHandle(entry.getKey()), entry.getValue().getRawUser().getName(),
+					Instant.ofEpochMilli(entry.getValue().getLastActive())));
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Ends a session.
+	 *
+	 * @param handle the session's handle
+	 * @return the user's name, or <code>null</code> if there is no such session
+	 */
+	public String endSession(String handle) {
+		for (final Entry<SessionId, ACUserContainer> entry : sessions.getAll().entrySet()) {
+			if (getHandle(entry.getKey()).equals(handle)) {
+				final ESSessionId sessionId = entry.getKey().toAPI();
+				final String user = entry.getValue().getRawUser().getName();
+				sessions.remove(sessionId);
+				notifyLoggedOut(sessionId);
+				return user;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Returns who a session belongs to.
+	 *
+	 * @param sessionId the session's id
+	 * @return the user's name, or <code>null</code> if there is no such session
+	 */
+	public String getUserName(String sessionId) {
+		for (final Entry<SessionId, ACUserContainer> entry : sessions.getAll().entrySet()) {
+			if (entry.getKey().getId().equals(sessionId)) {
+				return entry.getValue().getRawUser().getName();
+			}
+		}
+		return null;
+	}
+
+	/* the id itself would let whoever sees it act as the user */
+	private static String getHandle(SessionId sessionId) {
+		return DigestUtils.sha256Hex(sessionId.getId()).substring(0, 12);
 	}
 
 	private void notifyLoggedOut(ESSessionId sessionId) {

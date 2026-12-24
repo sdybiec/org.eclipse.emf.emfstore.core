@@ -7,6 +7,10 @@
 - Elements of one list that have the same key (`eKeys`) are reported after an update, before a commit and in a sync:
   `ESDuplicateKeyObserver`, `ESSyncResult.getDuplicateKeys()` and `ESLocalProject.findDuplicateKeys()`. Nothing is blocked.
   See [Duplicate keys](docs/features.md#duplicate-keys).
+- An administration interface on a port of its own, with a command line, backup and restore of a running server, maintenance,
+  health checks, monitoring and an audit log. See [Running a server](docs/administration.md). Existing servers have to set
+  `emfstore.admin.port`.
+- A server that gets the signal `TERM` lets running syncs finish before it stops.
 
 ### Fixed
 
@@ -18,6 +22,7 @@
   password stay logged in; their other clients have to log in again.
 - Deleting a project together with its files left its attachments on the server.
 - If the server could not store its project list, deleting a project still deleted the project's files.
+- Changes to users, groups and shared properties could interfere with a commit that ran at the same time.
 - An import that failed or was interrupted could leave the server with a project whose files were missing.
 
 ## 2.0.0 (2026-12-23)

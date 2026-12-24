@@ -1,0 +1,215 @@
+# Running a server
+
+A server has an administration interface: JSON over HTTPS on a port of its own. A command line, health checks and
+monitoring use it. By default only programs on the server's machine can reach it.
+
+- [Turning it on](#turning-it-on)
+- [The command line](#the-command-line)
+- [Who may do what](#who-may-do-what)
+- [Backup and restore](#backup-and-restore)
+- [Maintenance and stopping](#maintenance-and-stopping)
+- [Health checks and monitoring](#health-checks-and-monitoring)
+- [The audit log](#the-audit-log)
+- [As a service](#as-a-service)
+- [In a container](#in-a-container)
+- [The interface itself](#the-interface-itself)
+
+## Turning it on
+
+A new server listens on port 8090. A server that already has an `es.properties` needs this line and a restart:
+
+```properties
+emfstore.admin.port = 8090
+```
+
+Without the line there is no administration interface. If the port is taken, the server logs that and runs without the
+interface. [All settings](settings.md#server)
+
+## The command line
+
+The command line is the bundle `org.eclipse.emf.emfstore.server.admin`. It is in the server's `plugins` folder and needs only
+Java 21:
+
+```bash
+java -jar plugins/org.eclipse.emf.emfstore.server.admin_*.jar help
+```
+
+On the server's machine it needs no password. The running server writes a new random token to the file `admin.json` in its
+folder, which only the account the server runs under can read. Run the command under the same account. If the server's folder
+isn't `~/.emfstore/server/profiles/default`, name it with `--home FOLDER` or the variable `EMFSTORE_SERVER_HOME`.
+
+| Command | What it does |
+|---|---|
+| `status`, `projects`, `users`, `sessions`, `leases` | show what the server holds and does |
+| `ready` | ends with exit code 0 if the server accepts changes |
+| `audit [COUNT]` | shows the latest administrative actions |
+| `backup [--keep COUNT]`, `backups` | makes a backup, lists backups |
+| `verify FILE`, `restore FILE --home FOLDER` | checks or restores a backup, without a server |
+| `maintenance on [--message TEXT] [--wait SECONDS]`, `maintenance off` | refuses changes for a while |
+| `session-end ID` | ends a session |
+| `lease-release PROJECT-ID` | takes the lease from a client that is stuck. Its sync fails and can be repeated |
+| `shutdown [--wait SECONDS]` | stops the server |
+| `user-create`, `user-password`, `user-delete` | manage users |
+| `user-role NAME ROLE [PROJECT-ID]` | gives a role: `reader`, `writer`, `project-admin` or `none` for a project; `server-admin` or `none` without one |
+
+`--json` prints the answer for scripts. The exit code is 0 for success, 1 for a failure and 2 for a wrong command.
+Passwords are asked for, read from standard input, or taken from the variables `EMFSTORE_ADMIN_PASSWORD` (yours) and
+`EMFSTORE_NEW_PASSWORD` (a user's). They are never arguments, because other users of the machine could see those.
+
+Users' passwords can only be set if the server keeps them itself (`emfstore.accesscontrol.authentication.policy = model`).
+
+### From another machine
+
+Set `emfstore.admin.address = 0.0.0.0` (or one address of the machine), and limit in the firewall who reaches the port. Then:
+
+```bash
+java -jar org.eclipse.emf.emfstore.server.admin_*.jar status \
+  --url https://server.example.com:8090 --user super --certificate FINGERPRINT
+```
+
+`FINGERPRINT` is the SHA-256 fingerprint of the server's certificate. `keytool -printcert -file emfstoreServer.crt` shows it
+for the file in the server's folder.
+
+## Who may do what
+
+| Who | May |
+|---|---|
+| whoever can read the server's folder | everything |
+| server administrators, by name and password | everything |
+| users listed in `emfstore.admin.operators` | everything but changing users |
+| anybody who reaches the port | read the health checks and the monitoring numbers |
+
+A backup contains all models, the server's key and password hashes. Operators can make backups, but not download them.
+
+## Backup and restore
+
+```bash
+java -jar org.eclipse.emf.emfstore.server.admin_*.jar backup --keep 14
+```
+
+This works while clients sync. Changes wait while the server copies its files, and the answer says for how long. The zip file
+is made afterwards. It contains the server's whole folder: projects, history, attachments, users, configuration and the
+server's key. While it is made, the server needs free space for a second copy of its data.
+
+Backups are stored in the folder `backups` in the server's folder, so set `emfstore.admin.backup.folder` to another disk, or
+copy them elsewhere. Keep them as safe as the server.
+
+Not included:
+
+- a password file outside the server's folder (the command warns about it),
+- a database, if the server was extended to store its data in one. The command then refuses to run.
+
+Keep other programs, such as a client's workspace, out of the server's folder. If files vanish during a backup, the command
+names them in a warning.
+
+Copying the folder of a running server yourself isn't a backup: a commit changes several files.
+
+To restore:
+
+1. Stop the server.
+2. Check the backup: `verify FILE`.
+3. Restore it: `restore FILE --home FOLDER`. The folder must be empty or not exist, so move the damaged one away first. Use
+   the account the server runs under.
+4. Start the server.
+
+**Clients after a restore.** Commits made after the backup are gone from the server. A client that already has a later version
+than the server can't go on with its copy. Save what is needed from it and check the project out again.
+
+## Maintenance and stopping
+
+`maintenance on` refuses commits, new projects and changes of users. Clients get an `ESServerMaintenanceException` with your
+message and keep their changes. They can still log in, update and look at the history. A client that is in the middle of a sync
+finishes it. The command waits for that, 30 seconds by default, and says `quiet: true` once nothing changes any more. A
+restart ends maintenance.
+
+`shutdown`, and the signal `TERM`, also let running syncs finish: `shutdown` for 30 seconds by default, `TERM` for
+`emfstore.shutdown.wait`. A server that is killed instead doesn't lose data either; it finishes or discards an interrupted
+save when it starts.
+
+## Health checks and monitoring
+
+| Path | Answer |
+|---|---|
+| `/healthz` | status 200 while the server runs |
+| `/readyz` | status 200 if the server accepts changes, 503 in maintenance |
+| `/metrics` | numbers in the format of Prometheus: calls, errors and durations, sessions, leases, memory, free disk space and the time of the latest backup |
+
+They need no password and contain no names of users, projects or models.
+
+Worth an alarm: `emfstore_disk_free_bytes` getting low, `emfstore_last_backup_timestamp_seconds` getting old,
+`emfstore_leases_waiting` staying above zero, and `emfstore_calls_failed_total` rising quickly.
+
+## The audit log
+
+`audit/audit.log` in the server's folder has one line of JSON for each login, each change of users, groups and roles, each
+project that is created, imported, exported or deleted, and each action in the administration interface. It says when, who,
+what and whether it succeeded. It contains no passwords, sessions or models. Commits are in the projects' history instead.
+
+A file of 10 MB is renamed, and the latest 20 of those are kept.
+
+## As a service
+
+With systemd, for a server in `/opt/emfstore` that runs as the user `emfstore`:
+
+```ini
+[Unit]
+Description=EMFStore server
+After=network.target
+
+[Service]
+User=emfstore
+ExecStart=/opt/emfstore/eclipse -nosplash -EMFStoreHome=/var/lib/emfstore
+Environment=EMFSTORE_SERVER_HOME=/var/lib/emfstore
+TimeoutStopSec=60
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Adapt the name of the launcher to your installation. A nightly backup as a cron job of the same user:
+
+```cron
+15 2 * * * java -jar /opt/emfstore/plugins/org.eclipse.emf.emfstore.server.admin_*.jar backup --keep 14 --home /var/lib/emfstore
+```
+
+`--home` accepts both the folder given as `-EMFStoreHome` and the folder of the profile below it.
+
+## In a container
+
+- Put the folder given as `-EMFStoreHome` on a volume. Everything the server needs to keep is in it.
+- Set `emfstore.admin.address = 0.0.0.0` in `es.properties` if the platform sends health checks from outside the container, as
+  Kubernetes does. Don't publish the port outside the cluster. The checks use HTTPS with the server's own certificate:
+
+  ```yaml
+  livenessProbe:
+    httpGet: { path: /healthz, port: 8090, scheme: HTTPS }
+  readinessProbe:
+    httpGet: { path: /readyz, port: 8090, scheme: HTTPS }
+  ```
+
+- Let the platform wait longer before it kills the server than `emfstore.shutdown.wait`.
+- Run one server per volume. Two servers must never share a folder.
+- Run the command line in the container, for example with `kubectl exec`.
+
+A server in maintenance isn't ready. If the platform stops sending it traffic then, clients can't read either. Leave the
+readiness check out if they should.
+
+## The interface itself
+
+Requests go to `/admin/...` with the header `Authorization`: `Bearer` with the token from `admin.json`, or `Basic` with a name
+and password. `GET` reads `status`, `projects`, `users`, `sessions`, `leases`, `backups` and `audit?limit=N`. `POST` with
+`Content-Type: application/json` changes something:
+
+| Path | Body |
+|---|---|
+| `/admin/maintenance` | `{"on": true, "message": "...", "wait": 30}` |
+| `/admin/backups` | `{"keep": 14}` |
+| `/admin/sessions/end` | `{"session": "..."}` |
+| `/admin/leases/release` | `{"project": "..."}` |
+| `/admin/shutdown` | `{"wait": 30}` |
+| `/admin/users/create`, `/admin/users/password` | `{"name": "...", "password": "..."}` |
+| `/admin/users/delete` | `{"name": "..."}` |
+| `/admin/users/role` | `{"name": "...", "role": "writer", "project": "..."}` |
+
+An error has a status of 400 or higher and the body `{"error": "..."}`.

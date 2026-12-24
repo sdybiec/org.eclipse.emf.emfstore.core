@@ -73,56 +73,58 @@ public class EMFStorePropertiesSubInterfaceImpl extends AbstractSubEmfstoreInter
 		sanityCheckObjects(properties, projectId);
 
 		synchronized (MonitorProvider.getInstance().getMonitor(EMFSTORE_PROPERTIES_MONITOR)) {
+			// saves the list of projects, which commits and administrators change too
+			synchronized (getMonitor()) {
+				final List<EMFStoreProperty> rejectedProperties = new ArrayList<EMFStoreProperty>();
+				final ProjectHistory history = findHistory(projectId);
 
-			final List<EMFStoreProperty> rejectedProperties = new ArrayList<EMFStoreProperty>();
-			final ProjectHistory history = findHistory(projectId);
+				if (history == null) {
+					throw new ESException(Messages.EMFStorePropertiesSubInterfaceImpl_Project_Does_Not_Exist);
+				}
 
-			if (history == null) {
-				throw new ESException(Messages.EMFStorePropertiesSubInterfaceImpl_Project_Does_Not_Exist);
-			}
+				final EList<EMFStoreProperty> sharedProperties = history.getSharedProperties();
+				final Set<EMFStoreProperty> replacedProperties = new LinkedHashSet<EMFStoreProperty>();
 
-			final EList<EMFStoreProperty> sharedProperties = history.getSharedProperties();
-			final Set<EMFStoreProperty> replacedProperties = new LinkedHashSet<EMFStoreProperty>();
+				for (final EMFStoreProperty property : properties) {
+					final EMFStoreProperty foundProperty = findProperty(history, property.getKey());
 
-			for (final EMFStoreProperty property : properties) {
-				final EMFStoreProperty foundProperty = findProperty(history, property.getKey());
+					if (foundProperty == null) {
+						// property has not been shared yet
+						sharedProperties.add(property);
+						updateCache(history, property);
 
-				if (foundProperty == null) {
-					// property has not been shared yet
-					sharedProperties.add(property);
-					updateCache(history, property);
-
-					if (property.isVersioned()) {
-						property.increaseVersion();
-					}
-				} else {
-					if (property.isVersioned()) {
-						if (property.getVersion() == foundProperty.getVersion()) {
-							// update property
-							sharedProperties.set(sharedProperties.indexOf(foundProperty), property);
-							replacedProperties.add(foundProperty);
+						if (property.isVersioned()) {
 							property.increaseVersion();
-						} else {
-							// received property is outdated, return current property
-							rejectedProperties.add(foundProperty);
 						}
 					} else {
-						sharedProperties.set(sharedProperties.indexOf(foundProperty), property);
-						replacedProperties.add(foundProperty);
+						if (property.isVersioned()) {
+							if (property.getVersion() == foundProperty.getVersion()) {
+								// update property
+								sharedProperties.set(sharedProperties.indexOf(foundProperty), property);
+								replacedProperties.add(foundProperty);
+								property.increaseVersion();
+							} else {
+								// received property is outdated, return current property
+								rejectedProperties.add(foundProperty);
+							}
+						} else {
+							sharedProperties.set(sharedProperties.indexOf(foundProperty), property);
+							replacedProperties.add(foundProperty);
+						}
 					}
 				}
-			}
 
-			try {
-				getServerSpace().save();
-			} catch (final IOException e) {
-				// rollback
-				sharedProperties.removeAll(properties);
-				sharedProperties.addAll(replacedProperties);
-				throw new ESException(Messages.EMFStorePropertiesSubInterfaceImpl_Properties_Not_Set, e);
-			}
+				try {
+					getServerSpace().save();
+				} catch (final IOException e) {
+					// rollback
+					sharedProperties.removeAll(properties);
+					sharedProperties.addAll(replacedProperties);
+					throw new ESException(Messages.EMFStorePropertiesSubInterfaceImpl_Properties_Not_Set, e);
+				}
 
-			return rejectedProperties;
+				return rejectedProperties;
+			}
 		}
 	}
 
