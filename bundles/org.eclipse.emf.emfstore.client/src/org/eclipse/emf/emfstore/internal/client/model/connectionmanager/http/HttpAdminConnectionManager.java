@@ -53,6 +53,8 @@ public class HttpAdminConnectionManager extends AbstractConnectionManager<HttpCl
 	private static final String DELETE_GROUP = "deleteGroup"; //$NON-NLS-1$
 	private static final String CREATE_USER = "createUser"; //$NON-NLS-1$
 	private static final String CREATE_GROUP = "createGroup"; //$NON-NLS-1$
+	private static final String SET_USER_ROLE = "setUserRole"; //$NON-NLS-1$
+	private static final String REMOVE_USER_ROLE = "removeUserRole"; //$NON-NLS-1$
 	private static final String CHANGE_ROLE = "changeRole"; //$NON-NLS-1$
 	private static final String CHANGE_USER = "changeUser"; //$NON-NLS-1$
 	private static final String CHANGE_ORG_UNIT = "changeOrgUnit"; //$NON-NLS-1$
@@ -257,5 +259,20 @@ public class HttpAdminConnectionManager extends AbstractConnectionManager<HttpCl
 	 */
 	protected HttpClientManager createClientManager(String serverInterface) {
 		return new HttpClientManager(serverInterface);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void setUserRole(SessionId sessionId, ProjectId projectId, String userName, EClass role)
+		throws ESException {
+		getConnectionProxy(sessionId).call(SET_USER_ROLE, sessionId, projectId, userName, role);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void removeUserRole(SessionId sessionId, ProjectId projectId, String userName) throws ESException {
+		getConnectionProxy(sessionId).call(REMOVE_USER_ROLE, sessionId, projectId, userName);
 	}
 }

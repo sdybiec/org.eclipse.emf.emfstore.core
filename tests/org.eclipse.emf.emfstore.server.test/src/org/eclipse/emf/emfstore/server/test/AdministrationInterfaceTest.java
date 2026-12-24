@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESProjectRole;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
@@ -70,6 +71,7 @@ import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerMaintenanceException;
+import org.eclipse.emf.emfstore.server.exceptions.ESUnknownUserException;
 import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
@@ -382,6 +384,39 @@ public class AdministrationInterfaceTest {
 		assertNotNull(as("alice", PASSWORD).post("/admin/users/create", Json.object("name", "eve")));
 		cli("user-role", "alice", "none");
 		assertRefused(403, () -> as("alice", PASSWORD).post("/admin/users/delete", Json.object("name", "eve")));
+	}
+
+	/**
+	 * A project's administrator changes roles over a real connection, and the audit log names the user.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void clientsChangeTheRolesOfAProject() throws Exception {
+		createAlice();
+		assertEquals(Boolean.TRUE, object("user-create", "bob").get("canLogIn"));
+		final ESRemoteProject project = share("roles").getRemoteProject();
+		final NullProgressMonitor monitor = new NullProgressMonitor();
+		project.setUserRole(admin, "alice", ESProjectRole.ADMINISTRATOR, monitor);
+		final ESUsersession alice = server.login("alice", PASSWORD);
+		project.setUserRole(alice, "bob", ESProjectRole.READER, monitor);
+		assertEquals(ESProjectRole.READER, project.getUserRoles(alice, monitor).get("bob"));
+		assertEquals(ESProjectRole.ADMINISTRATOR, project.getUserRoles(alice, monitor).get("alice"));
+		project.removeUserRole(alice, "bob", monitor);
+		assertNull(project.getUserRoles(alice, monitor).get("bob"));
+		try {
+			project.setUserRole(alice, "eve", ESProjectRole.READER, monitor);
+			fail("found");
+		} catch (final ESUnknownUserException ex) {
+			assertTrue(ex.getMessage(), ex.getMessage().contains("eve"));
+		}
+		final StringBuilder audit = new StringBuilder();
+		for (final File file : new File(home(), "audit").listFiles()) {
+			audit.append(Files.readString(file.toPath()));
+		}
+		for (final String call : new String[] { "setUserRole", "removeUserRole", "bob", "ReaderRole", "eve" }) {
+			assertTrue(audit.toString(), audit.toString().contains(call));
+		}
 	}
 
 	/**

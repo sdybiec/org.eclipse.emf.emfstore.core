@@ -321,4 +321,21 @@ public class AdminConnectionManagerMock extends AbstractConnectionManager<Object
 
 	}
 
+	/**
+	 * {@inheritDoc}
+	 */
+	public void setUserRole(SessionId sessionId, ProjectId projectId, String userName, EClass role)
+		throws ESException {
+		getConnectionProxy(sessionId);
+		adminEmfStore.setUserRole(sessionId, projectId, userName, role);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void removeUserRole(SessionId sessionId, ProjectId projectId, String userName) throws ESException {
+		getConnectionProxy(sessionId);
+		adminEmfStore.removeUserRole(sessionId, projectId, userName);
+	}
+
 }

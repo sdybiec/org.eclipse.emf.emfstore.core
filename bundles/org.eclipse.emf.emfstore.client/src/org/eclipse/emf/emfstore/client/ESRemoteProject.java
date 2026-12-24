@@ -13,6 +13,7 @@
 package org.eclipse.emf.emfstore.client;
 
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -239,4 +240,61 @@ public interface ESRemoteProject extends ESProject {
 	 * @throws ESException in case an error occurs while fetching the HEAD version of the project
 	 */
 	ESPrimaryVersionSpec getHeadVersion(IProgressMonitor monitor) throws ESException;
+
+	/**
+	 * Returns the roles given to users for this project. Users can have access without being listed: as members of a
+	 * group, or as server administrators.
+	 *
+	 * @param usersession
+	 *            the session of an administrator of the project or the server
+	 * @param monitor
+	 *            an {@link IProgressMonitor} used to indicate progress
+	 * @return the role of each user, by the user's name
+	 *
+	 * @throws ESException
+	 *             if the user may not see the roles, or the server can't be reached
+	 * @since 2.1
+	 */
+	Map<String, ESProjectRole> getUserRoles(ESUsersession usersession, IProgressMonitor monitor) throws ESException;
+
+	/**
+	 * Gives a user a role for this project, in place of the one the user had. Only a server administrator can change
+	 * the role of a project administrator.
+	 *
+	 * @param usersession
+	 *            the session of an administrator of the project or the server
+	 * @param userName
+	 *            the user's name
+	 * @param role
+	 *            the new role
+	 * @param monitor
+	 *            an {@link IProgressMonitor} used to indicate progress
+	 *
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESUnknownUserException
+	 *             if the server has no user with this name
+	 * @throws ESException
+	 *             if the change isn't allowed, or the server can't be reached
+	 * @since 2.1
+	 */
+	void setUserRole(ESUsersession usersession, String userName, ESProjectRole role, IProgressMonitor monitor)
+		throws ESException;
+
+	/**
+	 * Takes a user's role for this project away. Does nothing if the user has none. The user keeps the access that a
+	 * group gives. Only a server administrator can remove a project administrator.
+	 *
+	 * @param usersession
+	 *            the session of an administrator of the project or the server
+	 * @param userName
+	 *            the user's name
+	 * @param monitor
+	 *            an {@link IProgressMonitor} used to indicate progress
+	 *
+	 * @throws org.eclipse.emf.emfstore.server.exceptions.ESUnknownUserException
+	 *             if the server has no user with this name
+	 * @throws ESException
+	 *             if the change isn't allowed, or the server can't be reached
+	 * @since 2.1
+	 */
+	void removeUserRole(ESUsersession usersession, String userName, IProgressMonitor monitor) throws ESException;
 }

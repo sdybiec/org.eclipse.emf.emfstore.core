@@ -12,6 +12,9 @@
   `emfstore.admin.port`.
 - A report of what takes up space on the server, and a command that deletes the content of old versions. It keeps what tags,
   branches and offline users need. See [Storage and history](docs/administration.md#storage-and-history).
+- Applications can show and change the roles of a project's users: `ESRemoteProject.getUserRoles`, `setUserRole` and
+  `removeUserRole`. See [Roles of a project's users](docs/features.md#roles-of-a-projects-users). Server and client need this
+  version.
 - Two views for Eclipse: EMFStore Servers lists servers and their projects and offers the commands that had no view since
   it was removed, and Server Administration uses the administration interface. See
   [In Eclipse](docs/administration.md#in-eclipse).

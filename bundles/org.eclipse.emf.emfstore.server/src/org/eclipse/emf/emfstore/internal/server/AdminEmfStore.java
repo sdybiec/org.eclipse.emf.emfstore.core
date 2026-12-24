@@ -275,6 +275,28 @@ public interface AdminEmfStore extends EMFStoreInterface {
 		throws ESException;
 
 	/**
+	 * Gives a user a role for a project, in place of the one the user had. The user is named, because a project
+	 * administrator can't look up users who aren't in a project of theirs yet.
+	 *
+	 * @param sessionId the session id for authentication
+	 * @param projectId the project's id
+	 * @param userName the user's name
+	 * @param role the new role: reader, writer or project administrator
+	 * @throws ESException if there is no such user or project, or the change isn't allowed
+	 */
+	void setUserRole(SessionId sessionId, ProjectId projectId, String userName, EClass role) throws ESException;
+
+	/**
+	 * Takes a user's role for a project away. Does nothing if the user has none.
+	 *
+	 * @param sessionId the session id for authentication
+	 * @param projectId the project's id
+	 * @param userName the user's name
+	 * @throws ESException if there is no such user or project, or the change isn't allowed
+	 */
+	void removeUserRole(SessionId sessionId, ProjectId projectId, String userName) throws ESException;
+
+	/**
 	 * Assigns a role for an orgUnit without a project.
 	 *
 	 * @param sessionId

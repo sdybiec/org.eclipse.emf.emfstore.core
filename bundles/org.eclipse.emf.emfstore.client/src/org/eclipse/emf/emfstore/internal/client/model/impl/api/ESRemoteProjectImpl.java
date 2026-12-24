@@ -14,14 +14,18 @@ package org.eclipse.emf.emfstore.internal.client.model.impl.api;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.Callable;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.SubMonitor;
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.emfstore.client.ESProjectRole;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.observer.ESCheckoutObserver;
@@ -32,6 +36,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AdminConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
@@ -41,8 +46,12 @@ import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectInfo;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnit;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACUser;
+import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.ProjectAdminRole;
+import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.ReaderRole;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.Role;
+import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.RolesPackage;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.ServerAdmin;
+import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.WriterRole;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.query.ESHistoryQueryImpl;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.versionspec.ESPrimaryVersionSpecImpl;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.versionspec.ESTagVersionSpecImpl;
@@ -488,6 +497,113 @@ public class ESRemoteProjectImpl implements ESRemoteProject {
 	 */
 	public ESPrimaryVersionSpec getHeadVersion(final IProgressMonitor monitor) throws ESException {
 		return resolveVersionSpec(Versions.createHEAD().toAPI(), monitor);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESRemoteProject#getUserRoles(org.eclipse.emf.emfstore.client.ESUsersession,
+	 *      org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	public Map<String, ESProjectRole> getUserRoles(ESUsersession session, IProgressMonitor monitor)
+		throws ESException {
+		final ProjectId projectId = getProjectInfo().getProjectId();
+		final Map<String, ESProjectRole> result = new TreeMap<String, ESProjectRole>();
+		for (final ACOrgUnit<?> participant : new AdminCall<List<ACOrgUnit>>(session, monitor) {
+			@Override
+			protected List<ACOrgUnit> run(AdminConnectionManager connection) throws ESException {
+				return connection.getParticipants(getSessionId(), projectId);
+			}
+		}.execute()) {
+			if (!(participant instanceof ACUser)) {
+				continue;
+			}
+			for (final Role role : participant.getRoles()) {
+				final ESProjectRole apiRole = toAPI(role);
+				if (apiRole != null && role.getProjects().contains(projectId)) {
+					// the highest one counts if there are several
+					result.merge(participant.getName(), apiRole, (one, other) -> one.compareTo(other) > 0 ? one : other);
+				}
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESRemoteProject#setUserRole(org.eclipse.emf.emfstore.client.ESUsersession,
+	 *      java.lang.String, org.eclipse.emf.emfstore.client.ESProjectRole, org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	public void setUserRole(ESUsersession session, final String userName, final ESProjectRole role,
+		IProgressMonitor monitor) throws ESException {
+		new AdminCall<Void>(session, monitor) {
+			@Override
+			protected Void run(AdminConnectionManager connection) throws ESException {
+				connection.setUserRole(getSessionId(), getProjectInfo().getProjectId(), userName, toInternal(role));
+				return null;
+			}
+		}.execute();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESRemoteProject#removeUserRole(org.eclipse.emf.emfstore.client.ESUsersession,
+	 *      java.lang.String, org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	public void removeUserRole(ESUsersession session, final String userName, IProgressMonitor monitor)
+		throws ESException {
+		new AdminCall<Void>(session, monitor) {
+			@Override
+			protected Void run(AdminConnectionManager connection) throws ESException {
+				connection.removeUserRole(getSessionId(), getProjectInfo().getProjectId(), userName);
+				return null;
+			}
+		}.execute();
+	}
+
+	private static ESProjectRole toAPI(Role role) {
+		if (role instanceof ProjectAdminRole) {
+			return ESProjectRole.ADMINISTRATOR;
+		} else if (role instanceof WriterRole) {
+			return ESProjectRole.WRITER;
+		} else if (role instanceof ReaderRole) {
+			return ESProjectRole.READER;
+		}
+		return null;
+	}
+
+	private static EClass toInternal(ESProjectRole role) {
+		switch (role) {
+		case ADMINISTRATOR:
+			return RolesPackage.Literals.PROJECT_ADMIN_ROLE;
+		case WRITER:
+			return RolesPackage.Literals.WRITER_ROLE;
+		default:
+			return RolesPackage.Literals.READER_ROLE;
+		}
+	}
+
+	/**
+	 * A call to the server's interface for users and roles, which needs a connection of its own for each session.
+	 *
+	 * @param <T> the type of the result
+	 */
+	private abstract static class AdminCall<T> extends ServerCall<T> {
+
+		AdminCall(ESUsersession session, IProgressMonitor monitor) {
+			super(((ESUsersessionImpl) session).toInternalAPI(), monitor);
+		}
+
+		@Override
+		protected T run() throws ESException {
+			final AdminConnectionManager connection = ESWorkspaceProviderImpl.getInstance().getAdminConnectionManager();
+			connection.initConnection(getUsersession().getServerInfo(), getSessionId());
+			return run(connection);
+		}
+
+		protected abstract T run(AdminConnectionManager connection) throws ESException;
 	}
 
 	private boolean canDeleteFiles(ACOrgUnit<?> orgUnit, ProjectId projectId) {

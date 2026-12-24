@@ -42,6 +42,8 @@ import org.junit.runners.Suite;
 	CreateUserWithPasswordMissingPrivilegTests.class,
 	AdminEMFStoreTests.class,
 	AddInitialParticipantTest.class,
+	UserRolesTest.class,
+	UserRolesMissingPrivilegeTest.class,
 	AutoCreateACUserTestTest.class,
 	DefaultESPasswordHashGeneratorTests.class,
 	DefaultESAuthorizationServiceTests.class
