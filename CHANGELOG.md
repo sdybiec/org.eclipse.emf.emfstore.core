@@ -10,6 +10,9 @@
 - An administration interface on a port of its own, with a command line, backup and restore of a running server, maintenance,
   health checks, monitoring and an audit log. See [Running a server](docs/administration.md). Existing servers have to set
   `emfstore.admin.port`.
+- Applications can show and change the roles of a project's users: `ESRemoteProject.getUserRoles`, `setUserRole` and
+  `removeUserRole`. See [Roles of a project's users](docs/features.md#roles-of-a-projects-users). Server and client need this
+  version.
 - Two views for Eclipse: EMFStore Servers lists servers and their projects and offers the commands that had no view since
   it was removed, and Server Administration uses the administration interface. See
   [In Eclipse](docs/administration.md#in-eclipse).

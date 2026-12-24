@@ -9,6 +9,7 @@
 - [Undo after a commit or update](#undo-after-a-commit-or-update)
 - [Feature maps](#feature-maps)
 - [Directories in a project](#directories-in-a-project)
+- [Roles of a project's users](#roles-of-a-projects-users)
 - [Several workspaces in one process](#several-workspaces-in-one-process)
 - [Slow networks and troubleshooting](#slow-networks-and-troubleshooting)
 - [When something goes wrong](#when-something-goes-wrong)
@@ -233,6 +234,31 @@ ProjectDirectories.move(project, node, archive, null);
 - **There are no access rights per directory.** Whoever may read a project may read all of it.
 
 `PrototypeMigration` converts trees made with an earlier prototype of this bundle.
+
+## Roles of a project's users
+
+An application can let a project's administrators decide who may use it:
+
+```java
+ESRemoteProject project = localProject.getRemoteProject();
+Map<String, ESProjectRole> roles = project.getUserRoles(session, monitor);
+project.setUserRole(session, "alice", ESProjectRole.WRITER, monitor);
+project.removeUserRole(session, "bob", monitor);
+```
+
+| Role | May |
+|---|---|
+| `READER` | check out, update, look at the history |
+| `WRITER` | also commit |
+| `ADMINISTRATOR` | also delete the project, and change roles |
+
+- The session must belong to an administrator of the project or of the server. Whether project administrators may change
+  roles is a setting of the server, `emfstore.accesscontrol.projectadmin`; by default they may.
+- Only a server administrator can change or remove a project administrator. Project administrators can't step down either.
+- `getUserRoles` lists the roles given to users themselves. Members of groups and server administrators can have access
+  without being listed.
+- If the server has no user with the name, the calls throw an `ESUnknownUserException`. So a project administrator can find
+  out whether a name exists on the server.
 
 ## Several workspaces in one process
 
