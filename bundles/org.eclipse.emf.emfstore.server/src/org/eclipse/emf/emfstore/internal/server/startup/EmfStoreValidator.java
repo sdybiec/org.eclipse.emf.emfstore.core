@@ -29,6 +29,7 @@ import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
+import org.eclipse.emf.emfstore.internal.server.core.helper.TrimmedHistory;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
 import org.eclipse.emf.emfstore.internal.server.model.ServerSpace;
@@ -228,7 +229,8 @@ public class EmfStoreValidator {
 
 			for (final Version version : history.getVersions()) {
 
-				if (version.getProjectState() != null && state == null) {
+				if (TrimmedHistory.hasNoChanges(version) || version.getProjectState() != null && state == null) {
+					// a trimmed version has nothing to compare; the last one has a state to start from
 					state = ModelUtil.clone(version.getProjectState());
 				} else {
 

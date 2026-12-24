@@ -131,13 +131,22 @@ public interface ModelPackage extends EPackage {
 	int PROJECT_HISTORY__BRANCHES = 5;
 
 	/**
+	 * The feature id for the '<em><b>Trimmed To</b></em>' attribute.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @generated
+	 * @ordered
+	 */
+	int PROJECT_HISTORY__TRIMMED_TO = 6;
+
+	/**
 	 * The number of structural features of the '<em>Project History</em>' class.
 	 * <!-- begin-user-doc --> <!-- end-user-doc -->
 	 *
 	 * @generated
 	 * @ordered
 	 */
-	int PROJECT_HISTORY_FEATURE_COUNT = 6;
+	int PROJECT_HISTORY_FEATURE_COUNT = 7;
 
 	/**
 	 * The meta object id for the ' {@link org.eclipse.emf.emfstore.internal.server.model.impl.ProjectInfoImpl
@@ -538,6 +547,18 @@ public interface ModelPackage extends EPackage {
 	EReference getProjectHistory_Branches();
 
 	/**
+	 * Returns the meta object for the attribute
+	 * '{@link org.eclipse.emf.emfstore.internal.server.model.ProjectHistory#getTrimmedTo <em>Trimmed To</em>}'.
+	 * <!-- begin-user-doc --> <!-- end-user-doc -->
+	 *
+	 * @return the meta object for the attribute '<em>Trimmed To</em>'.
+	 * @see org.eclipse.emf.emfstore.internal.server.model.ProjectHistory#getTrimmedTo()
+	 * @see #getProjectHistory()
+	 * @generated
+	 */
+	EAttribute getProjectHistory_TrimmedTo();
+
+	/**
 	 * Returns the meta object for class '{@link org.eclipse.emf.emfstore.internal.server.model.ProjectInfo
 	 * <em>Project Info</em>}'.
 	 * <!-- begin-user-doc --> <!-- end-user-doc -->
@@ -874,6 +895,14 @@ public interface ModelPackage extends EPackage {
 		 * @generated
 		 */
 		EReference PROJECT_HISTORY__BRANCHES = eINSTANCE.getProjectHistory_Branches();
+
+		/**
+		 * The meta object literal for the '<em><b>Trimmed To</b></em>' attribute feature.
+		 * <!-- begin-user-doc --> <!-- end-user-doc -->
+		 *
+		 * @generated
+		 */
+		EAttribute PROJECT_HISTORY__TRIMMED_TO = eINSTANCE.getProjectHistory_TrimmedTo();
 
 		/**
 		 * The meta object literal for the '{@link org.eclipse.emf.emfstore.internal.server.model.impl.ProjectInfoImpl

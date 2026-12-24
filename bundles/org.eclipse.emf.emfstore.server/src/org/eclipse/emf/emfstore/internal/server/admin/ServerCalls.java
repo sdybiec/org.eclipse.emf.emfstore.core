@@ -11,6 +11,7 @@
 package org.eclipse.emf.emfstore.internal.server.admin;
 
 import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -20,6 +21,7 @@ import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpAdminConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpEndpoint;
@@ -57,10 +59,15 @@ public final class ServerCalls {
 		"createEmptyProject", "createUser", "createGroup", "changeUser", "changeOrgUnit", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
 		"setUserRole", "removeUserRole")); //$NON-NLS-1$ //$NON-NLS-2$
 
+	/** Calls after which a client has another version of a project. */
+	private static final Set<String> POSITIONS = new HashSet<String>(Arrays.asList("createProject", //$NON-NLS-1$
+		"createEmptyProject", "getProject", "getChanges", "createVersion", "createVersionWithLease")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
+
 	private AccessControl accessControl;
 	private ServerSpace serverSpace;
 	private ProjectLeaseManager leases;
 	private AuditLog audit;
+	private ClientPositions positions;
 	private String maintenance;
 	private int changing;
 	private final Map<String, long[]> counters = new TreeMap<String, long[]>();
@@ -91,6 +98,7 @@ public final class ServerCalls {
 		serverSpace = newServerSpace;
 		leases = newLeases;
 		audit = newAudit;
+		positions = new ClientPositions(Path.of(ServerConfiguration.getServerHome()), newServerSpace);
 		maintenance = null;
 		counters.clear();
 	}
@@ -123,6 +131,10 @@ public final class ServerCalls {
 			}
 			final Object answer = endpoint.invoke(method, sessionId, arguments);
 			result = OK;
+			if (positions != null && sessionId != null && POSITIONS.contains(method)) {
+				positions.record(accessControl.getLoginService().getUserName(sessionId.getId()), method, arguments,
+					answer);
+			}
 			return answer;
 		} catch (final InvocationTargetException ex) {
 			result = String.valueOf(ex.getCause().getMessage());

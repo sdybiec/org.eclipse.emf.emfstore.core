@@ -25,6 +25,7 @@ import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
+import org.eclipse.emf.emfstore.internal.server.core.helper.TrimmedHistory;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
@@ -164,13 +165,14 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 * @throws InvalidVersionSpecException if the given version is invalid
 	 * @throws ESException in case of failure
 	 */
-	static Project getProjectFromVersion(Version version) throws InvalidVersionSpecException, ESException {
+	public static Project getProjectFromVersion(Version version) throws InvalidVersionSpecException, ESException {
 		if (version.getProjectState() == null) {
 
 			// TODO BRANCH Review potential performance optimization by searching state in both directions
 			final ArrayList<Version> versions = new ArrayList<Version>();
 			Version currentVersion = version;
 			while (currentVersion.getProjectState() == null) {
+				TrimmedHistory.checkHasChanges(currentVersion);
 				versions.add(currentVersion);
 				currentVersion = VersionSubInterfaceImpl.findNextVersion(currentVersion);
 			}

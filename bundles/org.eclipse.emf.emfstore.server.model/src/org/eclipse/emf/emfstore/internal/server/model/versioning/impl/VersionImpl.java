@@ -42,6 +42,7 @@ import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
@@ -976,7 +977,8 @@ public class VersionImpl extends EObjectImpl implements Version {
 				result = loadResourceForURI(getProjectURI());
 			} catch (final IOException ioe) {
 				result = null;
-				if (!(ioe instanceof FileNotFoundException) || getPrimarySpec().getIdentifier() == 0) {
+				if (!(ioe instanceof FileNotFoundException)
+					|| getPrimarySpec().getIdentifier() == 0 && !isTrimmed()) {
 					ModelUtil.logException(ioe);
 				}
 			}
@@ -1021,7 +1023,19 @@ public class VersionImpl extends EObjectImpl implements Version {
 	 *
 	 * @return the resource
 	 */
+	/* whether an administrator deleted what changed in this version */
+	private boolean isTrimmed() {
+		if (!(eContainer() instanceof ProjectHistory)) {
+			return false;
+		}
+		final int trimmedTo = ((ProjectHistory) eContainer()).getTrimmedTo();
+		return trimmedTo > 0 && getPrimarySpec().getIdentifier() <= trimmedTo;
+	}
+
 	private Resource getChangePackageResource() {
+		if (isTrimmed()) {
+			return null;
+		}
 		Resource result = changePackageResource.get();
 		if (changePackageResource.get() == null || !changePackageResource.get().isLoaded()) {
 			try {

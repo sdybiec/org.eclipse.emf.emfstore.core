@@ -8,6 +8,7 @@ monitoring use it, and so does a view in Eclipse. By default only programs on th
 - [In Eclipse](#in-eclipse)
 - [Who may do what](#who-may-do-what)
 - [Backup and restore](#backup-and-restore)
+- [Storage and history](#storage-and-history)
 - [Maintenance and stopping](#maintenance-and-stopping)
 - [Health checks and monitoring](#health-checks-and-monitoring)
 - [The audit log](#the-audit-log)
@@ -46,6 +47,8 @@ isn't `~/.emfstore/server/profiles/default`, name it with `--home FOLDER` or the
 | `audit [COUNT]` | shows the latest administrative actions |
 | `backup [--keep COUNT]`, `backups` | makes a backup, lists backups |
 | `verify FILE`, `restore FILE --home FOLDER` | checks or restores a backup, without a server |
+| `storage` | shows what takes up space, for each project |
+| `history-trim PROJECT-ID\|all [--keep-days DAYS] [--keep-versions COUNT] [--force] [--yes]` | deletes the content of old versions |
 | `maintenance on [--message TEXT] [--wait SECONDS]`, `maintenance off` | refuses changes for a while |
 | `session-end ID` | ends a session |
 | `lease-release PROJECT-ID` | takes the lease from a client that is stuck. Its sync fails and can be repeated |
@@ -80,9 +83,10 @@ add and remove servers, check out, create and delete projects, export the histor
 for a password by itself; double-click a server to log in.
 
 **Server Administration** opens with *Administer Server* in the context menu of a server you are logged in to. It shows what
-`status`, `projects`, `users`, `sessions`, `leases`, `backups` and `audit` show, and can make a backup, start and end
-maintenance, end a session and release a lease. It uses your login, so you need no second password, but you have to be an
-administrator or operator of the server. Restoring a backup and stopping the server are only in the command line.
+`status`, `projects`, `users`, `sessions`, `leases`, `storage`, `backups` and `audit` show, and can make a backup, start and end
+maintenance, end a session, release a lease and trim a project's history. It uses your login, so you need no second password, but you have to be an
+administrator or operator of the server. Restoring a backup, stopping the server, and trimming with `--force` or a
+number of versions are only in the command line.
 
 The view expects the interface on port 8090 of the server. By default only the server's machine reaches that port. Either open
 it as described above, or use a tunnel and enter its local end with *Change Address...*:
@@ -140,6 +144,55 @@ To restore:
 
 **Clients after a restore.** Commits made after the backup are gone from the server. A client that already has a later version
 than the server can't go on with its copy. Save what is needed from it and check the project out again.
+
+## Storage and history
+
+`storage` lists the projects by size: their stored project states, their changes and their attachments. It also shows projects
+that were deleted without their attachments, the size of all backups, and the free disk space.
+
+The server keeps every version, so a project only grows. `history-trim` deletes the content of old versions:
+
+```bash
+java -jar org.eclipse.emf.emfstore.server.admin_*.jar history-trim all --keep-days 180
+```
+
+This only tells what would be deleted. Make a backup, then repeat it with `--yes`. Without a limit it keeps 90 days. With both
+`--keep-days` and `--keep-versions` it keeps whatever one of them asks for.
+
+What stays:
+
+- the list of versions with their time, user and message, and every version from `completeFrom` on, exactly as before,
+- versions with a tag, which can still be checked out.
+
+What is gone can't be brought back, except from a backup:
+
+- older versions can't be checked out, compared or reverted,
+- **a local copy that is older than `completeFrom` can't be updated.** The client gets an `ESHistoryTrimmedException`. It keeps the
+  copy with its unsent changes, but has to check the project out again.
+
+So the command deletes nothing that somebody still needs, and says so under `heldBackBy`:
+
+- The server remembers which version each user got last. If a user has been offline for longer than the limit, the changes since
+  their version stay. The server can't tell two clients of one user apart: the one that synced last counts. It knows nothing
+  about clients that haven't synced since `clientsKnownSince`, for example since the upgrade to this version.
+- A branch keeps the changes since it started, because merging it needs them.
+
+`--force` ignores both. To trim regularly, run it as a cron job after the backup. After trimming, EMFStore 2.0 can no longer open
+the server's data.
+
+### Versions that 2.0.0 damaged
+
+A 2.0.0 server stored what clients with the default settings committed as links that are empty after a restart. Commits of
+clients with `useInMemoryChangePackage` set to `true` are not affected, nor are servers that keep change packages in files
+(`emfstore.server.fileBasedChangePackage`). The latest version of each project is complete,
+but older ones made with 2.0.0 can't be read, and a copy that is based on them can't be updated. Version 2.1 stores
+new versions correctly, and says that a version is damaged instead of failing with another error. The changes can't be
+restored.
+
+1. Let every client sync before you stop the 2.0.0 server for the upgrade. Until then it may still have the changes in memory.
+2. After the upgrade, make a backup and run `history-trim all --keep-versions 0 --force --yes`. That removes the damaged versions,
+   and also the readable ones before them.
+3. Whoever gets an error on an update checks the project out again.
 
 ## Maintenance and stopping
 
@@ -224,13 +277,14 @@ readiness check out if they should.
 ## The interface itself
 
 Requests go to `/admin/...` with the header `Authorization`: `Bearer` with the token from `admin.json`, `Basic` with a name
-and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `sessions`, `leases`, `backups` and `audit?limit=N`. `POST` with
+and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `sessions`, `leases`, `storage`, `backups` and `audit?limit=N`. `POST` with
 `Content-Type: application/json` changes something:
 
 | Path | Body |
 |---|---|
 | `/admin/maintenance` | `{"on": true, "message": "...", "wait": 30}` |
 | `/admin/backups` | `{"keep": 14}` |
+| `/admin/history/trim` | `{"project": "...", "keepDays": 90, "keepVersions": 100, "force": false, "run": true}`; `"all": true` instead of a project; without `run` it only tells |
 | `/admin/sessions/end` | `{"session": "..."}` |
 | `/admin/leases/release` | `{"project": "..."}` |
 | `/admin/shutdown` | `{"wait": 30}` |

@@ -10,6 +10,8 @@
 - An administration interface on a port of its own, with a command line, backup and restore of a running server, maintenance,
   health checks, monitoring and an audit log. See [Running a server](docs/administration.md). Existing servers have to set
   `emfstore.admin.port`.
+- A report of what takes up space on the server, and a command that deletes the content of old versions. It keeps what tags,
+  branches and offline users need. See [Storage and history](docs/administration.md#storage-and-history).
 - Applications can show and change the roles of a project's users: `ESRemoteProject.getUserRoles`, `setUserRole` and
   `removeUserRole`. See [Roles of a project's users](docs/features.md#roles-of-a-projects-users). Server and client need this
   version.
@@ -20,6 +22,9 @@
 
 ### Fixed
 
+- **2.0.0 stored commits as links that are empty after a restart of the server.** Only the latest version of a project was
+  complete. Clients that keep pending changes in memory (`useInMemoryChangePackage`) are not affected. Read
+  [Versions that 2.0.0 damaged](docs/administration.md#versions-that-200-damaged) before you upgrade a 2.0.0 server.
 - Creating an element together with contents in a list with `eKeys` failed with a checksum error if two of them had the same
   key, or no key yet.
 - A crash of the server, or a full disk, could leave half-written files. A commit now replaces all its files or none, and

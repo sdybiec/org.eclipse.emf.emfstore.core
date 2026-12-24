@@ -58,6 +58,7 @@ class AdminOperations {
 	private static final long MAX_WAIT_SECONDS = 3600;
 	private static final long DEFAULT_WAIT_SECONDS = 30;
 	private static final int MAX_AUDIT = 1000;
+	private static final long MAX_DAYS = 36500;
 
 	private final EMFStoreController controller;
 	private final AccessControl accessControl;
@@ -104,6 +105,8 @@ class AdminOperations {
 			return getLeases();
 		case "/admin/backups": //$NON-NLS-1$
 			return backups.list();
+		case "/admin/storage": //$NON-NLS-1$
+			return new StorageReport(home, serverSpace).create(backups.getBytes());
 		case "/admin/audit": //$NON-NLS-1$
 			return audit.latest(Math.min(limit, MAX_AUDIT));
 		default:
@@ -137,6 +140,8 @@ class AdminOperations {
 				throw new AdminException(NOT_FOUND, "Nobody holds the lease of this project."); //$NON-NLS-1$
 			}
 			return Json.object("released", body.get("project")); //$NON-NLS-1$ //$NON-NLS-2$
+		case "/admin/history/trim": //$NON-NLS-1$
+			return trimHistory(body);
 		case "/admin/shutdown": //$NON-NLS-1$
 			return shutdown(waitSeconds(body));
 		case "/admin/users/create": //$NON-NLS-1$
@@ -169,6 +174,14 @@ class AdminOperations {
 			throw new AdminException(BAD_REQUEST, "The argument " + name + " has to be a number."); //$NON-NLS-1$ //$NON-NLS-2$
 		}
 		return (Long) value;
+	}
+
+	private static boolean flag(Map<String, Object> body, String name) throws AdminException {
+		final Object value = body.get(name);
+		if (value != null && !(value instanceof Boolean)) {
+			throw new AdminException(BAD_REQUEST, "The argument " + name + " has to be true or false."); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+		return Boolean.TRUE.equals(value);
 	}
 
 	private static long waitSeconds(Map<String, Object> body) throws AdminException {
@@ -239,6 +252,20 @@ class AdminOperations {
 		}, "emfstore-shutdown"); //$NON-NLS-1$
 		thread.start();
 		return Json.object("stopping", true, "waitSeconds", seconds); //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	private Map<String, Object> trimHistory(Map<String, Object> body) throws AdminException, ESException, IOException {
+		final Long days = number(body, "keepDays"); //$NON-NLS-1$
+		if (days != null && days > MAX_DAYS) {
+			throw new AdminException(BAD_REQUEST, "The argument keepDays is too large."); //$NON-NLS-1$
+		}
+		final HistoryTrimmer.Limits limits = new HistoryTrimmer.Limits(days, number(body, "keepVersions"), //$NON-NLS-1$
+			flag(body, "force")); //$NON-NLS-1$
+		// the project has to be left out on purpose
+		final String project = Boolean.TRUE.equals(body.get("all")) ? null : text(body, "project"); //$NON-NLS-1$ //$NON-NLS-2$
+		final boolean run = flag(body, "run"); //$NON-NLS-1$
+		return Json.object("deleted", run, "projects", //$NON-NLS-1$ //$NON-NLS-2$
+			new HistoryTrimmer(serverSpace, new ClientPositions(home, serverSpace)).trim(project, limits, run));
 	}
 
 	private List<Object> getProjects() {

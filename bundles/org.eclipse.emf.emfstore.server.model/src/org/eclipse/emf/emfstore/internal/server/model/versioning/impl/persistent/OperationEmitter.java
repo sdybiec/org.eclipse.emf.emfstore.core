@@ -21,18 +21,23 @@ import java.io.InputStreamReader;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EFactory;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.EStructuralFeature.Setting;
+import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMLParserPool;
 import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.XMILoadImpl;
@@ -64,6 +69,7 @@ import com.google.common.collect.Maps;
 public class OperationEmitter implements Closeable {
 
 	private static final URI VIRTUAL_URI = URI.createURI("virtualResource.xmi"); //$NON-NLS-1$
+	private static final String LINK_WITHIN = "href=\"" + VIRTUAL_URI + "#"; //$NON-NLS-1$ //$NON-NLS-2$
 
 	/**
 	 * Reuses SAX parsers across operations instead of creating one for each. Handlers are not cached: EMF keys that
@@ -194,7 +200,27 @@ public class OperationEmitter implements Closeable {
 		});
 		load.load((XMLResource) resource,
 			new ByteArrayInputStream(text.toString().getBytes(StandardCharsets.UTF_8)), options);
-		return resource.getContents().isEmpty() ? null : resource.getContents().get(0);
+		if (resource.getContents().isEmpty()) {
+			return null;
+		}
+		if (text.indexOf(LINK_WITHIN) != -1) {
+			resolveLinksWithin(resource);
+		}
+		// an operation that stays in this resource would be stored as a link to it, wherever it is added
+		return resource.getContents().remove(0);
+	}
+
+	/* EMF resolves links in feature maps when they are first used, which needs the resource */
+	private static void resolveLinksWithin(Resource resource) {
+		for (final Entry<EObject, Collection<Setting>> proxy : EcoreUtil.ProxyCrossReferencer.find(resource)
+			.entrySet()) {
+			if (VIRTUAL_URI.equals(((InternalEObject) proxy.getKey()).eProxyURI().trimFragment())) {
+				for (final Setting setting : proxy.getValue()) {
+					// iterating resolves
+					new ArrayList<EObject>(setting.getEObject().eCrossReferences());
+				}
+			}
+		}
 	}
 
 	/**
