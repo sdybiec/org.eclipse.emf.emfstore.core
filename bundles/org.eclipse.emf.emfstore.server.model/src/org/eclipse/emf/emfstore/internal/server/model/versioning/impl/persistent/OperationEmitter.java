@@ -194,7 +194,8 @@ public class OperationEmitter implements Closeable {
 		});
 		load.load((XMLResource) resource,
 			new ByteArrayInputStream(text.toString().getBytes(StandardCharsets.UTF_8)), options);
-		return resource.getContents().isEmpty() ? null : resource.getContents().get(0);
+		// an operation that stays in this resource would be stored as a link to it, wherever it is added
+		return resource.getContents().isEmpty() ? null : resource.getContents().remove(0);
 	}
 
 	/**

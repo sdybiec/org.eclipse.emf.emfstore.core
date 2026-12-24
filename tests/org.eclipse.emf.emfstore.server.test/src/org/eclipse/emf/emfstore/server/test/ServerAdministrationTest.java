@@ -61,6 +61,7 @@ import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.Accesscontro
 import org.eclipse.emf.emfstore.internal.server.storage.ServerXMIResourceSetProvider;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -237,6 +238,31 @@ public class ServerAdministrationTest {
 		} finally {
 			FileUtils.deleteDirectory(copies);
 		}
+	}
+
+	/**
+	 * After a restart the server reads old versions from its files, so these have to contain every change. 2.0.0 stored
+	 * links to a resource that was only in memory.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void oldVersionsSurviveARestart() throws Exception {
+		final ESLocalProject project = share("restart");
+		commitElement(project);
+		final ESLocalProject old = server.getRemoteProjects(admin).get(0).checkout("old", admin,
+			new NullProgressMonitor());
+		commitElement(project);
+		commitElement(project);
+		ServerUtil.stopServer();
+		start();
+		for (int version = 0; version <= 3; version++) {
+			final ESLocalProject checkout = server.getRemoteProjects(admin).get(0).checkout("v" + version, admin,
+				ESVersionSpec.FACTORY.createPRIMARY(version), new NullProgressMonitor());
+			assertEquals(version, checkout.getModelElements().size());
+		}
+		old.update(new NullProgressMonitor());
+		assertEquals(3, old.getModelElements().size());
 	}
 
 	private int versionAfterCrash(File crash) throws Exception {
