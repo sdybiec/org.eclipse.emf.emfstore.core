@@ -56,6 +56,20 @@ for client applications connecting to the EMFStore server.
          unpack="false"/>
 
    <plugin
+         id="org.eclipse.emf.emfstore.client.ui.admin"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         unpack="false"/>
+
+   <plugin
+         id="org.eclipse.emf.emfstore.server.admin"
+         download-size="0"
+         install-size="0"
+         version="0.0.0"
+         unpack="false"/>
+
+   <plugin
          id="org.eclipse.emf.emfstore.common.model.edit"
          download-size="0"
          install-size="0"

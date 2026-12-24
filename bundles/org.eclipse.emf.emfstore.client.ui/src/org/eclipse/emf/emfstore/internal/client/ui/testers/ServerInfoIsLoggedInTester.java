@@ -15,6 +15,7 @@ package org.eclipse.emf.emfstore.internal.client.ui.testers;
 import org.eclipse.core.expressions.PropertyTester;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
@@ -23,6 +24,13 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  * @author shterev
  */
 public class ServerInfoIsLoggedInTester extends PropertyTester {
+
+	/* Each entry of a menu asks, and every answer needs a login on the server. */
+	private static final long VALID_MILLIS = 3000;
+
+	private SessionId checked;
+	private long checkedAt;
+	private boolean loggedIn;
 
 	/**
 	 * {@inheritDoc}
@@ -37,14 +45,24 @@ public class ServerInfoIsLoggedInTester extends PropertyTester {
 			if (usersession == null) {
 				return Boolean.FALSE.equals(expectedValue);
 			}
-			try {
-				usersession.toAPI().refresh();
-				return Boolean.valueOf(usersession.isLoggedIn()).equals(expectedValue);
-			} catch (final ESException ex) {
-				return Boolean.FALSE.equals(expectedValue);
-			}
+			return Boolean.valueOf(isLoggedIn(usersession)).equals(expectedValue);
 		}
 		return false;
+	}
+
+	private synchronized boolean isLoggedIn(Usersession usersession) {
+		if (usersession.getSessionId() == null || !usersession.getSessionId().equals(checked)
+			|| System.currentTimeMillis() - checkedAt > VALID_MILLIS) {
+			try {
+				usersession.toAPI().refresh();
+				loggedIn = usersession.isLoggedIn();
+			} catch (final ESException ex) {
+				loggedIn = false;
+			}
+			checked = usersession.getSessionId();
+			checkedAt = System.currentTimeMillis();
+		}
+		return loggedIn;
 	}
 
 }

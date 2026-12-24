@@ -57,6 +57,7 @@ Export-Package: org.eclipse.emf.emfstore.client.ui;version="2.0.0"; u
  wb.swt;version="1.10.0";x-internal:=true;uses:="org.eclipse.jface.res
  ource,org.eclipse.swt.graphics"
 Import-Package: org.eclipse.core.commands;version="0.0.0",
+ org.eclipse.core.commands.common;version="0.0.0",
  org.eclipse.emf.edit.ui.provider;version="0.0.0",
  org.eclipse.jface.action;version="0.0.0",
  org.eclipse.jface.dialogs;version="0.0.0",
@@ -76,6 +77,7 @@ Import-Package: org.eclipse.core.commands;version="0.0.0",
  org.eclipse.swt.layout;version="0.0.0",
  org.eclipse.swt.widgets;version="0.0.0",
  org.eclipse.ui;ui.workbench=split;version="0.0.0",
+ org.eclipse.ui.commands;version="0.0.0",
  org.eclipse.ui.dialogs;ui.workbench=split;version="0.0.0",
  org.eclipse.ui.forms.events;version="0.0.0",
  org.eclipse.ui.forms.widgets;version="0.0.0",

@@ -1,10 +1,11 @@
 # Running a server
 
 A server has an administration interface: JSON over HTTPS on a port of its own. A command line, health checks and
-monitoring use it. By default only programs on the server's machine can reach it.
+monitoring use it, and so does a view in Eclipse. By default only programs on the server's machine can reach it.
 
 - [Turning it on](#turning-it-on)
 - [The command line](#the-command-line)
+- [In Eclipse](#in-eclipse)
 - [Who may do what](#who-may-do-what)
 - [Backup and restore](#backup-and-restore)
 - [Maintenance and stopping](#maintenance-and-stopping)
@@ -70,12 +71,37 @@ java -jar org.eclipse.emf.emfstore.server.admin_*.jar status \
 `FINGERPRINT` is the SHA-256 fingerprint of the server's certificate. `keytool -printcert -file emfstoreServer.crt` shows it
 for the file in the server's folder.
 
+## In Eclipse
+
+The feature EMFStore Client UI contains two views, under *Window > Show View > Other > EMFStore Views*.
+
+**EMFStore Servers** lists the servers you know and the projects on them. The context menu has the commands: log in and out,
+add and remove servers, check out, create and delete projects, export the history, manage users and groups. The view never asks
+for a password by itself; double-click a server to log in.
+
+**Server Administration** opens with *Administer Server* in the context menu of a server you are logged in to. It shows what
+`status`, `projects`, `users`, `sessions`, `leases`, `backups` and `audit` show, and can make a backup, start and end
+maintenance, end a session and release a lease. It uses your login, so you need no second password, but you have to be an
+administrator or operator of the server. Restoring a backup and stopping the server are only in the command line.
+
+The view expects the interface on port 8090 of the server. By default only the server's machine reaches that port. Either open
+it as described above, or use a tunnel and enter its local end with *Change Address...*:
+
+```bash
+ssh -N -L 8090:localhost:8090 server.example.com
+```
+
+For that tunnel the address is `https://localhost:8090`. The view accepts only the certificate that you trust for the server, so
+the name in the address doesn't matter. It remembers the address for each server.
+
+The views aren't tested with RAP, and the RAP feature doesn't contain Server Administration.
+
 ## Who may do what
 
 | Who | May |
 |---|---|
 | whoever can read the server's folder | everything |
-| server administrators, by name and password | everything |
+| server administrators, by name and password, or with the session of a logged-in client | everything |
 | users listed in `emfstore.admin.operators` | everything but changing users |
 | anybody who reaches the port | read the health checks and the monitoring numbers |
 
@@ -197,8 +223,8 @@ readiness check out if they should.
 
 ## The interface itself
 
-Requests go to `/admin/...` with the header `Authorization`: `Bearer` with the token from `admin.json`, or `Basic` with a name
-and password. `GET` reads `status`, `projects`, `users`, `sessions`, `leases`, `backups` and `audit?limit=N`. `POST` with
+Requests go to `/admin/...` with the header `Authorization`: `Bearer` with the token from `admin.json`, `Basic` with a name
+and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `sessions`, `leases`, `backups` and `audit?limit=N`. `POST` with
 `Content-Type: application/json` changes something:
 
 | Path | Body |

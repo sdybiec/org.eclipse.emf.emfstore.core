@@ -42,13 +42,16 @@ import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpWebServer;
 import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
 import org.eclipse.emf.emfstore.internal.server.core.helper.ACHelper;
+import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
 import org.eclipse.emf.emfstore.internal.server.model.ClientVersionInfo;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACUser;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.ServerAdmin;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.model.ESUser;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.io.Content;
@@ -68,6 +71,7 @@ public final class AdminServer {
 
 	private static final String BEARER = "Bearer "; //$NON-NLS-1$
 	private static final String BASIC = "Basic "; //$NON-NLS-1$
+	private static final String SESSION = "Session "; //$NON-NLS-1$
 	private static final int TOKEN_BYTES = 32;
 	private static final int MAX_THREADS = 16;
 	private static final int MAX_BODY = 64 * 1024;
@@ -206,20 +210,41 @@ public final class AdminServer {
 			}
 			final int colon = credentials.indexOf(':');
 			return colon <= 0 ? null : logIn(credentials.substring(0, colon), credentials.substring(colon + 1));
+		} else if (authorization.startsWith(SESSION)) {
+			return resume(authorization.substring(SESSION.length()).trim());
 		}
 		return null;
 	}
 
 	private AdminUser logIn(String name, String password) {
+		// looked up first, so that both cases take the same time
+		final AdminUser user = findAdministrator(name);
+		if (!verify(name, password)) {
+			audit.record(name, "admin-login", null, "refused"); //$NON-NLS-1$ //$NON-NLS-2$
+			return null;
+		}
+		return user;
+	}
+
+	/* A client that is logged in needs no second login. */
+	private AdminUser resume(String id) {
+		final SessionId sessionId = ModelFactory.eINSTANCE.createSessionId();
+		sessionId.setId(id);
+		try {
+			final ESUser user = accessControl.getSessions().resolveUser(sessionId.toAPI());
+			return user == null ? null : findAdministrator(user.getName());
+		} catch (final AccessControlException ex) {
+			// timed out
+			return null;
+		}
+	}
+
+	private AdminUser findAdministrator(String name) {
 		final ACUser account = findUser(name);
 		final boolean administrator = account != null
 			&& ACHelper.getAllRoles(accessControl.getOrgUnitResolverServive(), account).stream()
 				.anyMatch(ServerAdmin.class::isInstance);
 		final boolean operator = account != null && getOperators().contains(name);
-		if (!verify(name, password)) {
-			audit.record(name, "admin-login", null, "refused"); //$NON-NLS-1$ //$NON-NLS-2$
-			return null;
-		}
 		return administrator || operator ? new AdminUser(name, administrator, account) : null;
 	}
 
