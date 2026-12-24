@@ -182,13 +182,14 @@ the server's data.
 
 ### Versions that 2.0.0 damaged
 
-EMFStore 2.0.0 stored what changed in a version as links that are empty after a restart. The latest version of each project is
-complete, but older ones made with 2.0.0 can't be read, and a copy that is based on them can't be updated. Version 2.1 stores
+A 2.0.0 server stored what clients with the default settings committed as links that are empty after a restart. Commits of
+clients with `useInMemoryChangePackage` set to `true` are not affected, nor are servers that keep change packages in files
+(`emfstore.server.fileBasedChangePackage`). The latest version of each project is complete,
+but older ones made with 2.0.0 can't be read, and a copy that is based on them can't be updated. Version 2.1 stores
 new versions correctly, and says that a version is damaged instead of failing with another error. The changes can't be
 restored.
 
-1. Let every client sync before you stop the 2.0.0 server for the upgrade. As long as it runs, it mostly still has the changes
-   in memory.
+1. Let every client sync before you stop the 2.0.0 server for the upgrade. Until then it may still have the changes in memory.
 2. After the upgrade, make a backup and run `history-trim all --keep-versions 0 --force --yes`. That removes the damaged versions,
    and also the readable ones before them.
 3. Whoever gets an error on an update checks the project out again.

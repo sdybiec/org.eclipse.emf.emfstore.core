@@ -20,8 +20,8 @@
 ### Fixed
 
 - **2.0.0 stored commits as links that are empty after a restart of the server.** Only the latest version of a project was
-  complete. Read [Versions that 2.0.0 damaged](docs/administration.md#versions-that-200-damaged) before you upgrade a 2.0.0
-  server.
+  complete. Clients that keep pending changes in memory (`useInMemoryChangePackage`) are not affected. Read
+  [Versions that 2.0.0 damaged](docs/administration.md#versions-that-200-damaged) before you upgrade a 2.0.0 server.
 - Creating an element together with contents in a list with `eKeys` failed with a checksum error if two of them had the same
   key, or no key yet.
 - A crash of the server, or a full disk, could leave half-written files. A commit now replaces all its files or none, and
