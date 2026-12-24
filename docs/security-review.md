@@ -29,6 +29,7 @@ An administrator of the server machine, and a super user of EMFStore, are truste
 | Medium | Session ids came from a clock and a counter. | 256 random bits. |
 | Medium | Anybody could make the server read a request of any size into memory. | 64 KB without a login. `emfstore.connection.maxrequestsize` can limit logged in users. |
 | Low | Removed users could log in until the server restarted. | The password file is read at each login. |
+| Medium | A session stayed open after its user was deleted or got a new password. Fixed after 2.0.0. | Both end the sessions of the user. |
 | Low | Error answers named the registered interfaces and internal messages. | They don't. |
 
 ## Checked, no problem found
@@ -51,7 +52,9 @@ An administrator of the server machine, and a super user of EMFStore, are truste
   workspace, and saved passwords in it are only encrypted with the server's public key.
 - **Client versions:** the default configuration accepts all of them.
 - **Self-signed certificates** can't be revoked. If a server's key is stolen, every client has to remove the certificate.
+- **Passwords outside the server's data:** if you change one in the property file or in LDAP, sessions that are already open
+  stay open until they time out. Restart the server to end them.
 - **The user interface** was not reviewed.
 
-Tests cover each fix: `NewServerTest`, `PasswordStorageTest`, `FileManagerTest`, `HttpTransportTest` and
-`SerializationFilterTest` in the server tests.
+Tests cover each fix: `NewServerTest`, `PasswordStorageTest`, `FileManagerTest`, `HttpTransportTest`,
+`SerializationFilterTest` and `ServerAdministrationTest` in the server tests.

@@ -311,39 +311,50 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	protected void deleteProject(ProjectId projectId, boolean deleteFiles, boolean throwInvalidIdException)
 		throws ESException {
 		synchronized (getMonitor()) {
+			final ProjectHistory project;
 			try {
-				final ProjectHistory project = getProject(projectId);
-				getServerSpace().getProjects().remove(project);
-				removeAllUsers(projectId);
-				removeAllGroups(projectId);
-				try {
-					save(getServerSpace());
-				} catch (final FatalESException e) {
-					throw new StorageException(StorageException.NOSAVE);
-				} finally {
-					// delete resources
-					for (final Version version : project.getVersions()) {
-						final AbstractChangePackage changes = version.getChanges();
-						if (changes != null) {
-							changes.eResource().delete(null);
-						}
-						final Project projectState = version.getProjectState();
-						if (projectState != null) {
-							projectState.eResource().delete(null);
-						}
-						version.eResource().delete(null);
-					}
-					if (project.eResource() != null) {
-						project.eResource().delete(null);
-					}
-				}
+				project = getProject(projectId);
 			} catch (final InvalidProjectIdException e) {
 				if (throwInvalidIdException) {
 					throw e;
 				}
+				return;
+			}
+			getServerSpace().getProjects().remove(project);
+			removeAllUsers(projectId);
+			removeAllGroups(projectId);
+			try {
+				save(getServerSpace());
+			} catch (final FatalESException e) {
+				// the stored server space still lists the project, so its files have to stay
+				throw new StorageException(StorageException.NOSAVE, e);
+			}
+			try {
+				deleteResources(project);
 			} catch (final IOException e) {
 				throw new StorageException(Messages.ProjectSubInterfaceImpl_ProjectResources_Not_Deleted, e);
 			}
+		}
+		// outside the monitor, because a file transfer takes the two monitors in the opposite order
+		getSubInterface(FileTransferSubInterfaceImpl.class).projectDeleted(projectId, deleteFiles);
+	}
+
+	private static void deleteResources(ProjectHistory project) throws IOException {
+		for (final Version version : project.getVersions()) {
+			final AbstractChangePackage changes = version.getChanges();
+			if (changes != null && changes.eResource() != null) {
+				changes.eResource().delete(null);
+			}
+			final Project projectState = version.getProjectState();
+			if (projectState != null && projectState.eResource() != null) {
+				projectState.eResource().delete(null);
+			}
+			if (version.eResource() != null) {
+				version.eResource().delete(null);
+			}
+		}
+		if (project.eResource() != null) {
+			project.eResource().delete(null);
 		}
 	}
 
@@ -392,8 +403,6 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 			}
 			try {
 				getResourceHelper().createResourceForProjectHistory(projectHistory);
-				getServerSpace().getProjects().add(projectHistory);
-				getResourceHelper().save(getServerSpace());
 				for (final Version version : projectHistory.getVersions()) {
 					if (version.getChanges() != null) {
 						getResourceHelper().createResourceForChangePackage(
@@ -410,13 +419,24 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 					getResourceHelper().createResourceForVersion(version, projectHistory.getProjectId());
 				}
 				getResourceHelper().save(projectHistory);
+				// last, so that the server never lists a project whose files aren't there yet
+				getServerSpace().getProjects().add(projectHistory);
+				getResourceHelper().save(getServerSpace());
 				getResourceHelper().saveAll();
 			} catch (final FatalESException e) {
-				// roll back
-				deleteProject(projectHistory.getProjectId(), true, false);
-				throw new StorageException(StorageException.NOSAVE);
+				rollBackImport(projectHistory);
+				throw new StorageException(StorageException.NOSAVE, e);
 			}
 			return ModelUtil.clone(projectHistory.getProjectId());
+		}
+	}
+
+	private void rollBackImport(ProjectHistory projectHistory) {
+		getServerSpace().getProjects().remove(projectHistory);
+		try {
+			deleteResources(projectHistory);
+		} catch (final IOException e) {
+			ModelUtil.logWarning(Messages.ProjectSubInterfaceImpl_ProjectResources_Not_Deleted, e);
 		}
 	}
 

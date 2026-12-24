@@ -26,6 +26,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.Resource;
+
 /**
  * Saves a group of files in one directory so that, after a crash at any point, the directory holds either all of
  * the group's new files or none of them.
@@ -81,6 +84,21 @@ public final class AtomicFileGroup implements Closeable {
 		final Group group = new Group(directory.getAbsoluteFile());
 		CURRENT.set(group);
 		return new AtomicFileGroup(group);
+	}
+
+	/**
+	 * Begins a group on the directory that a resource is stored in, see {@link #begin(File)}. A resource that isn't
+	 * stored in a file is written directly.
+	 *
+	 * @param resource the resource
+	 * @return the group, to commit and then close
+	 */
+	public static AtomicFileGroup beginFor(Resource resource) {
+		if (resource == null || resource.getURI() == null || resource.getResourceSet() == null) {
+			return NONE;
+		}
+		final URI uri = resource.getResourceSet().getURIConverter().normalize(resource.getURI());
+		return uri.isFile() ? begin(new File(uri.toFileString()).getAbsoluteFile().getParentFile()) : NONE;
 	}
 
 	/**
@@ -281,7 +299,13 @@ public final class AtomicFileGroup implements Closeable {
 		}
 	}
 
-	private static void force(File file) throws IOException {
+	/**
+	 * Forces a file's content to the disk.
+	 *
+	 * @param file the file
+	 * @throws IOException if that fails
+	 */
+	public static void force(File file) throws IOException {
 		final FileChannel channel = FileChannel.open(file.toPath(), StandardOpenOption.WRITE);
 		try {
 			channel.force(true);

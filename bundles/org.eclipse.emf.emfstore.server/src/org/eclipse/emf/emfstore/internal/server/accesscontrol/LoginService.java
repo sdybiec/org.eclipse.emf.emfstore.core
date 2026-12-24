@@ -25,6 +25,7 @@ import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
+import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACUser;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESAuthenticationInformationImpl;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESSessionIdImpl;
@@ -191,6 +192,26 @@ public class LoginService {
 			}
 			sessions.remove(sessionId);
 		}
+		notifyLoggedOut(sessionId);
+	}
+
+	/**
+	 * Ends the sessions of a user whose account was deleted or whose password changed.
+	 *
+	 * @param userId the ID of the user
+	 */
+	public void endSessions(ACOrgUnitId userId) {
+		final List<ESSessionId> ended;
+		// a login that is being checked against the old account or password adds its session first
+		synchronized (MonitorProvider.getInstance().getMonitor(MONITOR_NAME)) {
+			ended = sessions.removeByUser(userId);
+		}
+		for (final ESSessionId sessionId : ended) {
+			notifyLoggedOut(sessionId);
+		}
+	}
+
+	private void notifyLoggedOut(ESSessionId sessionId) {
 		for (final LogoutListener listener : logoutListeners) {
 			listener.loggedOut(sessionId);
 		}

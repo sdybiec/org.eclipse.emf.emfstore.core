@@ -16,7 +16,9 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.text.MessageFormat;
 
+import org.apache.commons.io.FileUtils;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
@@ -161,6 +163,40 @@ public class FileTransferSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	/**
 	 * Creates the file attachment and temporary file attachment folders.
 	 */
+	/**
+	 * Deletes what is left in the folders of a project that was deleted: files of change packages and the attachments.
+	 *
+	 * @param projectId the id of the project, which the server no longer lists
+	 * @param deleteFiles whether to delete the attachments; if not, logs where they stay
+	 */
+	void projectDeleted(ProjectId projectId, boolean deleteFiles) {
+		// waits for a chunk that is being written; a later one is refused, because the project is gone
+		synchronized (MonitorProvider.getInstance().getMonitor(FILELOAD)) {
+			try {
+				final File home = new File(ServerConfiguration.getServerHome());
+				// where file-based change packages are if the rest of the project is not stored in files
+				FileUtils.deleteDirectory(FileUtil.resolveInside(
+					new File(home, VersionSubInterfaceImpl.CHANGE_PACKAGES_FOLDER), projectId.getId()));
+				final File folder = FileUtil.resolveInside(home,
+					XMIServerURIConverter.FILE_PREFIX_PROJECTFOLDER + projectId.getId());
+				final boolean keepAttachments = !deleteFiles && new File(folder, ATTACHMENT_FOLDER).isDirectory();
+				if (!keepAttachments) {
+					FileUtils.deleteDirectory(folder);
+					return;
+				}
+				for (final File file : folder.listFiles()) {
+					if (!file.getName().equals(ATTACHMENT_FOLDER)) {
+						FileUtils.forceDelete(file);
+					}
+				}
+				ModelUtil.logInfo("The attachments of the deleted project stay in " + folder); //$NON-NLS-1$
+			} catch (final IOException ex) {
+				// the project is deleted all the same
+				ModelUtil.logWarning("Could not delete the files of project " + projectId.getId(), ex); //$NON-NLS-1$
+			}
+		}
+	}
+
 	private void createDirectories(ProjectId projectId) throws FileTransferException {
 		final File createFolders = getProjectAttachmentTempFolder(projectId);
 		if (!createFolders.exists()) {

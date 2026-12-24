@@ -21,6 +21,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -129,22 +130,31 @@ public class ResourceHelper {
 	 * @param projectId
 	 *            the ID of the project to be deleted
 	 */
-	public void deleteProjectState(Version version, ProjectId projectId) {
-		try {
-			/*
-			 * the project state of the version may not have been loaded yet. calling the getter however will load it,
-			 * just to delete if afterwards. it is more performant to create a new unloaded resource for the purpose of
-			 * deletion.
-			 */
-			final URI projectStateURI = ESServerURIUtil.createProjectStateURI(version.eResource().getURI());
-			final ResourceSet resourceSet = ModelUtil.createResourceSetForURI(projectStateURI);
-			final Resource deleteResource = resourceSet.createResource(projectStateURI);
-			deleteResource.delete(null);
-			version.setProjectStateResource(null);
-		} catch (final IOException e) {
-			ModelUtil.logWarning("Could not delete project state with id " + projectId.getId() + " and version "
-				+ version.getPrimarySpec().getIdentifier() + ".", e);
-		}
+	public void deleteProjectState(final Version version, final ProjectId projectId) {
+		/*
+		 * the project state of the version may not have been loaded yet. calling the getter however will load it,
+		 * just to delete if afterwards. it is more performant to create a new unloaded resource for the purpose of
+		 * deletion.
+		 */
+		final URI projectStateURI = ESServerURIUtil.createProjectStateURI(version.eResource().getURI());
+		final ResourceSet resourceSet = ModelUtil.createResourceSetForURI(projectStateURI);
+		final Resource deleteResource = resourceSet.createResource(projectStateURI);
+		// within a commit, the old state goes only once the new version is in place
+		AtomicFileGroup.afterCommit(new Runnable() {
+			public void run() {
+				try {
+					deleteResource.delete(null);
+				} catch (final IOException e) {
+					logNotDeleted(version, projectId, e);
+				}
+			}
+		});
+		version.setProjectStateResource(null);
+	}
+
+	private static void logNotDeleted(Version version, ProjectId projectId, IOException e) {
+		ModelUtil.logWarning("Could not delete project state with id " + projectId.getId() + " and version "
+			+ version.getPrimarySpec().getIdentifier() + ".", e);
 	}
 
 	/**
@@ -251,7 +261,7 @@ public class ResourceHelper {
 	 */
 	public void save(EObject object) throws FatalESException {
 		try {
-			ModelUtil.saveResource(object.eResource(), ModelUtil.getResourceLogger());
+			ModelUtil.saveResourceAtomically(object.eResource(), ModelUtil.getResourceLogger());
 			// BEGIN SUPRESS CATCH EXCEPTION
 		} catch (final Exception e) {
 			throw new FatalESException(StorageException.NOSAVE, e);
@@ -269,7 +279,7 @@ public class ResourceHelper {
 		for (final Resource res : serverSpace.eResource().getResourceSet().getResources()) {
 			if (res.isLoaded() && res.isModified()) {
 				try {
-					ModelUtil.saveResource(res, ModelUtil.getResourceLogger());
+					ModelUtil.saveResourceAtomically(res, ModelUtil.getResourceLogger());
 					// BEGIN SUPRESS CATCH EXCEPTION
 				} catch (final Exception e) {
 					throw new FatalESException(StorageException.NOSAVE, e);

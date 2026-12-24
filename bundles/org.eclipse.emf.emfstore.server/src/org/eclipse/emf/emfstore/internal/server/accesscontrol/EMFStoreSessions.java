@@ -11,6 +11,8 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.accesscontrol;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map.Entry;
 
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.authentication.ACUserContainer;
@@ -44,5 +46,22 @@ public class EMFStoreSessions extends ESSessions {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Removes the sessions of a user.
+	 *
+	 * @param userId the ID of the user
+	 * @return the IDs of the removed sessions
+	 */
+	public List<ESSessionId> removeByUser(ACOrgUnitId userId) {
+		final List<ESSessionId> removed = new ArrayList<ESSessionId>();
+		for (final Entry<SessionId, ACUserContainer> entry : sessionUserMap.entrySet()) {
+			if (entry.getValue().getRawUser().getId().equals(userId)) {
+				sessionUserMap.remove(entry.getKey());
+				removed.add(entry.getKey().toAPI());
+			}
+		}
+		return removed;
 	}
 }

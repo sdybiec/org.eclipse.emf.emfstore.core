@@ -24,6 +24,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
@@ -72,6 +73,9 @@ import org.eclipse.emf.emfstore.server.model.ESUser;
  * @author wesendon
  */
 public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
+
+	/** The folder for file-based change packages if the server does not store its data in files. */
+	static final String CHANGE_PACKAGES_FOLDER = "changepackages"; //$NON-NLS-1$
 
 	/**
 	 * Default constructor.
@@ -401,7 +405,8 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 				newVersion.getMergedFromVersion().add(getVersion(projectHistory, sourceVersion));
 			}
 
-			// try to save
+			// try to save; the files of the commit get into place together, so a crash leaves all or none of them
+			final AtomicFileGroup files = AtomicFileGroup.beginFor(projectHistory.eResource());
 			try {
 				try {
 					trySave(projectId, changePackage, projectHistory, newVersion, newProjectState);
@@ -421,16 +426,26 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 				save(baseVersion);
 				save(projectHistory);
-
+				commit(files);
 			} catch (final FatalESException e) {
 				// roll back failed
 				EMFStoreController.getInstance().shutdown(e);
 				throw new ESException(Messages.VersionSubInterfaceImpl_ShuttingServerDown);
+			} finally {
+				files.close();
 			}
 
 			ModelUtil.logInfo(
 				Messages.VersionSubInterfaceImpl_TotalTimeForCommit + (System.currentTimeMillis() - currentTimeMillis));
 			return newVersion.getPrimarySpec();
+		}
+	}
+
+	private static void commit(AtomicFileGroup files) throws FatalESException {
+		try {
+			files.commit();
+		} catch (final IOException ex) {
+			throw new FatalESException(StorageException.NOSAVE, ex);
 		}
 	}
 
@@ -520,6 +535,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 				final URI normalizedUri = changePackage.eResource().getResourceSet().getURIConverter().normalize(uri);
 				final String filePath = changePackageFilePath(normalizedUri, projectId, newVersion.getPrimarySpec());
 				FileBasedChangePackage.class.cast(changePackage).move(filePath);
+				AtomicFileGroup.force(new File(filePath));
 				ModelUtil.saveResource(changePackage.eResource(), ModelUtil.getResourceLogger());
 			} catch (final IOException ex) {
 				throw new FatalESException(StorageException.NOSAVE, ex);
@@ -544,7 +560,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		if (resourceFile != null) {
 			return resourceFile + ".1"; //$NON-NLS-1$
 		}
-		final File folder = new File(new File(ServerConfiguration.getServerHome(), "changepackages"), //$NON-NLS-1$
+		final File folder = new File(new File(ServerConfiguration.getServerHome(), CHANGE_PACKAGES_FOLDER),
 			projectId.getId());
 		if (!folder.isDirectory() && !folder.mkdirs()) {
 			throw new IOException("Cannot create " + folder); //$NON-NLS-1$
