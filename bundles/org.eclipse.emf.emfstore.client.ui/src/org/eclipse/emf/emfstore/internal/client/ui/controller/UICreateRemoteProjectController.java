@@ -92,6 +92,11 @@ public class UICreateRemoteProjectController extends AbstractEMFStoreUIControlle
 			}
 		});
 
+		if (StringUtils.isBlank(projectName)) {
+			// cancelled, or closed without a name
+			return null;
+		}
+
 		return createRemoteProject(session, projectName, StringUtils.EMPTY, monitor);
 	}
 

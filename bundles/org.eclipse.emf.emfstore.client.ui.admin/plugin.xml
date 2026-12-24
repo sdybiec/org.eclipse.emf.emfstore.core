@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <extension point="org.eclipse.ui.views">
+      <view
+            allowMultiple="false"
+            category="org.eclipse.emf.emfstore.client.ui.category"
+            class="org.eclipse.emf.emfstore.internal.client.ui.admin.ServerAdministrationView"
+            icon="icons/cog.png"
+            id="org.eclipse.emf.emfstore.client.ui.admin.ServerAdministrationView"
+            name="Server Administration"
+            restorable="false">
+      </view>
+   </extension>
+   <extension point="org.eclipse.ui.commands">
+      <command
+            defaultHandler="org.eclipse.emf.emfstore.internal.client.ui.admin.AdministerServerHandler"
+            id="org.eclipse.emf.emfstore.client.ui.admin.AdministerServer"
+            name="Administer Server">
+      </command>
+   </extension>
+   <extension point="org.eclipse.ui.menus">
+      <menuContribution
+            locationURI="popup:org.eclipse.emf.emfstore.client.ui.views.RepositoryView?after=additions">
+         <command
+               commandId="org.eclipse.emf.emfstore.client.ui.admin.AdministerServer"
+               icon="icons/cog.png"
+               label="Administer Server"
+               style="push"
+               tooltip="Shows what the server does. For administrators and operators">
+            <visibleWhen
+                  checkEnabled="false">
+               <iterate
+                     ifEmpty="false"
+                     operator="and">
+                  <instanceof
+                        value="org.eclipse.emf.emfstore.internal.client.model.ServerInfo">
+                  </instanceof>
+                  <test
+                        forcePluginActivation="true"
+                        property="org.eclipse.emf.emfstore.internal.client.ui.testers.serverInfoIsLoggedIn"
+                        value="true">
+                  </test>
+               </iterate>
+            </visibleWhen>
+         </command>
+      </menuContribution>
+   </extension>
+</plugin>
