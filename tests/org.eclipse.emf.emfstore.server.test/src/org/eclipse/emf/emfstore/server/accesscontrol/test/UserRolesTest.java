@@ -24,7 +24,9 @@ import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Roles;
 import org.eclipse.emf.emfstore.client.test.common.util.ProjectUtil;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidInputException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
 import org.eclipse.emf.emfstore.server.auth.ESProjectAdminPrivileges;
@@ -213,11 +215,17 @@ public class UserRolesTest extends ProjectAdminTest {
 	}
 
 	/** The calls for a project don't make anyone a server administrator. */
-	@Test(expected = ESException.class)
+	@Test
 	public void serverAdministratorIsNoRoleForAProject() throws ESException {
+		final ACOrgUnitId user = ServerUtil.createUser(getSuperUsersession(), getNewUsername());
 		makeUserPA();
 		share(getUsersession());
-		org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl.getInstance()
-			.getAdminConnectionManager().setUserRole(getSessionId(), projectId(), getUser(), Roles.serverAdmin());
+		try {
+			ESWorkspaceProviderImpl.getInstance().getAdminConnectionManager().setUserRole(getSessionId(), projectId(),
+				getNewUsername(), Roles.serverAdmin());
+			fail("allowed");
+		} catch (final InvalidInputException expected) {
+			assertFalse(hasServerAdminRole(user));
+		}
 	}
 }
