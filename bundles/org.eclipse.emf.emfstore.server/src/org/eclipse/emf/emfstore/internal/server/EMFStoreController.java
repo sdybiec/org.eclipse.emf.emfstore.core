@@ -50,6 +50,7 @@ import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.admin.AdminServer;
+import org.eclipse.emf.emfstore.internal.server.admin.Backups;
 import org.eclipse.emf.emfstore.internal.server.admin.AuditLog;
 import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
 import org.eclipse.emf.emfstore.internal.server.admin.ServerLocks;
@@ -136,8 +137,11 @@ public class EMFStoreController implements IApplication, Runnable {
 	 * @see org.eclipse.equinox.app.IApplication#start(org.eclipse.equinox.app.IApplicationContext)
 	 */
 	public synchronized Object start(IApplicationContext context) throws FatalESException {
-		run(true);
-		instance = null;
+		try {
+			run(true);
+		} finally {
+			instance = null;
+		}
 		ModelUtil.logInfo(Messages.EMFStoreController_Server_Stopped);
 		return IApplication.EXIT_OK;
 	}
@@ -177,7 +181,7 @@ public class EMFStoreController implements IApplication, Runnable {
 
 		registerDynamicModels();
 
-		serverSpace = initServerSpace(Boolean.getBoolean("emfstore.migration")); //$NON-NLS-1$
+		serverSpace = initServerSpace(MigrationManager.isRequested());
 
 		if (serverSpace == null) {
 			return;
@@ -437,6 +441,10 @@ public class EMFStoreController implements IApplication, Runnable {
 
 		final URI serverspaceURI = ESServerURIUtil.createServerSpaceURI();
 
+		if (migrationMode && !resourceSet.getURIConverter().exists(serverspaceURI, null)) {
+			throw new FatalESException("Nothing to migrate: there is no data in " + ServerConfiguration.getServerHome()); //$NON-NLS-1$
+		}
+
 		// will be used only in case of ServerXMIResourceProvider, but maybe
 		// a more generic mechanism to remove any corrupt projects would make sense
 		if (!resourceSet.getURIConverter().exists(serverspaceURI, null)) {
@@ -459,7 +467,8 @@ public class EMFStoreController implements IApplication, Runnable {
 			/* file has been fixed. check if metamodel migration is needed */
 			if (migrationMode) {
 				MigrationManager.migrate(getResourceSetProvider().getResourceSet(),
-					!ServerConfiguration.useFileBasedChangePackageOnServer());
+					Backups.getFolder(new File(ServerConfiguration.getServerHome()).toPath()),
+					MigrationManager.isDryRun());
 				return null;
 			}
 			resource = resourceSet.createResource(serverspaceURI);

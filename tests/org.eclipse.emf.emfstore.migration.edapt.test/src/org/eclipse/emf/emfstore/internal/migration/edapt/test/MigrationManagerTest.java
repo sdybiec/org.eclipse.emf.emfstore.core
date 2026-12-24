@@ -230,7 +230,7 @@ public class MigrationManagerTest {
 		final String serverHome = copyServerToTempDir(true);
 		final ResourceSet resourceSet = createResourceSet(serverHome);
 		/* act */
-		MigrationManager.migrate(resourceSet, true);
+		assertEquals(1, MigrationManager.migrate(resourceSet, new File(serverHome, "backups").toPath(), false).size());
 		/* assert */
 		assertServerspace(loadServerSpace(serverHome));
 	}
@@ -241,7 +241,7 @@ public class MigrationManagerTest {
 		final String serverHome = copyServerToTempDir(false);
 		final ResourceSet resourceSet = createResourceSet(serverHome);
 		/* act */
-		MigrationManager.migrate(resourceSet, false);
+		assertEquals(1, MigrationManager.migrate(resourceSet, new File(serverHome, "backups").toPath(), false).size());
 		/* assert */
 		final ServerSpace serverSpace = loadServerSpace(serverHome);
 		fixFilePaths(serverSpace);

@@ -33,7 +33,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
-import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.emfstore.internal.admin.AdminClient;
 import org.eclipse.emf.emfstore.internal.admin.BackupArchive;
@@ -45,7 +44,7 @@ import org.eclipse.emf.emfstore.internal.server.model.ServerSpace;
  * Backs up a running server. Changes wait while the server's files are copied; the archive is made from the copy
  * afterwards.
  */
-class Backups {
+public class Backups {
 
 	private static final int CONFLICT = 409;
 	private static final int NOT_IMPLEMENTED = 501;
@@ -69,6 +68,27 @@ class Backups {
 	}
 
 	/**
+	 * For a server that is stopped and keeps its data in files.
+	 *
+	 * @param home the server's folder
+	 * @param folder where the archives are kept
+	 */
+	public Backups(Path home, Path folder) {
+		this(home, folder, null);
+	}
+
+	/**
+	 * Returns where the server's backups are kept.
+	 *
+	 * @param home the server's folder
+	 * @return the folder, which may not exist yet
+	 */
+	public static Path getFolder(Path home) {
+		final String folder = ServerConfiguration.getAdminSetting(ServerConfiguration.ADMIN_BACKUP_FOLDER, null);
+		return folder == null ? home.resolve("backups") : Path.of(folder); //$NON-NLS-1$
+	}
+
+	/**
 	 * Makes a backup.
 	 *
 	 * @param keep how many archives to keep, or <code>null</code> to keep all
@@ -77,10 +97,8 @@ class Backups {
 	 * @throws IOException if reading or writing fails
 	 */
 	// BEGIN SUPRESS CATCH EXCEPTION
-	Map<String, Object> create(Long keep) throws AdminException, IOException {
-		final Resource resource = serverSpace.eResource();
-		final URI uri = resource.getResourceSet().getURIConverter().normalize(resource.getURI());
-		if (!uri.isFile()) {
+	public Map<String, Object> create(Long keep) throws AdminException, IOException {
+		if (serverSpace != null && !isInFiles(serverSpace.eResource())) {
 			throw new AdminException(NOT_IMPLEMENTED,
 				"This server doesn't keep its data in files. Back up its database instead."); //$NON-NLS-1$
 		}
@@ -105,6 +123,10 @@ class Backups {
 		} finally {
 			running.set(false);
 		}
+	}
+
+	private static boolean isInFiles(Resource resource) {
+		return resource.getResourceSet().getURIConverter().normalize(resource.getURI()).isFile();
 	}
 
 	private Map<String, Object> create(final Path staging, Long keep) throws IOException {
