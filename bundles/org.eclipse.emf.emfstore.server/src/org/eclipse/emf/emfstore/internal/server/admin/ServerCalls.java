@@ -52,9 +52,10 @@ public final class ServerCalls {
 	private static final Set<String> AUDITED = new HashSet<String>(Arrays.asList(LOGIN, "createProject", //$NON-NLS-1$
 		"createEmptyProject", "deleteProject", "importProjectHistoryToServer", "exportProjectHistoryFromServer", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 		"registerEPackage")); //$NON-NLS-1$
-	/** Calls whose first text is the name of something new. Other texts can be passwords. */
+	/** Calls whose first text is a name. Other texts can be passwords. */
 	private static final Set<String> NAMING = new HashSet<String>(Arrays.asList("createProject", //$NON-NLS-1$
-		"createEmptyProject", "createUser", "createGroup", "changeUser", "changeOrgUnit")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
+		"createEmptyProject", "createUser", "createGroup", "changeUser", "changeOrgUnit", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
+		"setUserRole", "removeUserRole")); //$NON-NLS-1$ //$NON-NLS-2$
 
 	private AccessControl accessControl;
 	private ServerSpace serverSpace;

@@ -10,6 +10,9 @@
 - An administration interface on a port of its own, with a command line, backup and restore of a running server, maintenance,
   health checks, monitoring and an audit log. See [Running a server](docs/administration.md). Existing servers have to set
   `emfstore.admin.port`.
+- Applications can show and change the roles of a project's users: `ESRemoteProject.getUserRoles`, `setUserRole` and
+  `removeUserRole`. See [Roles of a project's users](docs/features.md#roles-of-a-projects-users). Server and client need this
+  version.
 - A server that gets the signal `TERM` lets running syncs finish before it stops.
 
 ### Fixed

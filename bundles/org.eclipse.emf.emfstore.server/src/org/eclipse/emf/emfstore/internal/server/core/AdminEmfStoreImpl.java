@@ -12,8 +12,11 @@
 package org.eclipse.emf.emfstore.internal.server.core;
 
 import java.io.IOException;
+import java.text.MessageFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,6 +60,7 @@ import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator;
 import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator.ESHashAndSalt;
 import org.eclipse.emf.emfstore.server.auth.ESProjectAdminPrivileges;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESUnknownUserException;
 import org.eclipse.emf.emfstore.server.model.ESGroup;
 import org.eclipse.emf.emfstore.server.model.ESOrgUnitId;
 import org.eclipse.emf.emfstore.server.model.ESSessionId;
@@ -72,6 +76,11 @@ import com.google.common.collect.Iterables;
  */
 // TODO: bring this interface in new subinterface structure and refactor it
 public class AdminEmfStoreImpl extends AbstractEmfstoreInterface implements AdminEmfStore {
+
+	private static final Set<String> PROJECT_ROLES = new HashSet<String>(Arrays.asList(
+		RolesPackage.Literals.READER_ROLE.getName(),
+		RolesPackage.Literals.WRITER_ROLE.getName(),
+		RolesPackage.Literals.PROJECT_ADMIN_ROLE.getName()));
 
 	/**
 	 * Default constructor.
@@ -605,6 +614,88 @@ public class AdminEmfStoreImpl extends AbstractEmfstoreInterface implements Admi
 		newRole.getProjects().add(ModelUtil.clone(resolvedProjectId));
 		orgUnit.getRoles().add(newRole);
 		save();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void setUserRole(SessionId sessionId, ProjectId projectId, String userName, EClass roleClass)
+		throws ESException {
+
+		checkForNulls(sessionId, projectId, userName, roleClass);
+		final boolean isServerAdmin = getAccessControl().getAuthorizationService().checkProjectAdminAccess(
+			sessionId.toAPI(),
+			projectId.toAPI(),
+			ESProjectAdminPrivileges.AssignRoleToOrgUnit);
+
+		// the role server administrator isn't one for a project
+		if (!PROJECT_ROLES.contains(roleClass.getName())) {
+			throw new InvalidInputException();
+		}
+
+		final ProjectId resolvedProjectId = getProjectId(projectId);
+		final ACUser user = getUser(userName);
+		final Role oldRole = getRole(resolvedProjectId, user);
+		if (oldRole != null && areEqual(oldRole, roleClass)) {
+			return;
+		}
+		removeFromProject(user, resolvedProjectId, isServerAdmin);
+
+		for (final Role role : user.getRoles()) {
+			if (areEqual(role, roleClass)) {
+				role.getProjects().add(ModelUtil.clone(resolvedProjectId));
+				save();
+				return;
+			}
+		}
+		final Role newRole = createRoleFromEClass(roleClass);
+		newRole.getProjects().add(ModelUtil.clone(resolvedProjectId));
+		user.getRoles().add(newRole);
+		save();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void removeUserRole(SessionId sessionId, ProjectId projectId, String userName) throws ESException {
+
+		checkForNulls(sessionId, projectId, userName);
+		final boolean isServerAdmin = getAccessControl().getAuthorizationService().checkProjectAdminAccess(
+			sessionId.toAPI(),
+			projectId.toAPI(),
+			ESProjectAdminPrivileges.AssignRoleToOrgUnit);
+
+		if (removeFromProject(getUser(userName), getProjectId(projectId), isServerAdmin)) {
+			save();
+		}
+	}
+
+	private boolean removeFromProject(ACUser user, ProjectId projectId, boolean isServerAdmin)
+		throws AccessControlException {
+		final List<Role> roles = new ArrayList<Role>();
+		for (final Role role : user.getRoles()) {
+			if (role.getProjects().contains(projectId)) {
+				if (!isServerAdmin && role.canAdministrate(projectId)) {
+					throw new AccessControlException(Messages.AdminEmfStoreImpl_RemovePA_Violation_1
+						+ Messages.AdminEmfStoreImpl_RemovePA_Violation_2);
+				}
+				roles.add(role);
+			}
+		}
+		for (final Role role : roles) {
+			// the role stays even without projects: a project administrator may be allowed to share new ones
+			role.getProjects().remove(projectId);
+		}
+		return !roles.isEmpty();
+	}
+
+	private ACUser getUser(String name) throws ESUnknownUserException {
+		for (final ACUser user : getUsers()) {
+			if (user.getName().equals(name)) {
+				return user;
+			}
+		}
+		throw new ESUnknownUserException(MessageFormat.format(Messages.AdminEmfStoreImpl_Unknown_User, name));
 	}
 
 	/**
