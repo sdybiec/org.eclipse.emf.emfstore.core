@@ -30,6 +30,7 @@ import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.keys.KeyCheck;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -185,6 +186,11 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		final AbstractChangePackage localChangePackage = getProjectSpace().getLocalChangePackage();
 
 		setLogMessage(logMessage, localChangePackage);
+
+		if (leaseToken == null) {
+			// a sync has reported already
+			new KeyCheck(getProjectSpace()).report(getProgressMonitor());
+		}
 
 		ESWorkspaceProviderImpl.getObserverBus().notify(ESCommitObserver.class)
 			.inspectChanges(getProjectSpace().toAPI(), localChangePackage.toAPI(), getProgressMonitor());

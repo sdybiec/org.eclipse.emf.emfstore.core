@@ -10,6 +10,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.controller;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -24,6 +25,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.emf.emfstore.client.ESDuplicateKey;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESSyncOptions;
 import org.eclipse.emf.emfstore.client.ESSyncResult;
@@ -36,6 +38,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.keys.KeyCheck;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.server.lease.ProjectLease;
@@ -73,6 +76,8 @@ public class SyncController {
 	private final IProgressMonitor monitor;
 
 	private int incomingOperations;
+	private final KeyCheck keyCheck;
+	private List<ESDuplicateKey> duplicateKeys = Collections.emptyList();
 
 	/**
 	 * @param projectSpace the project to sync
@@ -83,6 +88,7 @@ public class SyncController {
 		this.projectSpace = projectSpace;
 		this.options = options == null ? new ESSyncOptions() : options;
 		this.monitor = monitor == null ? new NullProgressMonitor() : monitor;
+		keyCheck = new KeyCheck(projectSpace);
 	}
 
 	/**
@@ -139,7 +145,8 @@ public class SyncController {
 			}
 			try {
 				final int outgoing = attemptUnderLease();
-				return new ESSyncResult(projectSpace.getBaseVersion().toAPI(), incomingOperations, outgoing, attempt);
+				return new ESSyncResult(projectSpace.getBaseVersion().toAPI(), incomingOperations, outgoing, attempt,
+					duplicateKeys);
 			} catch (final ESLockTimeoutException e) {
 				lastFailure = e;
 			} catch (final ESLockExpiredException e) {
@@ -191,6 +198,8 @@ public class SyncController {
 		try {
 			ESWorkspaceProviderImpl.getObserverBus().notify(ESSyncObserver.class)
 				.beforeSyncCommit(projectSpace.toAPI(), monitor);
+			// after the repairs, so that it finds what is left
+			duplicateKeys = keyCheck.report(monitor);
 		} finally {
 			UndoHistory.exitServerCall();
 		}
@@ -198,7 +207,8 @@ public class SyncController {
 
 	private void update() throws ESException {
 		final ESUpdateCallback callback = options.getUpdateCallback();
-		new UpdateController(projectSpace, null, new CountingUpdateCallback(callback), monitor).execute();
+		new UpdateController(projectSpace, null, new CountingUpdateCallback(callback), monitor)
+			.setKeyCheck(keyCheck).execute();
 	}
 
 	/**

@@ -236,6 +236,15 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	ESSyncResult sync(ESSyncOptions options, IProgressMonitor monitor) throws ChangeConflictException, ESException;
 
 	/**
+	 * Finds all elements of this project that have the same key as another in the same list, see
+	 * {@link ESDuplicateKey}. Elements whose key attributes are all empty are left out. The project need not be shared.
+	 *
+	 * @return the duplicates; empty if there are none
+	 * @since 2.1
+	 */
+	List<ESDuplicateKey> findDuplicateKeys();
+
+	/**
 	 * Whether this project has been shared.
 	 *
 	 * @return {@code true}, if the project space has been shared, {@code false} otherwise

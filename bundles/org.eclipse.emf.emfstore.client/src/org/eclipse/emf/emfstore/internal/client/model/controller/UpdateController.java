@@ -32,6 +32,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.keys.KeyCheck;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
@@ -65,6 +66,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 
 	private final VersionSpec version;
 	private final ESUpdateCallback callback;
+	private KeyCheck keyCheck;
 
 	/**
 	 * Constructor.
@@ -97,6 +99,17 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		this.version = version;
 		this.callback = callback;
 		setProgressMonitor(progress);
+	}
+
+	/**
+	 * Lets the caller report duplicate keys instead of this update.
+	 *
+	 * @param check takes the changes the update applies
+	 * @return this controller
+	 */
+	public UpdateController setKeyCheck(KeyCheck check) {
+		keyCheck = check;
+		return this;
 	}
 
 	/**
@@ -239,6 +252,15 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		ESWorkspaceProviderImpl.getObserverBus()
 			.notify(ESUpdateObserver.class, true)
 			.updateCompleted(getProjectSpace().toAPI(), getProgressMonitor());
+
+		if (keyCheck != null) {
+			// the sync reports, before it commits
+			keyCheck.addIncoming(incomingChanges);
+		} else {
+			final KeyCheck ownCheck = new KeyCheck(getProjectSpace());
+			ownCheck.addIncoming(incomingChanges);
+			ownCheck.report(getProgressMonitor());
+		}
 
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Update completed", getProjectSpace(), version.getBranch(), //$NON-NLS-1$
 			getUsersession());

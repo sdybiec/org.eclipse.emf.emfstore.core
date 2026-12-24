@@ -1449,6 +1449,14 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	}
 
 	/**
+	 * @return whether an index makes {@link #findInverseCrossReferences(EObject)} fast; without one it searches the
+	 *         whole project
+	 */
+	public boolean hasInverseCrossReferenceCache() {
+		return crossReferenceAdapter != null;
+	}
+
+	/**
 	 * Returns the {@link ECrossReferenceAdapter}, if available.
 	 *
 	 * @param modelElement
