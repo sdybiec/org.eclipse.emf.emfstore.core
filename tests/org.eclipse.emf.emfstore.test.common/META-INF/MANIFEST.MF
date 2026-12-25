@@ -2,18 +2,18 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: Common Functionality for Tests
 Bundle-SymbolicName: org.eclipse.emf.emfstore.test.common;singleton:=true
-Bundle-Version: 2.1.1.qualifier
+Bundle-Version: 2.2.0.qualifier
 Bundle-Vendor: Eclipse Modeling Project
 Bundle-RequiredExecutionEnvironment: JavaSE-21
-Require-Bundle: org.eclipse.emf.emfstore.test.model;bundle-version="[2.1.1,3.0.0)";visibility:=reexport,
- org.eclipse.emf.emfstore.client;bundle-version="[2.1.1,3.0.0)";visibility:=reexport,
+Require-Bundle: org.eclipse.emf.emfstore.test.model;bundle-version="[2.2.0,3.0.0)";visibility:=reexport,
+ org.eclipse.emf.emfstore.client;bundle-version="[2.2.0,3.0.0)";visibility:=reexport,
  org.junit;bundle-version="[4.0.0,5.0.0)";visibility:=reexport,
- org.eclipse.emf.emfstore.examplemodel;bundle-version="[2.1.1,3.0.0)";visibility:=reexport,
- org.eclipse.emf.emfstore.test.model.edit;bundle-version="[2.1.1,3.0.0)";visibility:=reexport,
+ org.eclipse.emf.emfstore.examplemodel;bundle-version="[2.2.0,3.0.0)";visibility:=reexport,
+ org.eclipse.emf.emfstore.test.model.edit;bundle-version="[2.2.0,3.0.0)";visibility:=reexport,
  org.eclipse.core.resources;bundle-version="[3.8.1,4.0.0)"
-Export-Package: org.eclipse.emf.emfstore.client.test.common;version="2.1.1";x-friends:="org.eclipse.emf.emfstore.client.api.test",
- org.eclipse.emf.emfstore.client.test.common.builders;version="2.1.1";x-friends:="org.eclipse.emf.emfstore.server.test",
- org.eclipse.emf.emfstore.client.test.common.cases;version="2.1.1";
+Export-Package: org.eclipse.emf.emfstore.client.test.common;version="2.2.0";x-friends:="org.eclipse.emf.emfstore.client.api.test",
+ org.eclipse.emf.emfstore.client.test.common.builders;version="2.2.0";x-friends:="org.eclipse.emf.emfstore.server.test",
+ org.eclipse.emf.emfstore.client.test.common.cases;version="2.2.0";
   x-friends:="org.eclipse.emf.emfstore.client.api.test,
    org.eclipse.emf.emfstore.client.directory.test,
    org.eclipse.emf.emfstore.client.changetracking.test,
@@ -27,8 +27,8 @@ Export-Package: org.eclipse.emf.emfstore.client.test.common;version="2.1.1";x-fr
    org.eclipse.emf.emfstore.performance.test,
    org.eclipse.emf.emfstore.server.test,
    org.eclipse.emf.emfstore.ecore.test",
- org.eclipse.emf.emfstore.client.test.common.config;version="2.1.1";x-internal:=true,
- org.eclipse.emf.emfstore.client.test.common.dsl;version="2.1.1";
+ org.eclipse.emf.emfstore.client.test.common.config;version="2.2.0";x-internal:=true,
+ org.eclipse.emf.emfstore.client.test.common.dsl;version="2.2.0";
   x-friends:="org.eclipse.emf.emfstore.server.test,
    org.eclipse.emf.emfstore.test.common,
    org.eclipse.emf.emfstore.client.changetracking.test,
@@ -39,8 +39,8 @@ Export-Package: org.eclipse.emf.emfstore.client.test.common;version="2.1.1";x-fr
    org.eclipse.emf.emfstore.client.api.test,
    org.eclipse.emf.emfstore.client.ui.test,
    org.eclipse.emf.emfstore.ecore.test",
- org.eclipse.emf.emfstore.client.test.common.mocks;version="2.1.1";x-friends:="org.eclipse.emf.emfstore.server.test",
- org.eclipse.emf.emfstore.client.test.common.util;version="2.1.1";
+ org.eclipse.emf.emfstore.client.test.common.mocks;version="2.2.0";x-friends:="org.eclipse.emf.emfstore.server.test",
+ org.eclipse.emf.emfstore.client.test.common.util;version="2.2.0";
   x-friends:="org.eclipse.emf.emfstore.server.test,
    org.eclipse.emf.emfstore.client.directory.test,
    org.eclipse.emf.emfstore.client.changetracking.test,
