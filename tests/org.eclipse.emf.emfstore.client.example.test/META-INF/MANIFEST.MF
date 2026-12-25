@@ -2,12 +2,12 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: EMFStore API Test
 Bundle-SymbolicName: org.eclipse.emf.emfstore.client.example.test
-Bundle-Version: 2.0.0.qualifier
+Bundle-Version: 2.1.0.qualifier
 Bundle-RequiredExecutionEnvironment: JavaSE-21
-Require-Bundle: org.eclipse.emf.emfstore.example.merging;bundle-version="[2.0.0,3.0.0)",
- org.eclipse.emf.emfstore.example.helloworld;bundle-version="[2.0.0,3.0.0)",
- org.eclipse.emf.emfstore.client;bundle-version="[2.0.0,3.0.0)",
+Require-Bundle: org.eclipse.emf.emfstore.example.merging;bundle-version="[2.1.0,3.0.0)",
+ org.eclipse.emf.emfstore.example.helloworld;bundle-version="[2.1.0,3.0.0)",
+ org.eclipse.emf.emfstore.client;bundle-version="[2.1.0,3.0.0)",
  org.junit;bundle-version="[4.0.0,5.0.0)",
- org.eclipse.emf.emfstore.test.common;bundle-version="[2.0.0,3.0.0)"
+ org.eclipse.emf.emfstore.test.common;bundle-version="[2.1.0,3.0.0)"
 Export-Package: org.eclipse.emf.emfstore.client.example.test;version="
- 2.0.0";x-internal:=true
+ 2.1.0";x-internal:=true
