@@ -265,8 +265,6 @@ What to know:
 
 - **Steps that compute values** can't change the history, so it no longer leads to the upgraded states. The log names the
   versions. The newest version is right, but updating a copy of an older one fails with a checksum error; check it out again.
-- **Text in feature maps:** Cambium 2.1.1 to 2.3.1 can't copy feature maps that contain text or other attribute values. The
-  migration then fails and changes nothing.
 - **Memory:** a project is upgraded with its whole history in memory.
 
 The feature is under the Eclipse Public License 2.0, unlike the rest of EMFStore.
