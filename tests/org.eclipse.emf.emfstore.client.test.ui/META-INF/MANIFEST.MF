@@ -2,27 +2,27 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: EMFStore Client UI Tests
 Bundle-SymbolicName: org.eclipse.emf.emfstore.client.test.ui;singleton:=true
-Bundle-Version: 2.2.0.qualifier
+Bundle-Version: 2.2.1.qualifier
 Bundle-Vendor: Eclipse Modeling Project
 Bundle-Localization: plugin
 Bundle-RequiredExecutionEnvironment: JavaSE-21
-Require-Bundle: org.eclipse.emf.emfstore.client.test;bundle-version="[2.2.0,3.0.0)",
- org.eclipse.emf.emfstore.client.ui;bundle-version="[2.2.0,3.0.0)",
+Require-Bundle: org.eclipse.emf.emfstore.client.test;bundle-version="[2.2.1,3.0.0)",
+ org.eclipse.emf.emfstore.client.ui;bundle-version="[2.2.1,3.0.0)",
  org.eclipse.ui;bundle-version="[3.0.0,4.0.0)",
  org.eclipse.swtbot.eclipse.core;bundle-version="[2.1.0,5.0.0)",
  org.eclipse.swtbot.eclipse.finder;bundle-version="[2.1.0,5.0.0)",
  org.eclipse.swtbot.forms.finder;bundle-version="[2.1.0,5.0.0)",
  org.eclipse.swtbot.junit4_x;bundle-version="[2.1.0,5.0.0)",
- org.eclipse.emf.emfstore.test.common;bundle-version="[2.2.0,3.0.0)",
- org.eclipse.emf.emfstore.client;bundle-version="[2.2.0,3.0.0)",
+ org.eclipse.emf.emfstore.test.common;bundle-version="[2.2.1,3.0.0)",
+ org.eclipse.emf.emfstore.client;bundle-version="[2.2.1,3.0.0)",
  org.eclipse.core.expressions;bundle-version="3.4.401",
- org.eclipse.emf.emfstore.client.ui.admin;bundle-version="[2.2.0,3.0.0)",
- org.eclipse.emf.emfstore.server.admin;bundle-version="[2.2.0,3.0.0)"
+ org.eclipse.emf.emfstore.client.ui.admin;bundle-version="[2.2.1,3.0.0)",
+ org.eclipse.emf.emfstore.server.admin;bundle-version="[2.2.1,3.0.0)"
 Bundle-ActivationPolicy: lazy
 Bundle-Activator: org.eclipse.emf.emfstore.client.test.ui.Activator
 Bundle-ClassPath: .
-Export-Package: org.eclipse.emf.emfstore.client.test.ui;version="2.2.0";x-internal:=true,org.eclipse.emf.emfstore.client.test.ui.conflictd
- etection;version="2.2.0";x-internal:=true,org.eclipse.emf.emfstore.c
- lient.test.ui.controllers;version="2.2.0";x-internal:=true,org.eclip
- se.emf.emfstore.client.test.ui.testers;version="2.2.0",
- org.eclipse.emf.emfstore.client.test.ui.views;version="2.2.0";x-internal:=true
+Export-Package: org.eclipse.emf.emfstore.client.test.ui;version="2.2.1";x-internal:=true,org.eclipse.emf.emfstore.client.test.ui.conflictd
+ etection;version="2.2.1";x-internal:=true,org.eclipse.emf.emfstore.c
+ lient.test.ui.controllers;version="2.2.1";x-internal:=true,org.eclip
+ se.emf.emfstore.client.test.ui.testers;version="2.2.1",
+ org.eclipse.emf.emfstore.client.test.ui.views;version="2.2.1";x-internal:=true
