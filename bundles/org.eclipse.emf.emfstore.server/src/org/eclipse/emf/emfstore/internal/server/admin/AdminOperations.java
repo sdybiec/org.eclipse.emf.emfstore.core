@@ -68,6 +68,8 @@ class AdminOperations {
 	private final AuditLog audit;
 	private final Backups backups;
 	private final Path home;
+	private final Trash trash;
+	private final StoredProjects storedProjects;
 	private final Instant started = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
 	// BEGIN COMPLEX CODE
@@ -81,6 +83,8 @@ class AdminOperations {
 		this.home = home;
 		accessControl = controller.getAccessControl();
 		serverSpace = controller.getServerSpace();
+		trash = new Trash(home, serverSpace);
+		storedProjects = new StoredProjects(home, serverSpace, backups, trash, leases);
 	}
 
 	/**
@@ -107,6 +111,8 @@ class AdminOperations {
 			return backups.list();
 		case "/admin/storage": //$NON-NLS-1$
 			return new StorageReport(home, serverSpace).create(backups.getBytes());
+		case "/admin/trash": //$NON-NLS-1$
+			return trash.list();
 		case "/admin/audit": //$NON-NLS-1$
 			return audit.latest(Math.min(limit, MAX_AUDIT));
 		default:
@@ -142,6 +148,17 @@ class AdminOperations {
 			return Json.object("released", body.get("project")); //$NON-NLS-1$ //$NON-NLS-2$
 		case "/admin/history/trim": //$NON-NLS-1$
 			return trimHistory(body);
+		case "/admin/trash/restore": //$NON-NLS-1$
+			final String entry = text(body, "entry"); //$NON-NLS-1$
+			return StoredProjects.runAlone(() -> trash.restore(entry));
+		case "/admin/trash/purge": //$NON-NLS-1$
+			// everything has to be asked for on purpose
+			return Json.object("deleted", trash.purge(flag(body, "all") ? null : text(body, "entry"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "/admin/projects/restore": //$NON-NLS-1$
+			return storedProjects.restore(text(body, "backup"), text(body, "project"), flag(body, "copy"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				optional(body, "name"), flag(body, "force")); //$NON-NLS-1$ //$NON-NLS-2$
+		case "/admin/check": //$NON-NLS-1$
+			return storedProjects.check(optional(body, "project"), optional(body, "backup")); //$NON-NLS-1$ //$NON-NLS-2$
 		case "/admin/shutdown": //$NON-NLS-1$
 			return shutdown(waitSeconds(body));
 		case "/admin/users/create": //$NON-NLS-1$
@@ -166,6 +183,10 @@ class AdminOperations {
 			throw new AdminException(BAD_REQUEST, "The argument " + name + " is missing."); //$NON-NLS-1$ //$NON-NLS-2$
 		}
 		return (String) value;
+	}
+
+	private static String optional(Map<String, Object> body, String name) throws AdminException {
+		return body.get(name) == null ? null : text(body, name);
 	}
 
 	private static Long number(Map<String, Object> body, String name) throws AdminException {
@@ -199,7 +220,7 @@ class AdminOperations {
 		status.put("home", home); //$NON-NLS-1$
 		status.put("started", started); //$NON-NLS-1$
 		status.put("uptimeSeconds", getUptime().toSeconds()); //$NON-NLS-1$
-		status.put("acceptsChanges", calls.getMaintenance() == null); //$NON-NLS-1$
+		status.put("acceptsChanges", calls.getMaintenance() == null && !calls.isDiskFull()); //$NON-NLS-1$
 		status.put("maintenance", calls.getMaintenance()); //$NON-NLS-1$
 		status.put("changesRunning", calls.getChanging()); //$NON-NLS-1$
 		synchronized (MonitorProvider.getInstance().getMonitor()) {
@@ -212,6 +233,7 @@ class AdminOperations {
 		status.put("memoryUsedBytes", runtime.totalMemory() - runtime.freeMemory()); //$NON-NLS-1$
 		status.put("memoryMaxBytes", runtime.maxMemory()); //$NON-NLS-1$
 		status.put("diskFreeBytes", Files.getFileStore(home).getUsableSpace()); //$NON-NLS-1$
+		status.put("diskMinFreeBytes", DiskSpace.getMinimum()); //$NON-NLS-1$
 		status.put("lastBackup", backups.getLatest()); //$NON-NLS-1$
 		status.put("passwords", getPolicy()); //$NON-NLS-1$
 		return status;

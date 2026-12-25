@@ -36,7 +36,7 @@ import org.eclipse.emf.emfstore.internal.server.storage.XMIServerURIConverter;
  */
 final class ClientPositions {
 
-	private static final String FILE = "clients.json"; //$NON-NLS-1$
+	static final String FILE = "clients.json"; //$NON-NLS-1$
 	private static final String USERS = "users"; //$NON-NLS-1$
 	private static final String VERSION = "version"; //$NON-NLS-1$
 

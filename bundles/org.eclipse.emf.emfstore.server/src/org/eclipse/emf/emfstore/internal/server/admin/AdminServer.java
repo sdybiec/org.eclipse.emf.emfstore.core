@@ -401,6 +401,9 @@ public final class AdminServer {
 			case "/healthz": //$NON-NLS-1$
 				return write(response, callback, HttpStatus.OK_200, Json.object("healthy", true)); //$NON-NLS-1$
 			case "/readyz": //$NON-NLS-1$
+				if (ServerCalls.getInstance().isDiskFull()) {
+					return refuse(response, callback, HttpStatus.SERVICE_UNAVAILABLE_503, "The disk is almost full."); //$NON-NLS-1$
+				}
 				return ServerCalls.getInstance().getMaintenance() == null
 					? write(response, callback, HttpStatus.OK_200, Json.object("ready", true)) //$NON-NLS-1$
 					: refuse(response, callback, HttpStatus.SERVICE_UNAVAILABLE_503,

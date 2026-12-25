@@ -11,9 +11,9 @@
 package org.eclipse.emf.emfstore.server.exceptions;
 
 /**
- * Thrown when a commit is refused because the server's content of the base version differs from what the local project
- * was based on. Usually only one of them was upgraded to a new version of the model. Nothing was stored, and the local
- * project keeps its changes.
+ * Thrown when a commit or an update is refused because the server's content of the base version differs from what the local
+ * project was based on. Either only one of them was upgraded to a new version of the model, or an older state of the project
+ * was restored on the server. Nothing was changed, and the local project keeps its changes.
  *
  * @since 2.2
  */

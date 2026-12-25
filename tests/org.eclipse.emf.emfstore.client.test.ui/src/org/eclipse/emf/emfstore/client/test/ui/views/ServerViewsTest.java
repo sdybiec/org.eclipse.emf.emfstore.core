@@ -383,6 +383,30 @@ public class ServerViewsTest {
 		awaitMessage("The history of Shared is trimmed. That freed ");
 	}
 
+	/**
+	 * A deleted project comes back.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void restoresADeletedProject() throws Exception {
+		final SWTBotView view = administer();
+		assertEquals(0, tab("Deleted projects").rowCount());
+		ESWorkspaceProviderImpl.getInstance().getConnectionManager().deleteProject(
+			((ESUsersessionImpl) session).toInternalAPI().getSessionId(),
+			((ESLocalProjectImpl) ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().get(0))
+				.toInternalAPI().getProjectId(),
+			true);
+		click(view, "Refresh");
+		await("not in the trash", () -> tab("Deleted projects").rowCount() == 1);
+		assertEquals("Shared", tab("Deleted projects").cell(0, 0));
+		tab("Deleted projects").select(0);
+		view.bot().button("Restore Project...").click();
+		bot.shell("Server Administration").bot().button("OK").click();
+		awaitMessage("Shared is on the server again.");
+		assertEquals(0, tab("Deleted projects").rowCount());
+	}
+
 	/** A client that is stuck loses its lease. */
 	@Test
 	public void releasesALease() throws Exception {

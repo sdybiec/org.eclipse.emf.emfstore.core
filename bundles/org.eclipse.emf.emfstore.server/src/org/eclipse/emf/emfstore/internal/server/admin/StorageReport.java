@@ -50,6 +50,7 @@ final class StorageReport {
 	private final ServerSpace serverSpace;
 	private final Map<String, Sizes> projects = new LinkedHashMap<String, Sizes>();
 	private long used;
+	private long trash;
 
 	StorageReport(Path home, ServerSpace serverSpace) {
 		this.home = home;
@@ -84,13 +85,14 @@ final class StorageReport {
 					throw ex;
 				}
 			});
-		return Json.object("usedBytes", used, "backupsBytes", backupsBytes, //$NON-NLS-1$ //$NON-NLS-2$
+		return Json.object("usedBytes", used, "trashBytes", trash, "backupsBytes", backupsBytes, //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 			"diskFreeBytes", Files.getFileStore(home).getUsableSpace(), "projects", getProjects()); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 
 	private void count(Path file, long size) {
 		used += size;
 		final String folder = file.getName(0).toString();
+		trash += folder.equals(Trash.FOLDER) ? size : 0;
 		if (file.getNameCount() < 2 || !folder.startsWith(XMIServerURIConverter.FILE_PREFIX_PROJECTFOLDER)) {
 			return;
 		}

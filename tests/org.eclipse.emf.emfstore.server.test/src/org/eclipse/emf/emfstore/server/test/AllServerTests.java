@@ -44,6 +44,7 @@ import org.junit.runners.Suite;
 	ServerAdministrationTest.class,
 	MigrationTest.class,
 	AdministrationInterfaceTest.class,
+	DataProtectionTest.class,
 	JsonTest.class,
 	ChangeCertificationTest.class,
 	ChecksumTest.class,

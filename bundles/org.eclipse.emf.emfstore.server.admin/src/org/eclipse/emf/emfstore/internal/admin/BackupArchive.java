@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -120,7 +121,26 @@ public final class BackupArchive {
 	 */
 	public static Map<String, Object> verify(Path archive) throws IOException {
 		try (ZipFile zip = open(archive)) {
-			return verify(zip, null);
+			return verify(zip, null, all());
+		}
+	}
+
+	private static Predicate<String> all() {
+		return name -> true;
+	}
+
+	/**
+	 * Copies some of the files of a backup into a folder. All of them are checked.
+	 *
+	 * @param archive the backup
+	 * @param folder an existing folder
+	 * @param wanted decides by the name, with slashes, what is copied
+	 * @return the manifest
+	 * @throws IOException if the backup is damaged; then the folder may have some of the files
+	 */
+	public static Map<String, Object> extract(Path archive, Path folder, Predicate<String> wanted) throws IOException {
+		try (ZipFile zip = open(archive)) {
+			return verify(zip, folder.toAbsolutePath().normalize(), wanted);
 		}
 	}
 
@@ -144,12 +164,12 @@ public final class BackupArchive {
 		}
 		try (ZipFile zip = open(archive)) {
 			// first without writing anything
-			verify(zip, null);
+			verify(zip, null, all());
 			final boolean existed = Files.exists(target);
 			Files.createDirectories(target);
 			restrict(target, true);
 			try {
-				return verify(zip, target);
+				return verify(zip, target, all());
 			} catch (final IOException ex) {
 				clear(target, !existed);
 				throw ex;
@@ -168,7 +188,8 @@ public final class BackupArchive {
 		}
 	}
 
-	private static Map<String, Object> verify(ZipFile zip, Path target) throws IOException {
+	private static Map<String, Object> verify(ZipFile zip, Path target, Predicate<String> wanted)
+		throws IOException {
 		final ZipEntry manifestEntry = zip.getEntry(MANIFEST);
 		if (manifestEntry == null) {
 			throw new IOException(zip.getName() + " is not a backup of an EMFStore server."); //$NON-NLS-1$
@@ -196,7 +217,7 @@ public final class BackupArchive {
 			}
 			final Map<String, Object> actual;
 			try (InputStream in = zip.getInputStream(entry);
-				OutputStream out = target == null ? OutputStream.nullOutputStream()
+				OutputStream out = target == null || !wanted.test(name.toString()) ? OutputStream.nullOutputStream()
 					: create(target, name.toString())) {
 				actual = copy(name.toString(), in, out);
 			}

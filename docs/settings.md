@@ -62,6 +62,8 @@ rights of project administrators.
 | `emfstore.admin.address` | `127.0.0.1` | The address it listens on. `0.0.0.0` lets other machines in. |
 | `emfstore.admin.operators` | none | Users, separated by commas, who may operate the server but not change users. |
 | `emfstore.admin.backup.folder` | `backups` in the server's folder | Where backups are stored. |
+| `emfstore.trash.keepDays` | `30` | How many days a deleted project can be [restored](administration.md#deleted-projects). `0` deletes projects at once; what a restore replaces is kept until you purge it. |
+| `emfstore.disk.minFree` | `100` | With less free space, in megabytes, the server [refuses changes](administration.md#a-full-disk). `0` turns that off. |
 | `emfstore.shutdown.wait` | `5000` | How many milliseconds a server that is told to stop waits for running changes. |
 | `emfstore.keystore.alias`, `emfstore.keystore.password` | set by the server | The key in `emfstoreServer.keystore`. |
 

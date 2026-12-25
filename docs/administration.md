@@ -50,6 +50,9 @@ isn't `~/.emfstore/server/profiles/default`, name it with `--home FOLDER` or the
 | `verify FILE`, `restore FILE --home FOLDER` | checks or restores a backup, without a server |
 | `storage` | shows what takes up space, for each project |
 | `history-trim PROJECT-ID\|all [--keep-days DAYS] [--keep-versions COUNT] [--force] [--yes]` | deletes the content of old versions |
+| `check [PROJECT-ID\|all] [--backup NAME\|latest]` | reads every version of the projects on the server or in a backup; exit code 1 if something is damaged |
+| `project-restore NAME\|latest PROJECT-ID [--copy] [--name TEXT] [--force]` | brings one project back from a backup, while the server runs |
+| `trash`, `trash-restore ENTRY`, `trash-purge ENTRY\|all` | lists deleted projects, brings one back, or deletes it for good |
 | `maintenance on [--message TEXT] [--wait SECONDS]`, `maintenance off` | refuses changes for a while |
 | `session-end ID` | ends a session |
 | `lease-release PROJECT-ID` | takes the lease from a client that is stuck. Its sync fails and can be repeated |
@@ -84,9 +87,9 @@ add and remove servers, check out, create and delete projects, export the histor
 for a password by itself; double-click a server to log in.
 
 **Server Administration** opens with *Administer Server* in the context menu of a server you are logged in to. It shows what
-`status`, `projects`, `users`, `sessions`, `leases`, `storage`, `backups` and `audit` show, and can make a backup, start and end
-maintenance, end a session, release a lease and trim a project's history. It uses your login, so you need no second password, but you have to be an
-administrator or operator of the server. Restoring a backup, stopping the server, and trimming with `--force` or a
+`status`, `projects`, `users`, `sessions`, `leases`, `storage`, `backups`, `trash` and `audit` show, and can make a backup, start
+and end maintenance, end a session, release a lease, trim a project's history and restore a deleted project. It uses your login, so you need no second password, but you have to be an
+administrator or operator of the server. Restoring from a backup, checking the data, purging the trash, stopping the server, and trimming with `--force` or a
 number of versions are only in the command line.
 
 The view expects the interface on port 8090 of the server. By default only the server's machine reaches that port. Either open
@@ -120,7 +123,8 @@ java -jar org.eclipse.emf.emfstore.server.admin_*.jar backup --keep 14
 
 This works while clients sync. Changes wait while the server copies its files, and the answer says for how long. The zip file
 is made afterwards. It contains the server's whole folder: projects, history, attachments, users, configuration and the
-server's key. While it is made, the server needs free space for a second copy of its data.
+server's key. While it is made, the server needs free space for a second copy of its data. If there is too little, the command
+refuses.
 
 Backups are stored in the folder `backups` in the server's folder, so set `emfstore.admin.backup.folder` to another disk, or
 copy them elsewhere. Keep them as safe as the server.
@@ -145,6 +149,71 @@ To restore:
 
 **Clients after a restore.** Commits made after the backup are gone from the server. A client that already has a later version
 than the server can't go on with its copy. Save what is needed from it and check the project out again.
+
+### One project
+
+If only one project has to go back, the others and their users needn't notice:
+
+```bash
+java -jar org.eclipse.emf.emfstore.server.admin_*.jar project-restore latest PROJECT-ID
+```
+
+Instead of `latest`, name a backup that `backups` shows. The server checks the backup and that every version of the project can
+be read, and then replaces the project while it runs. The state from before goes to the [trash](#deleted-projects), so this can
+be undone. Roles stay as they are. If the server doesn't have the project any more, it comes back with the roles from the
+backup, for users and groups that still exist.
+
+- **With `--copy`** it becomes another project, with a new id and the name you give with `--name`. That is the way to look
+  something up without disturbing anybody. Only server administrators have access to the copy until you give others a role.
+- **With `--force`** the project is restored although parts of it are damaged.
+
+The answer has a `warning` with the users who have a later version than the restored one. They must check the project out
+again. EMFStore refuses updates and commits of their old copies with an `ESDifferentBaseVersionException` or another error, and
+the copies keep their changes.
+
+The backup must be from the same version of your application's model.
+
+### Checking the data
+
+```bash
+java -jar org.eclipse.emf.emfstore.server.admin_*.jar check
+java -jar org.eclipse.emf.emfstore.server.admin_*.jar check --backup latest
+```
+
+`verify` says whether a backup is complete. `check` says whether the projects in it, or on the server, make sense: it starts with
+the first version of each project, applies the changes of every later one, and compares the results with the stored checksums and
+states. The exit code is 1 if something is wrong, and `problems` names the versions. The log has the details.
+
+It runs on copies, one project at a time, so commits only wait while the files of one project are copied. It can take long for
+large projects with many versions; run it at night, for example once a week. It doesn't look into attachments. If the
+server is told not to compute checksums, it only finds what can't be read.
+
+If a version on the server is damaged, check your backups. The latest one in which the project is healthy is the one to
+[restore](#one-project).
+
+## Deleted projects
+
+A deleted project goes to the trash, the folder `trash` in the server's folder, and stays there for 30 days
+(`emfstore.trash.keepDays`):
+
+- `trash` lists what can be restored, until when, and how large it is.
+- `trash-restore ENTRY` brings a project back with its history, attachments, and the roles of users and groups that still exist.
+  Local copies go on as if nothing had happened.
+- `trash-purge ENTRY` or `trash-purge all` deletes it for good and frees the space.
+
+Deleting a project therefore frees no space at once. Purge it if you need the space, or if the data must not be kept. It
+is still in your backups then.
+
+Upgrading stored models leaves out the trash. Restore what you still need before.
+
+## A full disk
+
+With less than 100 MB of free space (`emfstore.disk.minFree`), the server refuses changes, with the same exception as in
+[maintenance](#maintenance-and-stopping) and a message that names the reason. Clients can still read, delete projects, and
+finish a sync that has begun. `/readyz` answers with 503, and `status` shows `acceptsChanges: false`. The server accepts changes
+again as soon as there is enough space.
+
+To get space, delete old backups or move them to another disk, purge the trash, and [trim the history](#storage-and-history).
 
 ## Upgrading stored models
 
@@ -186,7 +255,7 @@ A server with a database can't be migrated this way.
 ## Storage and history
 
 `storage` lists the projects by size: their stored project states, their changes and their attachments. It also shows projects
-that were deleted without their attachments, the size of all backups, and the free disk space.
+that were deleted without their attachments, the size of the trash and of all backups, and the free disk space.
 
 The server keeps every version, so a project only grows. `history-trim` deletes the content of old versions:
 
@@ -248,12 +317,12 @@ save when it starts.
 | Path | Answer |
 |---|---|
 | `/healthz` | status 200 while the server runs |
-| `/readyz` | status 200 if the server accepts changes, 503 in maintenance |
+| `/readyz` | status 200 if the server accepts changes, 503 in maintenance or if the disk is almost full |
 | `/metrics` | numbers in the format of Prometheus: calls, errors and durations, sessions, leases, memory, free disk space and the time of the latest backup |
 
 They need no password and contain no names of users, projects or models.
 
-Worth an alarm: `emfstore_disk_free_bytes` getting low, `emfstore_last_backup_timestamp_seconds` getting old,
+Worth an alarm: `emfstore_disk_free_bytes` getting close to `emfstore_disk_min_free_bytes`, `emfstore_last_backup_timestamp_seconds` getting old,
 `emfstore_leases_waiting` staying above zero, and `emfstore_calls_failed_total` rising quickly.
 
 ## The audit log
@@ -315,7 +384,7 @@ readiness check out if they should.
 ## The interface itself
 
 Requests go to `/admin/...` with the header `Authorization`: `Bearer` with the token from `admin.json`, `Basic` with a name
-and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `sessions`, `leases`, `storage`, `backups` and `audit?limit=N`. `POST` with
+and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `sessions`, `leases`, `storage`, `backups`, `trash` and `audit?limit=N`. `POST` with
 `Content-Type: application/json` changes something:
 
 | Path | Body |
@@ -323,6 +392,10 @@ and password, or `Session` with the id of a client's session. `GET` reads `statu
 | `/admin/maintenance` | `{"on": true, "message": "...", "wait": 30}` |
 | `/admin/backups` | `{"keep": 14}` |
 | `/admin/history/trim` | `{"project": "...", "keepDays": 90, "keepVersions": 100, "force": false, "run": true}`; `"all": true` instead of a project; without `run` it only tells |
+| `/admin/check` | `{"project": "...", "backup": "latest"}`; both can be left out |
+| `/admin/projects/restore` | `{"backup": "latest", "project": "...", "copy": false, "name": "...", "force": false}` |
+| `/admin/trash/restore` | `{"entry": "..."}` |
+| `/admin/trash/purge` | `{"entry": "..."}` or `{"all": true}` |
 | `/admin/sessions/end` | `{"session": "..."}` |
 | `/admin/leases/release` | `{"project": "..."}` |
 | `/admin/shutdown` | `{"wait": 30}` |

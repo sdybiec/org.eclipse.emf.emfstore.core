@@ -18,10 +18,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeFalse;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,10 +27,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -43,7 +39,6 @@ import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESProjectRole;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
-import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Add;
@@ -53,197 +48,23 @@ import org.eclipse.emf.emfstore.internal.admin.AdminCli;
 import org.eclipse.emf.emfstore.internal.admin.AdminClient;
 import org.eclipse.emf.emfstore.internal.admin.BackupArchive;
 import org.eclipse.emf.emfstore.internal.admin.Json;
-import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AdminConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpAdminConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
-import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
-import org.eclipse.emf.emfstore.internal.common.CommonUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
-import org.eclipse.emf.emfstore.internal.server.PropertiesFile;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
-import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerMaintenanceException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUnknownUserException;
 import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
-import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
-import org.junit.After;
-import org.junit.Before;
 import org.junit.Test;
 
 /**
  * The administration interface and its command line, against a real server on disk.
  */
-public class AdministrationInterfaceTest {
-
-	private static final String PASSWORD = "her password";
-
-	private ConnectionManager oldConnection;
-	private AdminConnectionManager oldAdminConnection;
-	private ESServer server;
-	private ESUsersession admin;
-	private final Map<String, String> environment = new HashMap<String, String>();
-	private String output;
-	private String errors;
-	private Path temp;
-
-	private static File home() {
-		return new File(ServerConfiguration.getServerHome());
-	}
-
-	private static File passwordFile() {
-		return new File(ServerConfiguration.getConfDirectory(), "initial-super-user-password.txt");
-	}
-
-	private static void deleteServer() throws IOException {
-		new File(ServerConfiguration.getServerKeyStorePath()).delete();
-		ServerKeyStoreManager.getCertificateFile().delete();
-		new File(ServerConfiguration.getConfFile()).delete();
-		passwordFile().delete();
-		for (final File file : home().listFiles()) {
-			if (file.getName().startsWith("project-") || file.getName().startsWith("storage.uss")
-				|| "audit".equals(file.getName()) || "backups".equals(file.getName())) {
-				FileUtils.forceDelete(file);
-			}
-		}
-		ServerConfiguration.setProperties(new java.util.Properties(), false);
-		ServerKeyStoreManager.getInstance().unloadKeyStore();
-	}
-
-	/** Starts a new server with an administration interface. */
-	@Before
-	public void before() throws Exception {
-		CommonUtil.setTesting(true);
-		ServerUtil.stopServer();
-		deleteServer();
-		System.setProperty(ServerConfiguration.ADMIN_PORT, "0");
-		final ESWorkspaceProviderImpl workspace = ESWorkspaceProviderImpl.getInstance();
-		oldConnection = workspace.getConnectionManager();
-		oldAdminConnection = workspace.getAdminConnectionManager();
-		workspace.setConnectionManager(new HttpConnectionManager());
-		workspace.setAdminConnectionManager(new HttpAdminConnectionManager());
-		temp = Files.createTempDirectory("emfstore-admin");
-		start();
-	}
-
-	/** Leaves nothing for other tests. */
-	@After
-	public void after() throws Exception {
-		for (final ESLocalProject project : new ArrayList<ESLocalProject>(
-			ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects())) {
-			project.delete(new NullProgressMonitor());
-		}
-		ESWorkspaceProviderImpl.getInstance().setConnectionManager(oldConnection);
-		ESWorkspaceProviderImpl.getInstance().setAdminConnectionManager(oldAdminConnection);
-		ServerUtil.stopServer();
-		System.clearProperty(ServerConfiguration.ADMIN_PORT);
-		deleteServer();
-		FileUtils.deleteDirectory(temp.toFile());
-	}
-
-	private void start() throws Exception {
-		server = ESServer.FACTORY.createAndStartLocalServer();
-		admin = server.login(ServerUtil.superUser(),
-			new String(Files.readAllBytes(passwordFile().toPath()), StandardCharsets.US_ASCII).trim());
-	}
-
-	private void restartWith(String property, String value) throws Exception {
-		ServerUtil.stopServer();
-		PropertiesFile.update(new File(ServerConfiguration.getConfFile()), Collections.singletonMap(property, value));
-		start();
-	}
-
-	private int run(String... arguments) {
-		final ByteArrayOutputStream out = new ByteArrayOutputStream();
-		final ByteArrayOutputStream err = new ByteArrayOutputStream();
-		try {
-			return AdminCli.run(new PrintStream(out, true, StandardCharsets.UTF_8),
-				new PrintStream(err, true, StandardCharsets.UTF_8), environment, arguments);
-		} finally {
-			output = out.toString(StandardCharsets.UTF_8);
-			errors = err.toString(StandardCharsets.UTF_8);
-		}
-	}
-
-	private Object cli(String... arguments) {
-		final List<String> all = new ArrayList<String>(List.of(arguments));
-		all.addAll(List.of("--json", "--home", home().getPath()));
-		final int code = run(all.toArray(new String[0]));
-		assertEquals(errors, AdminCli.OK, code);
-		return Json.parse(output);
-	}
-
-	@SuppressWarnings("unchecked")
-	private Map<String, Object> object(String... arguments) {
-		return (Map<String, Object>) cli(arguments);
-	}
-
-	@SuppressWarnings("unchecked")
-	private List<Map<String, Object>> list(String... arguments) {
-		return (List<Map<String, Object>>) cli(arguments);
-	}
-
-	private void refused(String expected, String... arguments) {
-		final List<String> all = new ArrayList<String>(List.of(arguments));
-		all.addAll(List.of("--home", home().getPath()));
-		assertEquals(AdminCli.FAILED, run(all.toArray(new String[0])));
-		assertTrue(errors, errors.contains(expected));
-	}
-
-	private ESLocalProject share(String name) throws ESException {
-		final ESLocalProject project = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject(name);
-		project.shareProject(admin, new NullProgressMonitor());
-		return project;
-	}
-
-	private static void commitElement(ESLocalProject project) throws ESException {
-		Add.toProject(project, Create.testElement());
-		project.commit(new NullProgressMonitor());
-	}
-
-	private static ProjectId projectId(ESLocalProject project) {
-		return ((ESLocalProjectImpl) project).toInternalAPI().getProjectId();
-	}
-
-	private static SessionId id(ESUsersession session) {
-		return ((ESUsersessionImpl) session).toInternalAPI().getSessionId();
-	}
-
-	private static ConnectionManager connection() {
-		return ESWorkspaceProviderImpl.getInstance().getConnectionManager();
-	}
-
-	private void createAlice() throws Exception {
-		restartWith(ServerConfiguration.AUTHENTICATION_POLICY, "model");
-		environment.put("EMFSTORE_NEW_PASSWORD", PASSWORD);
-		assertEquals(Boolean.TRUE, object("user-create", "alice").get("canLogIn"));
-	}
-
-	private Map<String, Object> access() throws IOException {
-		return Json.parseObject(Files.readString(home().toPath().resolve(AdminClient.ACCESS_FILE)));
-	}
-
-	private AdminClient as(String user, String password) throws IOException {
-		return AdminClient.remote((String) access().get("url"), (String) access().get("certificate"), user,
-			password.toCharArray());
-	}
-
-	private static void assertRefused(int status, Callable<?> call) throws Exception {
-		try {
-			call.call();
-			fail("accepted");
-		} catch (final AdminClient.Refused ex) {
-			assertEquals(ex.getMessage(), status, ex.getStatus());
-		}
-	}
+public class AdministrationInterfaceTest extends AbstractAdministrationTest {
 
 	// ---- looking
 
@@ -855,53 +676,6 @@ public class AdministrationInterfaceTest {
 	}
 
 	// ---- storage and history
-
-	private ESRemoteProject remote() throws ESException {
-		final List<ESRemoteProject> projects = server.getRemoteProjects(admin);
-		assertEquals(1, projects.size());
-		return projects.get(0);
-	}
-
-	/* each version of the test projects has as many elements as its number says */
-	private void assertComplete(int version) throws ESException, IOException {
-		assertComplete(ESVersionSpec.FACTORY.createPRIMARY(version), version);
-	}
-
-	private void assertComplete(ESPrimaryVersionSpec version, int elements) throws ESException, IOException {
-		final ESLocalProject checkout = remote().checkout("version " + elements, admin, version,
-			new NullProgressMonitor());
-		assertEquals(elements, checkout.getModelElements().size());
-		checkout.delete(new NullProgressMonitor());
-	}
-
-	private void assertTrimmed(int version) throws ESException, IOException {
-		try {
-			assertComplete(version);
-			fail("version " + version + " is still there");
-		} catch (final ESHistoryTrimmedException ex) {
-			assertTrue(ex.getMessage(), ex.getMessage().contains("checked out again"));
-		}
-	}
-
-	@SuppressWarnings("unchecked")
-	private Map<String, Object> trim(String... arguments) {
-		final List<String> all = new ArrayList<String>(List.of("history-trim", "all"));
-		all.addAll(List.of(arguments));
-		return ((List<Map<String, Object>>) object(all.toArray(new String[0])).get("projects")).get(0);
-	}
-
-	@SuppressWarnings("unchecked")
-	private Map<String, Object> storage() {
-		return ((List<Map<String, Object>>) object("storage").get("projects")).get(0);
-	}
-
-	private ESLocalProject shareWithVersions(int count) throws ESException {
-		final ESLocalProject project = share("trimmed");
-		for (int i = 0; i < count; i++) {
-			commitElement(project);
-		}
-		return project;
-	}
 
 	/**
 	 * The report counts every file once, and tells which project it belongs to.
