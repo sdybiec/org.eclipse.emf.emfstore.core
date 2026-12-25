@@ -63,6 +63,7 @@ import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.auth.ESMethod;
 import org.eclipse.emf.emfstore.server.auth.ESMethod.MethodId;
 import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
+import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.ESUser;
@@ -372,6 +373,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 				throw new InvalidVersionSpecException(
 					Messages.VersionSubInterfaceImpl_InvalidBranchOrVersion);
 			}
+			checkSameBaseVersion(baseVersionSpec, baseVersion);
 
 			// defined here fore scoping reasons
 			Version newVersion = null;
@@ -440,6 +442,30 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 				Messages.VersionSubInterfaceImpl_TotalTimeForCommit + (System.currentTimeMillis() - currentTimeMillis));
 			return newVersion.getPrimarySpec();
 		}
+	}
+
+	/**
+	 * Refuses changes to other content than the server has for their base version, which would mix two versions of the
+	 * model in one project. A client sends back the checksum it got with the base version, or worked out when it
+	 * upgraded its copy. The first version of a project has none until it is upgraded.
+	 */
+	private void checkSameBaseVersion(PrimaryVersionSpec sent, Version baseVersion) throws ESException {
+		final long client = sent.getProjectStateChecksum();
+		final long server = baseVersion.getPrimarySpec().getProjectStateChecksum();
+		if (client == server || client == ModelUtil.NO_CHECKSUM || server == ModelUtil.NO_CHECKSUM
+			|| client == 0 && sent.getIdentifier() != 0) {
+			return;
+		}
+		try {
+			if (server == 0 && client == ModelUtil.computeChecksum(
+				getSubInterface(ProjectSubInterfaceImpl.class).getProject(baseVersion))) {
+				return;
+			}
+		} catch (final SerializationException ex) {
+			throw new ESException(ex.getMessage(), ex);
+		}
+		throw new ESDifferentBaseVersionException(
+			MessageFormat.format(Messages.VersionSubInterfaceImpl_DifferentBaseVersion, sent.getIdentifier()));
 	}
 
 	private static void commit(AtomicFileGroup files) throws FatalESException {

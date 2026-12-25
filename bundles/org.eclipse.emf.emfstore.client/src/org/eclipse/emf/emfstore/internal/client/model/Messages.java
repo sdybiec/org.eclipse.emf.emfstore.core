@@ -23,7 +23,6 @@ public final class Messages extends NLS {
 	private static final String BUNDLE_NAME = "org.eclipse.emf.emfstore.internal.client.model.messages"; //$NON-NLS-1$
 	public static String ESWorkspaceProviderImpl_Create_Workspace_Failed;
 	public static String ESWorkspaceProviderImpl_Migration_Failed;
-	public static String ESWorkspaceProviderImpl_Migration_Of_Project_Failed;
 	public static String ESWorkspaceProviderImpl_ModelElement_Has_No_Project;
 	public static String ESWorkspaceProviderImpl_ModelElement_Is_Null;
 	public static String ESWorkspaceProviderImpl_Project_Is_Null;

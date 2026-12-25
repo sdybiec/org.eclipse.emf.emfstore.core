@@ -154,8 +154,10 @@ doesn't do that itself. It calls a migrator, which your application adds to the 
 [Cambium](features.md#upgrading-models-with-cambium), or the older one for Edapt. Install exactly one. A server without one
 only reports that it is missing.
 
-1. Let users commit their changes. The migration doesn't touch the copies on their machines, so with the new version of the
-   application they check their projects out again.
+1. Let users commit their changes, if they can. The migration doesn't touch the copies on their machines. With the migrator
+   for Cambium in the application, clients [upgrade them](features.md#upgrading-models-with-cambium) when they open the
+   workspace, with changes that weren't committed. With another migrator, users check their projects out again with the new
+   version of the application.
 2. Stop the server.
 3. Try it: start the server with the VM argument `-Demfstore.migration=dry-run`. It upgrades copies of all projects, checks
    that the result can be read, writes to the log what it found, and ends without changing anything.

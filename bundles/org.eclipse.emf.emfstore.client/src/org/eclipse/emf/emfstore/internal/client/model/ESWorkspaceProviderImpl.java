@@ -63,6 +63,7 @@ import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.client.provider.ClientXMIResourceSetProvider;
 import org.eclipse.emf.emfstore.internal.client.startup.ClientHrefMigrator;
+import org.eclipse.emf.emfstore.internal.client.startup.WorkspaceMigrator;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.ESRunnableWrapperProvider;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -718,9 +719,11 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 				}
 			}
 
-			// file exists, load it,
-			// check if a migration is needed
-			migrateModelIfNeeded(resourceSet);
+			// upgrade projects stored under an older version of their model, before any of their files are read
+			if (normalizedWorkspaceURI.isFile()) {
+				WorkspaceMigrator.migrate(new File(normalizedWorkspaceURI.toFileString()).getAbsoluteFile()
+					.getParentFile());
+			}
 
 			resource = resourceSet.createResource(workspaceURI);
 
@@ -1024,71 +1027,6 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 				e);
 		}
 		return workspace;
-	}
-
-	private void migrateModelIfNeeded(ResourceSet resourceSet) {
-		// FIXME JF: currently we will only support server side migration
-
-		// EMFStoreMigrator migrator = null;
-		// try {
-		// migrator = EMFStoreMigratorUtil.getEMFStoreMigrator();
-		// } catch (final EMFStoreMigrationException e2) {
-		// WorkspaceUtil.logWarning(e2.getMessage(), null);
-		// return;
-		// }
-		//
-		// for (final List<URI> curModels : getPhysicalURIsForMigration()) {
-		// // TODO logging?
-		// if (!migrator.canHandle(curModels)) {
-		// return;
-		// }
-		//
-		// if (!migrator.needsMigration(curModels)) {
-		// return;
-		// }
-		//
-		// try {
-		// migrator.migrate(curModels, new NullProgressMonitor());
-		// } catch (final EMFStoreMigrationException e) {
-		// WorkspaceUtil.logException(MessageFormat.format(
-		// Messages.ESWorkspaceProviderImpl_Migration_Of_Project_Failed, curModels.get(0)), e);
-		// }
-		// }
-	}
-
-	private List<List<URI>> getPhysicalURIsForMigration() {
-		final ESExtensionPoint extensionPoint = new ESExtensionPoint(
-			"org.eclipse.emf.emfstore.client.resourceSetProvider", //$NON-NLS-1$
-			true, new ESPriorityComparator("priority", true)); //$NON-NLS-1$
-
-		final ESResourceSetProvider resourceSetProvider = extensionPoint.getElementWithHighestPriority().getClass(
-			"class", //$NON-NLS-1$
-			ESResourceSetProvider.class);
-
-		final ResourceSet migrationResourceSet = resourceSetProvider.getResourceSet();
-		final Resource resource = migrationResourceSet.createResource(ESClientURIUtil.createWorkspaceURI());
-
-		try {
-			resource.load(ModelUtil.getResourceLoadOptions());
-		} catch (final IOException e) {
-			WorkspaceUtil.logException(Messages.ESWorkspaceProviderImpl_Workspace_Loading_Failed, e);
-		}
-
-		final List<List<URI>> physicalURIs = new ArrayList<List<URI>>();
-
-		final EList<EObject> directContents = resource.getContents();
-		final Workspace workspace = (Workspace) directContents.get(0);
-		for (final ProjectSpace ps : workspace.getProjectSpaces()) {
-			final List<URI> uris = new ArrayList<URI>();
-			final URI projectURI = migrationResourceSet.getURIConverter().normalize(
-				ps.getProject().eResource().getURI());
-			final URI operationsURI = migrationResourceSet.getURIConverter()
-				.normalize(ps.getLocalChangePackage().eResource().getURI());
-			uris.add(projectURI);
-			uris.add(operationsURI);
-			physicalURIs.add(uris);
-		}
-		return physicalURIs;
 	}
 
 	/**

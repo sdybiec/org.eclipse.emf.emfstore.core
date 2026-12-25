@@ -85,6 +85,12 @@ public class CambiumMigrator implements EMFStoreMigrator {
 		}
 	}
 
+	/** @return {@code true}: uncommitted changes are upgraded too, wherever the client keeps them */
+	@Override
+	public boolean upgradesLocalCopies() {
+		return true;
+	}
+
 	/**
 	 * Upgrades one project's stored files in place: a server's project folder, or the folder of a client's local copy
 	 * with its uncommitted changes. The client must not have the copy open. The files are replaced all or none.

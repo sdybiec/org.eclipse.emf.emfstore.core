@@ -100,6 +100,7 @@ import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.client.observers.DeleteProjectSpaceObserver;
 import org.eclipse.emf.emfstore.internal.client.properties.PropertyManager;
+import org.eclipse.emf.emfstore.internal.client.startup.WorkspaceMigrator;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.ExtensionRegistry;
 import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
@@ -1411,6 +1412,8 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		// delete project to notify listeners
 		getProject().delete();
 
+		deleteUpgradeBackup();
+
 		// remove resources from resource set and delete them
 		deleteResource(getProject().eResource());
 		deleteResource(eResource());
@@ -1440,6 +1443,16 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		getWorkspaceProvider().getInternalWorkspace().getProjectSpaces().remove(this);
 
 		dispose();
+	}
+
+	private void deleteUpgradeBackup() throws IOException {
+		if (eResource() == null || getResourceSet() == null) {
+			return;
+		}
+		final URI uri = getResourceSet().getURIConverter().normalize(eResource().getURI());
+		if (uri.isFile()) {
+			WorkspaceMigrator.deleteBackup(new File(uri.toFileString()).getAbsoluteFile().getParentFile());
+		}
 	}
 
 	private void deleteResource(Resource resource) throws IOException {

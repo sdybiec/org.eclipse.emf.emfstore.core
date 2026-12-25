@@ -62,4 +62,15 @@ public interface EMFStoreMigrator {
 	void migrate(Set<URI> resources, IProgressMonitor monitor)
 		throws EMFStoreMigrationException;
 
+	/**
+	 * Whether the migrator can also upgrade a client's local copy of a project. If it can, a client calls it for each
+	 * copy before it opens a workspace, with the files of the project and of the uncommitted changes. It has to replace
+	 * all of a copy's files or none, and to work out the checksum of the copy's base version again.
+	 *
+	 * @return <code>true</code> if it can; by default, a client leaves its copies alone
+	 */
+	default boolean upgradesLocalCopies() {
+		return false;
+	}
+
 }
