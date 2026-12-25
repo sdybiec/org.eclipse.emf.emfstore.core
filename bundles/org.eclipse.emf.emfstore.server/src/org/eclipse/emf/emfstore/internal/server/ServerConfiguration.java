@@ -286,6 +286,18 @@ public final class ServerConfiguration {
 	/** The folder for backups; <code>backups</code> in the server's folder if it is not set. */
 	public static final String ADMIN_BACKUP_FOLDER = "emfstore.admin.backup.folder"; //$NON-NLS-1$
 
+	/** How many days a deleted project stays in the trash; 0 if it is deleted at once. */
+	public static final String TRASH_KEEP_DAYS = "emfstore.trash.keepDays"; //$NON-NLS-1$
+
+	/** By default a deleted project can be restored for a month. */
+	public static final String TRASH_KEEP_DAYS_DEFAULT = "30"; //$NON-NLS-1$
+
+	/** How many megabytes have to be free for the server to accept changes; 0 if it always does. */
+	public static final String DISK_MIN_FREE = "emfstore.disk.minFree"; //$NON-NLS-1$
+
+	/** The default for {@link #DISK_MIN_FREE}. */
+	public static final String DISK_MIN_FREE_DEFAULT = "100"; //$NON-NLS-1$
+
 	/** How long a server that is told to stop waits for running changes, in milliseconds. */
 	public static final String SHUTDOWN_WAIT = "emfstore.shutdown.wait"; //$NON-NLS-1$
 

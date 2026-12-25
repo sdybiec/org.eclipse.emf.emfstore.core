@@ -55,6 +55,7 @@ public class ServerAdministrationView extends ViewPart {
 	private static final String BUNDLE = "org.eclipse.emf.emfstore.client.ui.admin"; //$NON-NLS-1$
 
 	private static final String STORAGE = "storage"; //$NON-NLS-1$
+	private static final String TRASH = "trash"; //$NON-NLS-1$
 	private static final String DEFAULT_DAYS = "90"; //$NON-NLS-1$
 
 	private final Map<String, Section> sections = new LinkedHashMap<String, Section>();
@@ -141,6 +142,12 @@ public class ServerAdministrationView extends ViewPart {
 			.column(Messages.View_Created, "created", 1) //$NON-NLS-1$
 			.column(Messages.View_Bytes, "bytes", 1) //$NON-NLS-1$
 			.column(Messages.View_File, "file", 3)); //$NON-NLS-1$
+		sections.put(TRASH, new Section(folder, Messages.View_Trash)
+			.column(Messages.View_Project, "name", 2) //$NON-NLS-1$
+			.column(Messages.View_Deleted, "deleted", 1) //$NON-NLS-1$
+			.column(Messages.View_KeptUntil, "until", 1) //$NON-NLS-1$
+			.column(Messages.View_Bytes, "bytes", 1) //$NON-NLS-1$
+			.button(Messages.View_RestoreProject, this::restoreProject));
 		sections.put("audit", new Section(folder, Messages.View_Audit) //$NON-NLS-1$
 			.column(Messages.View_Time, "time", 2) //$NON-NLS-1$
 			.column(Messages.View_User, "user", 1) //$NON-NLS-1$
@@ -278,7 +285,7 @@ public class ServerAdministrationView extends ViewPart {
 		state.put("status", client.get("/admin/status")); //$NON-NLS-1$ //$NON-NLS-2$
 		for (final String section : sections.keySet()) {
 			state.put(section, STORAGE.equals(section) ? loadStorage(client)
-				: client.get("/admin/" + section)); //$NON-NLS-1$
+				: TRASH.equals(section) ? loadTrash(client) : client.get("/admin/" + section)); //$NON-NLS-1$
 		}
 		return state;
 	}
@@ -286,6 +293,15 @@ public class ServerAdministrationView extends ViewPart {
 	private static Object loadStorage(AdminClient client) throws IOException {
 		try {
 			return ((Map<?, ?>) client.get("/admin/storage")).get("projects"); //$NON-NLS-1$ //$NON-NLS-2$
+		} catch (final AdminClient.Refused ex) {
+			// an older server
+			return Collections.emptyList();
+		}
+	}
+
+	private static Object loadTrash(AdminClient client) throws IOException {
+		try {
+			return client.get("/admin/trash"); //$NON-NLS-1$
 		} catch (final AdminClient.Refused ex) {
 			// an older server
 			return Collections.emptyList();
@@ -398,6 +414,17 @@ public class ServerAdministrationView extends ViewPart {
 			call(Messages.View_ReleaseLease, client -> {
 				client.post("/admin/leases/release", Json.object("project", project)); //$NON-NLS-1$ //$NON-NLS-2$
 				return MessageFormat.format(Messages.View_Released, name);
+			});
+		}
+	}
+
+	private void restoreProject(Map<?, ?> row) {
+		final Object name = row.get("name"); //$NON-NLS-1$
+		if (MessageDialog.openConfirm(getSite().getShell(), Messages.View_Title,
+			MessageFormat.format(Messages.View_RestoreProject_Message, name))) {
+			call(Messages.View_RestoreProject, client -> {
+				client.post("/admin/trash/restore", Json.object("entry", row.get("entry"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				return MessageFormat.format(Messages.View_ProjectRestored, name);
 			});
 		}
 	}

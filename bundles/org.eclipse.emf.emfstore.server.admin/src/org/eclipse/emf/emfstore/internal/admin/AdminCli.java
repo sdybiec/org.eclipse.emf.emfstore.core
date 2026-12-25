@@ -53,6 +53,10 @@ public final class AdminCli {
 		  sessions                        who is logged in
 		  leases                          which clients are syncing
 		  storage                         what takes up space
+		  trash                           deleted projects that can still be restored
+		  check [PROJECT-ID|all] [--backup NAME|latest]
+		                                  read every version of the projects on the server, or in a
+		                                  backup; exit code 1 if something is damaged
 		  audit [COUNT]                   the latest administrative actions
 
 		Operate
@@ -65,6 +69,13 @@ public final class AdminCli {
 		                                  tell what deleting the content of old versions frees, and
 		                                  delete it with --yes; keeps 90 days if not said otherwise;
 		                                  --force ignores users and branches that still need it
+		  trash-restore ENTRY             bring a deleted project back
+		  trash-purge ENTRY|all           delete it for good; otherwise the server does that after 30 days,
+		                                  or what emfstore.trash.keepDays says
+		  project-restore NAME|latest PROJECT-ID [--copy] [--name TEXT] [--force]
+		                                  bring one project back from a backup in the backup folder;
+		                                  what is on the server goes to the trash; --copy adds another
+		                                  project instead; --force restores it even if it is damaged
 		  session-end ID                  end a session
 		  lease-release PROJECT-ID        take a lease from a client that is stuck
 		  shutdown [--wait SECONDS]       stop the server, after running changes have finished
@@ -137,8 +148,8 @@ public final class AdminCli {
 
 	private void parse(String... arguments) {
 		final List<String> withValue = Arrays.asList("--home", "--url", "--user", "--certificate", "--message", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
-			"--wait", "--keep", "--keep-days", "--keep-versions"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
-		final List<String> flags = Arrays.asList("--json", "--force", "--yes"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			"--wait", "--keep", "--keep-days", "--keep-versions", "--backup", "--name"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
+		final List<String> flags = Arrays.asList("--json", "--force", "--yes", "--copy"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 		for (int i = 0; i < arguments.length; i++) {
 			final String argument = arguments[i];
 			if (withValue.contains(argument)) {
@@ -182,6 +193,20 @@ public final class AdminCli {
 		case "storage": //$NON-NLS-1$
 			noMoreWords();
 			return printProjects((Map<?, ?>) connect().get("/admin/storage")); //$NON-NLS-1$
+		case "trash": //$NON-NLS-1$
+			return show("/admin/trash"); //$NON-NLS-1$
+		case "trash-restore": //$NON-NLS-1$
+			return change("/admin/trash/restore", Json.object("entry", word("ENTRY"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "trash-purge": //$NON-NLS-1$
+			final String entry = word("ENTRY or all"); //$NON-NLS-1$
+			return change("/admin/trash/purge", //$NON-NLS-1$
+				"all".equals(entry) ? Json.object("all", true) : Json.object("entry", entry)); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "check": //$NON-NLS-1$
+			return check();
+		case "project-restore": //$NON-NLS-1$
+			return change("/admin/projects/restore", Json.object("backup", word("NAME or latest"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				"project", word("PROJECT-ID"), "copy", options.containsKey("--copy"), //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+				"name", options.get("--name"), "force", options.containsKey("--force"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 		case "history-trim": //$NON-NLS-1$
 			return trimHistory();
 		case "audit": //$NON-NLS-1$
@@ -257,6 +282,15 @@ public final class AdminCli {
 			body.put("message", options.get("--message")); //$NON-NLS-1$ //$NON-NLS-2$
 		}
 		return change("/admin/maintenance", with(body, "--wait", "wait")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+	}
+
+	private int check() throws IOException {
+		final String project = words.isEmpty() ? "all" : words.removeFirst(); //$NON-NLS-1$
+		noMoreWords();
+		final Map<?, ?> answer = (Map<?, ?>) connect().post("/admin/check", //$NON-NLS-1$
+			Json.object("project", "all".equals(project) ? null : project, "backup", options.get("--backup"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+		printProjects(answer);
+		return Boolean.TRUE.equals(answer.get("ok")) ? OK : FAILED; //$NON-NLS-1$
 	}
 
 	private int trimHistory() throws IOException {

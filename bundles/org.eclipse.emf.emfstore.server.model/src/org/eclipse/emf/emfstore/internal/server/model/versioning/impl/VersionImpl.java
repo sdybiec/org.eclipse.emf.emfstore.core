@@ -10,6 +10,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.model.versioning.impl;
 
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.lang.ref.SoftReference;
@@ -44,6 +45,7 @@ import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec;
@@ -1018,6 +1020,23 @@ public class VersionImpl extends EObjectImpl implements Version {
 		}
 	}
 
+	/* The operations are in a file next to the change package. Its stored path is wrong if the folder has been moved. */
+	private void findOperations(Resource resource) {
+		if (resource.getContents().isEmpty() || !(resource.getContents().get(0) instanceof FileBasedChangePackage)) {
+			return;
+		}
+		final FileBasedChangePackage changePackage = (FileBasedChangePackage) resource.getContents().get(0);
+		final URI uri = eResource().getResourceSet().getURIConverter().normalize(resource.getURI());
+		if (!uri.isFile()) {
+			return;
+		}
+		final String path = new File(uri.toFileString() + FileBasedChangePackageImpl.FILE_OP_INDEX).getAbsolutePath();
+		if (!path.equals(changePackage.getFilePath()) && new File(path).exists()) {
+			changePackage.setFilePath(path);
+			resource.setModified(false);
+		}
+	}
+
 	/**
 	 * Returns a resource containing the associated ChangePackage. If a resource is not in memory one will be loaded.
 	 *
@@ -1040,6 +1059,7 @@ public class VersionImpl extends EObjectImpl implements Version {
 		if (changePackageResource.get() == null || !changePackageResource.get().isLoaded()) {
 			try {
 				result = loadResourceForURI(getChangePackageURI());
+				findOperations(result);
 			} catch (final IOException e) {
 				result = null;
 				if (getPrimarySpec().getIdentifier() > 0) {

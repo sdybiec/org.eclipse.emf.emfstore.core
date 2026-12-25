@@ -781,6 +781,11 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		sanityCheckObjects(projectId, source, target);
 		final PrimaryVersionSpec resolvedSource = resolveVersionSpec(projectId, source);
 		final PrimaryVersionSpec resolvedTarget = resolveVersionSpec(projectId, target);
+		if (source instanceof PrimaryVersionSpec) {
+			synchronized (getMonitor()) {
+				checkSameBaseVersion((PrimaryVersionSpec) source, getVersion(projectId, resolvedSource));
+			}
+		}
 		// if target and source are equal return empty list
 		if (resolvedSource.getIdentifier() == resolvedTarget.getIdentifier()) {
 			return new ArrayList<AbstractChangePackage>();

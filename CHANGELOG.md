@@ -8,9 +8,18 @@
   installed. Each copy is kept as it was before. See
   [Upgrading models with Cambium](docs/features.md#upgrading-models-with-cambium). A migrator of your own can take part with
   `EMFStoreMigrator.upgradesLocalCopies()`.
+- A deleted project stays in a trash for 30 days and can be restored. See
+  [Deleted projects](docs/administration.md#deleted-projects).
+- A single project can be restored from a backup while the server runs, in place or as a copy. See
+  [One project](docs/administration.md#one-project).
+- A check that every version of the stored projects, or of those in a backup, can be read and matches its checksum. See
+  [Checking the data](docs/administration.md#checking-the-data).
+- The server refuses changes when less than 100 MB of disk space are free. See
+  [A full disk](docs/administration.md#a-full-disk).
 
 ### Changed
 
+- Deleting a project no longer frees disk space at once. Set `emfstore.trash.keepDays = 0` for the behavior of 2.1.
 - The migrator for Cambium also upgrades local copies whose uncommitted changes are in a file, which is the default.
 
 ### Fixed
@@ -18,6 +27,9 @@
 - A client could commit to a server that had another version of the model, and the project then had elements of both. The
   server now refuses this with an `ESDifferentBaseVersionException`, if both were upgraded by the migrator for Cambium or
   not at all.
+- After an older state was restored on the server, a local copy that was ahead said it was up to date as soon as the server had
+  reached the same version number, although the versions were different. It now gets an `ESDifferentBaseVersionException`.
+- A server that keeps changes in files of their own can read older versions after its folder was moved or restored elsewhere.
 
 ## 2.1.0 (2026-12-25)
 

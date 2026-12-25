@@ -30,6 +30,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
+import java.util.Timer;
+import java.util.TimerTask;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.core.runtime.ILogListener;
 import org.eclipse.core.runtime.IStatus;
@@ -54,6 +57,7 @@ import org.eclipse.emf.emfstore.internal.server.admin.Backups;
 import org.eclipse.emf.emfstore.internal.server.admin.AuditLog;
 import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
 import org.eclipse.emf.emfstore.internal.server.admin.ServerLocks;
+import org.eclipse.emf.emfstore.internal.server.admin.Trash;
 import org.eclipse.emf.emfstore.internal.server.connection.ConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpAdminConnectionHandler;
@@ -126,6 +130,7 @@ public class EMFStoreController implements IApplication, Runnable {
 	private EMFStore emfStore;
 	private AdminEmfStore adminEmfStore;
 	private AdminServer adminServer;
+	private Timer trashTimer;
 	private AccessControl accessControl;
 	private Set<ConnectionHandler<? extends EMFStoreInterface>> connectionHandlers;
 	private ServerSpace serverSpace;
@@ -187,6 +192,7 @@ public class EMFStoreController implements IApplication, Runnable {
 			return;
 		}
 
+		startTrash();
 		initializeBranchesIfRequired(serverSpace);
 
 		handleStartupListener();
@@ -228,6 +234,24 @@ public class EMFStoreController implements IApplication, Runnable {
 	/**
 	 * Verify a dummy user in order to trigger an eager startup of the user verifiers.
 	 */
+	/* finishes interrupted deletions, and then empties the trash every day */
+	private void startTrash() throws FatalESException {
+		final Trash trash = new Trash(Path.of(ServerConfiguration.getServerHome()), serverSpace);
+		try {
+			// even if deleted projects aren't kept, because replaced ones are
+			trash.recover();
+		} catch (final IOException ex) {
+			throw new FatalESException("Could not read the trash", ex); //$NON-NLS-1$
+		}
+		trashTimer = new Timer("emfstore-trash", true); //$NON-NLS-1$
+		trashTimer.schedule(new TimerTask() {
+			@Override
+			public void run() {
+				trash.purgeExpired();
+			}
+		}, 0, TimeUnit.DAYS.toMillis(1));
+	}
+
 	private void performDummyLogin() {
 		final ClientVersionInfo clientVersionInfo = ModelFactory.eINSTANCE.createClientVersionInfo();
 		clientVersionInfo.setVersion("1.0.0."); //$NON-NLS-1$ // actual version is unimportant
@@ -682,6 +706,10 @@ public class EMFStoreController implements IApplication, Runnable {
 		if (adminServer != null) {
 			adminServer.stop();
 			adminServer = null;
+		}
+		if (trashTimer != null) {
+			trashTimer.cancel();
+			trashTimer = null;
 		}
 		wakeForTermination();
 		// connection handlers may be null in case an exception has been thrown

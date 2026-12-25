@@ -63,7 +63,11 @@ public final class ServerCalls {
 	private static final Set<String> POSITIONS = new HashSet<String>(Arrays.asList("createProject", //$NON-NLS-1$
 		"createEmptyProject", "getProject", "getChanges", "createVersion", "createVersionWithLease")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
 
+	private static final String DISK_FULL = "The server has almost no free disk space and accepts no changes. " //$NON-NLS-1$
+		+ "Your changes are kept. Tell its administrator, and try again later."; //$NON-NLS-1$
+
 	private AccessControl accessControl;
+	private Path home;
 	private ServerSpace serverSpace;
 	private ProjectLeaseManager leases;
 	private AuditLog audit;
@@ -98,7 +102,8 @@ public final class ServerCalls {
 		serverSpace = newServerSpace;
 		leases = newLeases;
 		audit = newAudit;
-		positions = new ClientPositions(Path.of(ServerConfiguration.getServerHome()), newServerSpace);
+		home = Path.of(ServerConfiguration.getServerHome());
+		positions = new ClientPositions(home, newServerSpace);
 		maintenance = null;
 		counters.clear();
 	}
@@ -126,7 +131,7 @@ public final class ServerCalls {
 		boolean entered = false;
 		try {
 			if (changes) {
-				enter(sessionId, arguments);
+				enter(method, sessionId, arguments);
 				entered = true;
 			}
 			final Object answer = endpoint.invoke(method, sessionId, arguments);
@@ -159,10 +164,17 @@ public final class ServerCalls {
 		return true;
 	}
 
-	private synchronized void enter(SessionId sessionId, List<Object> arguments) throws ESServerMaintenanceException {
+	private synchronized void enter(String method, SessionId sessionId, List<Object> arguments)
+		throws ESServerMaintenanceException {
 		// a client in the middle of a sync may finish it
-		if (maintenance != null && !holdsLease(sessionId, arguments)) {
-			throw new ESServerMaintenanceException(maintenance);
+		if (!holdsLease(sessionId, arguments)) {
+			if (maintenance != null) {
+				throw new ESServerMaintenanceException(maintenance);
+			}
+			// deleting something is how to get space
+			if (!method.startsWith("delete") && isDiskFull()) { //$NON-NLS-1$
+				throw new ESServerMaintenanceException(DISK_FULL);
+			}
 		}
 		changing++;
 	}
@@ -199,6 +211,15 @@ public final class ServerCalls {
 	 */
 	public synchronized String getMaintenance() {
 		return maintenance;
+	}
+
+	/**
+	 * Returns whether the server refuses changes because its disk is almost full.
+	 *
+	 * @return true if it does
+	 */
+	public boolean isDiskFull() {
+		return DiskSpace.isLow(home);
 	}
 
 	/**

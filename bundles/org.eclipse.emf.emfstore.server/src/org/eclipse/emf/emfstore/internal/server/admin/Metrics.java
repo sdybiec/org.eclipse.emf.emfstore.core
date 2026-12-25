@@ -49,6 +49,8 @@ final class Metrics {
 		metrics.gauge("memory_max_bytes", "Largest heap", runtime.maxMemory()); //$NON-NLS-1$ //$NON-NLS-2$
 		metrics.gauge("disk_free_bytes", "Free space for the server's data", //$NON-NLS-1$ //$NON-NLS-2$
 			Files.getFileStore(home).getUsableSpace());
+		metrics.gauge("disk_min_free_bytes", "With less free space the server refuses changes", //$NON-NLS-1$ //$NON-NLS-2$
+			DiskSpace.getMinimum());
 		final Instant latest = backups.getLatest();
 		if (latest != null) {
 			metrics.gauge("last_backup_timestamp_seconds", "When the latest backup was made", //$NON-NLS-1$ //$NON-NLS-2$

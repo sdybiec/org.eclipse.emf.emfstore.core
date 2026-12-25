@@ -20,6 +20,7 @@ public final class Messages extends NLS {
 	public static String Status_acceptsChanges;
 	public static String Status_changesRunning;
 	public static String Status_diskFreeBytes;
+	public static String Status_diskMinFreeBytes;
 	public static String Status_home;
 	public static String Status_lastBackup;
 	public static String Status_leases;
@@ -58,6 +59,7 @@ public final class Messages extends NLS {
 	public static String View_CompleteFrom;
 	public static String View_Connected;
 	public static String View_Created;
+	public static String View_Deleted;
 	public static String View_EndMaintenance;
 	public static String View_EndOwnSession_Message;
 	public static String View_EndSession;
@@ -67,6 +69,7 @@ public final class Messages extends NLS {
 	public static String View_Groups;
 	public static String View_HeldBack;
 	public static String View_Id;
+	public static String View_KeptUntil;
 	public static String View_LastActive;
 	public static String View_Leases;
 	public static String View_Loading;
@@ -82,11 +85,14 @@ public final class Messages extends NLS {
 	public static String View_Overview;
 	public static String View_Project;
 	public static String View_ProjectId;
+	public static String View_ProjectRestored;
 	public static String View_Projects;
 	public static String View_Refresh;
 	public static String View_ReleaseLease;
 	public static String View_ReleaseLease_Message;
 	public static String View_Released;
+	public static String View_RestoreProject;
+	public static String View_RestoreProject_Message;
 	public static String View_Result;
 	public static String View_Roles;
 	public static String View_Session;
@@ -98,6 +104,7 @@ public final class Messages extends NLS {
 	public static String View_Target;
 	public static String View_Time;
 	public static String View_Title;
+	public static String View_Trash;
 	public static String View_TrimHistory;
 	public static String View_TrimHistory_Confirm;
 	public static String View_TrimHistory_Days;

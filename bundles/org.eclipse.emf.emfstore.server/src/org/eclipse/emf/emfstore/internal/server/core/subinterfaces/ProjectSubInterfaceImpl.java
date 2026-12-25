@@ -12,6 +12,7 @@
 package org.eclipse.emf.emfstore.internal.server.core.subinterfaces;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,8 +24,11 @@ import java.util.regex.Pattern;
 
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
+import org.eclipse.emf.emfstore.internal.server.admin.Trash;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
+import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
 import org.eclipse.emf.emfstore.internal.server.core.helper.TrimmedHistory;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -312,33 +316,70 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 */
 	protected void deleteProject(ProjectId projectId, boolean deleteFiles, boolean throwInvalidIdException)
 		throws ESException {
-		synchronized (getMonitor()) {
-			final ProjectHistory project;
-			try {
-				project = getProject(projectId);
-			} catch (final InvalidProjectIdException e) {
-				if (throwInvalidIdException) {
-					throw e;
+		final Trash trash = new Trash(Path.of(ServerConfiguration.getServerHome()), getServerSpace());
+		final boolean keep = trash.isUsed();
+		// a file transfer takes the two monitors in this order, and so does a backup
+		synchronized (MonitorProvider.getInstance().getMonitor(FileTransferSubInterfaceImpl.FILELOAD)) {
+			synchronized (getMonitor()) {
+				final ProjectHistory project;
+				try {
+					project = getProject(projectId);
+				} catch (final InvalidProjectIdException e) {
+					if (throwInvalidIdException) {
+						throw e;
+					}
+					return;
 				}
-				return;
-			}
-			getServerSpace().getProjects().remove(project);
-			removeAllUsers(projectId);
-			removeAllGroups(projectId);
-			try {
-				save(getServerSpace());
-			} catch (final FatalESException e) {
-				// the stored server space still lists the project, so its files have to stay
-				throw new StorageException(StorageException.NOSAVE, e);
-			}
-			try {
-				deleteResources(project);
-			} catch (final IOException e) {
-				throw new StorageException(Messages.ProjectSubInterfaceImpl_ProjectResources_Not_Deleted, e);
+				final String entry = keep ? prepareTrash(trash, project, !deleteFiles) : null;
+				unlist(project, projectId, trash, entry);
+				if (keep) {
+					fillTrash(trash, entry);
+				} else {
+					try {
+						deleteResources(project);
+					} catch (final IOException e) {
+						throw new StorageException(Messages.ProjectSubInterfaceImpl_ProjectResources_Not_Deleted, e);
+					}
+				}
 			}
 		}
-		// outside the monitor, because a file transfer takes the two monitors in the opposite order
-		getSubInterface(FileTransferSubInterfaceImpl.class).projectDeleted(projectId, deleteFiles);
+		if (!keep) {
+			getSubInterface(FileTransferSubInterfaceImpl.class).projectDeleted(projectId, deleteFiles);
+		}
+	}
+
+	private static String prepareTrash(Trash trash, ProjectHistory project, boolean attachmentsStay)
+		throws StorageException {
+		try {
+			return trash.prepare(project, attachmentsStay);
+		} catch (final IOException e) {
+			throw new StorageException(StorageException.NOSAVE, e);
+		}
+	}
+
+	private void unlist(ProjectHistory project, ProjectId projectId, Trash trash, String entry)
+		throws StorageException {
+		getServerSpace().getProjects().remove(project);
+		removeAllUsers(projectId);
+		removeAllGroups(projectId);
+		try {
+			save(getServerSpace());
+		} catch (final FatalESException e) {
+			// the stored server space still lists the project, so its files have to stay
+			if (entry != null) {
+				trash.discard(entry);
+			}
+			throw new StorageException(StorageException.NOSAVE, e);
+		}
+	}
+
+	private static void fillTrash(Trash trash, String entry) {
+		try {
+			trash.fill(entry);
+		} catch (final IOException e) {
+			// the project is deleted all the same, and the next start tries again
+			ModelUtil.logWarning("Could not move the files of a deleted project to the trash: " + entry, e); //$NON-NLS-1$
+		}
 	}
 
 	private static void deleteResources(ProjectHistory project) throws IOException {

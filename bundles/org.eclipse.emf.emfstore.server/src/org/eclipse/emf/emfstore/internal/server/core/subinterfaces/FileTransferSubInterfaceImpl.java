@@ -43,7 +43,7 @@ import org.eclipse.emf.emfstore.server.auth.ESMethod.MethodId;
  */
 public class FileTransferSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
-	private static final String FILELOAD = "filetransfer"; //$NON-NLS-1$
+	static final String FILELOAD = "filetransfer"; //$NON-NLS-1$
 
 	/**
 	 * tmp folder for file uploads to server.

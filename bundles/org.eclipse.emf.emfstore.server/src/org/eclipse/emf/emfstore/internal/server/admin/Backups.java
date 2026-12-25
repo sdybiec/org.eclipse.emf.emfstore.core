@@ -29,6 +29,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
@@ -46,8 +47,10 @@ import org.eclipse.emf.emfstore.internal.server.model.ServerSpace;
  */
 public class Backups {
 
+	private static final int NOT_FOUND = 404;
 	private static final int CONFLICT = 409;
 	private static final int NOT_IMPLEMENTED = 501;
+	private static final int INSUFFICIENT_STORAGE = 507;
 	private static final String PREFIX = "emfstore-"; //$NON-NLS-1$
 	private static final String STAGING = ".staging"; //$NON-NLS-1$
 
@@ -110,6 +113,7 @@ public class Backups {
 				Files.createDirectories(folder);
 				BackupArchive.restrict(folder, true);
 			}
+			checkSpace();
 			final Path staging = folder.resolve(STAGING);
 			// what a crash left behind
 			BackupArchive.clear(staging, true);
@@ -125,7 +129,7 @@ public class Backups {
 		}
 	}
 
-	private static boolean isInFiles(Resource resource) {
+	static boolean isInFiles(Resource resource) {
 		return resource.getResourceSet().getURIConverter().normalize(resource.getURI()).isFile();
 	}
 
@@ -183,7 +187,7 @@ public class Backups {
 				@Override
 				public FileVisitResult preVisitDirectory(Path source, BasicFileAttributes attributes)
 					throws IOException {
-					if (source.equals(folder)) {
+					if (source.equals(folder) || Trash.isTemporary(home, source)) {
 						return FileVisitResult.SKIP_SUBTREE;
 					}
 					Files.createDirectories(staging.resolve(home.relativize(source).toString()));
@@ -213,6 +217,45 @@ public class Backups {
 					throw ex;
 				}
 			});
+	}
+
+	/* A backup that fills the disk would keep the server from accepting changes. */
+	private void checkSpace() throws AdminException, IOException {
+		final long needed = serverSpace == null ? 0
+			: (Long) new StorageReport(home, serverSpace).create(0).get("usedBytes") - getBytesIn(home); //$NON-NLS-1$
+		final long free = DiskSpace.getFree(folder);
+		if (free < needed + DiskSpace.getMinimum()) {
+			throw new AdminException(INSUFFICIENT_STORAGE, "There is not enough space in " + folder + ": the backup needs " //$NON-NLS-1$ //$NON-NLS-2$
+				+ needed + " bytes and " + DiskSpace.getMinimum() + " have to stay free, but there are only " + free //$NON-NLS-1$ //$NON-NLS-2$
+				+ ". Delete old backups or set " + ServerConfiguration.ADMIN_BACKUP_FOLDER + " to another disk."); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+	}
+
+	/* the backups themselves don't become part of the next one */
+	private long getBytesIn(Path parent) throws IOException {
+		return folder.startsWith(parent) ? getBytes() : 0;
+	}
+
+	/* the name of a backup, or latest */
+	Path find(String name) throws AdminException, IOException {
+		if ("latest".equals(name)) { //$NON-NLS-1$
+			final List<Path> archives = archives();
+			if (archives.isEmpty()) {
+				throw new AdminException(NOT_FOUND, "There is no backup yet."); //$NON-NLS-1$
+			}
+			return archives.get(0);
+		}
+		// the name comes from outside, so it must not lead to other files
+		if (Files.isDirectory(folder)) {
+			try (Stream<Path> files = Files.list(folder)) {
+				final Optional<Path> result = files.filter(Files::isRegularFile)
+					.filter(file -> file.toString().equals(name) || file.getFileName().toString().equals(name)).findFirst();
+				if (result.isPresent()) {
+					return result.get();
+				}
+			}
+		}
+		throw new AdminException(NOT_FOUND, "There is no backup " + name + " in " + folder + '.'); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 
 	private String missing() {

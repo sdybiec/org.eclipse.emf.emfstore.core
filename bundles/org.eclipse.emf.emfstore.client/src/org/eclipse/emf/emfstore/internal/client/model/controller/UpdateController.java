@@ -49,6 +49,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.util.ChangePackageUtil;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
+import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.ESChangePackage;
 
@@ -132,6 +133,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		getProgressMonitor().subTask(Messages.UpdateController_ResolvingNewVersion);
 		final PrimaryVersionSpec resolvedVersion = getProjectSpace().resolveVersionSpec(version, getProgressMonitor());
 		if (equalsBaseVersion(resolvedVersion)) {
+			checkSameContent(resolvedVersion);
 			EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Update not required", getProjectSpace(), //$NON-NLS-1$
 				version.getBranch(), getUsersession());
 			return resolvedVersion;
@@ -317,6 +319,21 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		if (!callback.conflictOccurred(new ESConflictSetImpl(conflicts), getProgressMonitor())) {
 			throw new ChangeConflictException(conflicts);
 		}
+	}
+
+	/* After a restore, a server gives numbers that some clients already have to other versions. */
+	private void checkSameContent(PrimaryVersionSpec resolvedVersion) throws ESDifferentBaseVersionException {
+		final long server = resolvedVersion.getProjectStateChecksum();
+		final long client = getProjectSpace().getBaseVersion().getProjectStateChecksum();
+		if (server != client && isKnown(server) && isKnown(client)) {
+			throw new ESDifferentBaseVersionException(
+				MessageFormat.format(Messages.UpdateController_DifferentVersion, resolvedVersion.getIdentifier()));
+		}
+	}
+
+	/* the first version of a project has 0 */
+	private static boolean isKnown(long checksum) {
+		return checksum != 0 && checksum != ModelUtil.NO_CHECKSUM;
 	}
 
 	private boolean equalsBaseVersion(final PrimaryVersionSpec resolvedVersion) {
