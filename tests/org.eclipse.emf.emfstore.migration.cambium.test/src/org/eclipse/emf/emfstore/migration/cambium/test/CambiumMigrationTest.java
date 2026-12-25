@@ -67,7 +67,6 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.junit.After;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -350,12 +349,10 @@ public class CambiumMigrationTest {
 	}
 
 	/**
-	 * Cambium 2.1.1 to 2.3.1 can't copy a feature map with text entries: VersionCopier.copyFeatureMap reads them from the
-	 * new map, not from the old one. The migration then changes nothing.
+	 * The entries of attributes and references in a feature map are upgraded, in their order.
 	 *
 	 * @throws Exception if the test fails
 	 */
-	@Ignore("a bug in Cambium")
 	@Test
 	public void upgradesStatesWithTextInFeatureMaps() throws Exception {
 		final ESLocalProject project = share("One");
