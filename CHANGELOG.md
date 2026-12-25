@@ -1,5 +1,24 @@
 # Change log
 
+## Unreleased
+
+### Added
+
+- Clients upgrade the local copies in a workspace when they open it, with uncommitted changes, if the migrator for Cambium is
+  installed. Each copy is kept as it was before. See
+  [Upgrading models with Cambium](docs/features.md#upgrading-models-with-cambium). A migrator of your own can take part with
+  `EMFStoreMigrator.upgradesLocalCopies()`.
+
+### Changed
+
+- The migrator for Cambium also upgrades local copies whose uncommitted changes are in a file, which is the default.
+
+### Fixed
+
+- A client could commit to a server that had another version of the model, and the project then had elements of both. The
+  server now refuses this with an `ESDifferentBaseVersionException`, if both were upgraded by the migrator for Cambium or
+  not at all.
+
 ## 2.1.0 (2026-12-25)
 
 ### Added

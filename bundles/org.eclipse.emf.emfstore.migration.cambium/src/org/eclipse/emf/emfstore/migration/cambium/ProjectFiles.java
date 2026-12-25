@@ -9,6 +9,8 @@
  */
 package org.eclipse.emf.emfstore.migration.cambium;
 
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -21,10 +23,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -61,13 +65,16 @@ import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Version;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningPackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.FileBasedChangePackageImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.Direction;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.OperationFileWriter;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.SerializedOperationEmitter;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.persistent.XmlTags;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
@@ -109,6 +116,8 @@ final class ProjectFiles {
 	private final Map<Integer, ChangePackage> changes = new TreeMap<>();
 	/** The resource of each operation that has a file of its own. */
 	private final Map<AbstractOperation, Resource> operationFiles = new LinkedHashMap<>();
+	/** Whether the uncommitted changes of a client's local copy were read from {@link #localOperations()}. */
+	private boolean changesInFile;
 	/** Each element's class as stored, by element ID. */
 	private final Map<String, EClass> classes = new HashMap<>();
 	private final Map<String, CambiumUpgraders.Upgrade> upgrades = new HashMap<>();
@@ -152,12 +161,31 @@ final class ProjectFiles {
 
 	/**
 	 * @return whether a project state in the folder is stored under a version older than an upgrader's newest, read
-	 *         from the namespaces its root element declares
+	 *         from the namespaces its root element declares, or a local copy's uncommitted changes are
 	 */
 	boolean needsUpgrade() throws IOException {
 		for (Path state : stateFiles()) {
 			if (olderNamespace(state)) {
 				return true;
+			}
+		}
+		// If everything was deleted since the last commit, only the changes have elements.
+		return olderNamespaceAnywhere(folder.resolve(CLIENT_CHANGES)) || olderNamespaceAnywhere(localOperations());
+	}
+
+	private boolean olderNamespaceAnywhere(Path file) throws IOException {
+		if (!Files.exists(file)) {
+			return false;
+		}
+		Set<String> current = new HashSet<>();
+		try (BufferedReader reader = Files.newBufferedReader(file)) {
+			for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+				Matcher matcher = NAMESPACE.matcher(line);
+				while (matcher.find()) {
+					if (current.add(matcher.group(1)) && upgraders.find(matcher.group(1)) != null) {
+						return true;
+					}
+				}
 			}
 		}
 		return false;
@@ -210,6 +238,9 @@ final class ProjectFiles {
 			for (Resource resource : resources) {
 				resource.save(ModelUtil.getResourceSaveOptions());
 			}
+			if (changesInFile) {
+				saveLocalOperations();
+			}
 			files.commit();
 		}
 		for (Map.Entry<AbstractOperation, Resource> entry : operationFiles.entrySet()) {
@@ -224,7 +255,26 @@ final class ProjectFiles {
 		}
 	}
 
+	private void saveLocalOperations() throws IOException {
+		Path file = localOperations();
+		// The client replaces the working copy when it opens the project, but the old version shouldn't stay there.
+		for (Path target : List.of(file, Path.of(file + FileBasedChangePackageImpl.TEMP_SUFFIX))) {
+			try (OutputStream out = new BufferedOutputStream(AtomicFileGroup.openOutputStream(target.toFile()))) {
+				out.write((XmlTags.XML_HEADER + XmlTags.CHANGE_PACKAGE_START_WITH_NEWLINE).getBytes(StandardCharsets.UTF_8));
+				for (AbstractOperation operation : changes.get(1).getOperations()) {
+					OperationFileWriter.writeOperation(out, EcoreUtil.copy(operation));
+				}
+				out.write(XmlTags.CHANGE_PACKAGE_END.getBytes(StandardCharsets.UTF_8));
+			}
+		}
+	}
+
 	// --- Reading ---
+
+	/** @return where a client keeps the operations of a local copy, unless it keeps them in memory */
+	private Path localOperations() {
+		return folder.resolve(CLIENT_CHANGES + FileBasedChangePackageImpl.FILE_OP_INDEX);
+	}
 
 	private List<Path> stateFiles() throws IOException {
 		List<Path> found = new ArrayList<>();
@@ -279,29 +329,38 @@ final class ProjectFiles {
 		EObject root = root(file);
 		if (root instanceof ChangePackage changePackage) {
 			changes.put(version, changePackage);
-		} else if (CLIENT_CHANGES.equals(file.getFileName().toString()) && hasOperations(file)) {
-			throw new IOException("the local copy keeps its uncommitted changes in " + file.getFileName()
-					+ FileBasedChangePackageImpl.FILE_OP_INDEX + ", which can't be upgraded yet. Commit them first, or have"
-					+ " the client keep them in memory (useInMemoryChangePackage)");
+		} else if (CLIENT_CHANGES.equals(file.getFileName().toString())
+				&& root instanceof FileBasedChangePackage changePackage) {
+			loadLocalOperations(changePackage);
 		}
 		// The operations of a server's are in the files next to the project's folder.
 	}
 
-	private static boolean hasOperations(Path file) throws IOException {
-		for (String suffix : List.of("", FileBasedChangePackageImpl.TEMP_SUFFIX)) {
-			File operations = new File(file + FileBasedChangePackageImpl.FILE_OP_INDEX + suffix);
-			if (operations.exists()) {
-				SerializedOperationEmitter emitter = new SerializedOperationEmitter(Direction.Forward, operations);
-				try {
-					if (emitter.tryEmit().isPresent()) {
-						return true;
-					}
-				} finally {
-					emitter.close();
-				}
-			}
+	/** Reads the uncommitted changes that a client keeps in a file, as they were at the last save. */
+	private void loadLocalOperations(FileBasedChangePackage stored) throws IOException {
+		Path file = localOperations();
+		if (!Files.exists(file) && stored.getFilePath() != null) {
+			// Like the client, which prefers the file next to the project.
+			file = Path.of(stored.getFilePath());
 		}
-		return false;
+		if (!Files.exists(file)) {
+			return;
+		}
+		ChangePackage changePackage = VersioningFactory.eINSTANCE.createChangePackage();
+		SerializedOperationEmitter emitter = new SerializedOperationEmitter(Direction.Forward, file.toFile());
+		try {
+			for (var operation = emitter.tryEmit(); operation.isPresent(); operation = emitter.tryEmit()) {
+				Resource resource = resourceSet.createResource(URI.createFileURI(
+						file + "-" + changePackage.getOperations().size() + ".xmi"));
+				resource.load(new ByteArrayInputStream(("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + operation.get())
+						.getBytes(StandardCharsets.UTF_8)), ModelUtil.getResourceLoadOptions());
+				changePackage.getOperations().add((AbstractOperation) resource.getContents().get(0));
+			}
+		} finally {
+			emitter.close();
+		}
+		changes.put(1, changePackage);
+		changesInFile = true;
 	}
 
 	/** Reads operations that have files of their own, in their order. */
@@ -713,10 +772,13 @@ final class ProjectFiles {
 		}
 	}
 
-	/** The first version of a project never has a checksum, and others don't if the server doesn't work them out. */
+	/**
+	 * Versions have no checksum if the server doesn't work them out. EMFStore gives the first version of a project none
+	 * either (0), but an upgrade does: by that, the server tells upgraded copies from others.
+	 */
 	private static boolean hasChecksum(PrimaryVersionSpec spec) {
-		return spec != null && spec.getProjectStateChecksum() != 0
-				&& spec.getProjectStateChecksum() != ModelUtil.NO_CHECKSUM;
+		return spec != null && spec.getProjectStateChecksum() != ModelUtil.NO_CHECKSUM
+				&& (spec.getProjectStateChecksum() != 0 || spec.getIdentifier() == 0);
 	}
 
 	private static Project copy(Project state) {

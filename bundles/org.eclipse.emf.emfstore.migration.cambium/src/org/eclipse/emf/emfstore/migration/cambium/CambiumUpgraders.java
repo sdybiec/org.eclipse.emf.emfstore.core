@@ -61,6 +61,15 @@ public final class CambiumUpgraders {
 	}
 
 	/**
+	 * Takes back {@link #register(IModelUpgrader)}.
+	 *
+	 * @param upgrader the upgrader
+	 */
+	public void unregister(IModelUpgrader upgrader) {
+		upgraders.remove(upgrader);
+	}
+
+	/**
 	 * What upgrading models of one version involves.
 	 *
 	 * @param upgrader the upgrader whose evolution has the version

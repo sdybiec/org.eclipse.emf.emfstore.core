@@ -47,6 +47,7 @@ public final class Messages extends NLS {
 	public static String VersionSubInterfaceImpl_FileBasedChangePackageNotAllowed;
 	public static String VersionSubInterfaceImpl_HeadVersionNotFound;
 	public static String VersionSubInterfaceImpl_Invalid_Source_Or_Target;
+	public static String VersionSubInterfaceImpl_DifferentBaseVersion;
 	public static String VersionSubInterfaceImpl_InvalidBranchOrVersion;
 	public static String VersionSubInterfaceImpl_InvalidPath;
 	public static String VersionSubInterfaceImpl_InvalidVersionRequested;

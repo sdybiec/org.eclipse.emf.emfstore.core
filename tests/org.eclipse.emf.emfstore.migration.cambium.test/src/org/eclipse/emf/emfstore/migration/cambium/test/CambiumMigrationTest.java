@@ -25,12 +25,17 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.stream.Stream;
 
+import com.humanfactor.emf.upgrade.IModelUpgrader;
+
 import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.ILogListener;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
@@ -46,15 +51,21 @@ import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.WorkspaceLocator;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AdminConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpAdminConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
+import org.eclipse.emf.emfstore.internal.client.startup.WorkspaceMigrator;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
+import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -63,6 +74,7 @@ import org.eclipse.emf.emfstore.internal.server.storage.ServerXMIResourceSetProv
 import org.eclipse.emf.emfstore.internal.server.storage.XMIServerURIConverter;
 import org.eclipse.emf.emfstore.migration.cambium.CambiumMigrator;
 import org.eclipse.emf.emfstore.migration.cambium.CambiumUpgraders;
+import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.junit.After;
@@ -79,6 +91,7 @@ public class CambiumMigrationTest {
 
 	private final CambiumUpgraders upgraders = new CambiumUpgraders();
 	private TrackerEvolution tracker;
+	private IModelUpgrader clientUpgrader;
 	private TrackerEvolution.Version old;
 	private TrackerEvolution.Version current;
 	private ConnectionManager oldConnection;
@@ -136,6 +149,7 @@ public class CambiumMigrationTest {
 	/** Leaves nothing for other tests. */
 	@After
 	public void after() throws Exception {
+		keepClients();
 		for (final ESLocalProject project : new ArrayList<ESLocalProject>(
 			ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects())) {
 			project.delete(new NullProgressMonitor());
@@ -406,7 +420,7 @@ public class CambiumMigrationTest {
 	}
 
 	/**
-	 * A local copy is upgraded with its uncommitted changes, or refused if they are in a file.
+	 * A local copy is upgraded with its uncommitted changes, whether the client keeps them in memory or in a file.
 	 *
 	 * @throws Exception if the test fails
 	 */
@@ -427,22 +441,12 @@ public class CambiumMigrationTest {
 		assertTrue(new CambiumMigrator(upgraders).migrate(clean));
 		assertFalse(contains(content(clean), TrackerEvolution.OLD));
 
-		final Map<String, String> before = content(changed);
-		if (!Configuration.getClientBehavior().useInMemoryChangePackage()) {
-			try {
-				new CambiumMigrator(upgraders).migrate(changed);
-				fail("the changes can't be upgraded");
-			} catch (final EMFStoreMigrationException ex) {
-				assertTrue(causes(ex), causes(ex).contains("Commit them first"));
-			}
-			assertEquals(before, content(changed));
-			return;
-		}
 		assertTrue(new CambiumMigrator(upgraders).migrate(changed));
 		assertFalse("nothing is left", new CambiumMigrator(upgraders).migrate(changed));
 		final Map<String, String> after = content(changed);
 		assertFalse(contains(after, TrackerEvolution.OLD));
-		final String operations = after.get("operations.eoc");
+		final String operations = after
+			.get(Configuration.getClientBehavior().useInMemoryChangePackage() ? "operations.eoc" : "operations.eoc.1");
 		assertTrue(operations, operations.contains("entryFeature=\"subtasks\""));
 		assertTrue(operations, operations.contains("featureName=\"name\""));
 		assertFalse(operations, operations.contains("featureName=\"notes\""));
@@ -456,6 +460,7 @@ public class CambiumMigrationTest {
 	@Test
 	public void aCrashLeavesNoLocalCopyHalfUpgraded() throws Exception {
 		final ESLocalProject project = share("One");
+		edit(() -> issue(project, 0).eSet(old.title(), "First"));
 		project.save();
 		final Path folder = copy(project);
 		final List<Path> crashes = new ArrayList<Path>();
@@ -479,6 +484,306 @@ public class CambiumMigrationTest {
 			assertEquals(upgraded, content(crash));
 		}
 		assertTrue("several files are replaced: " + crashes.size(), crashes.size() > 2);
+	}
+
+	/**
+	 * If everything was deleted since the last commit, only the uncommitted changes are of the old version.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void upgradesLocalCopiesWhoseElementsAreDeleted() throws Exception {
+		final ESLocalProject project = share("One");
+		edit(() -> project.getModelElements().clear());
+		project.save();
+		final Path folder = copy(project);
+		final Set<URI> state = Collections.singleton(URI.createFileURI(folder.resolve("project.ecp").toString()));
+		assertFalse(content(folder).get("project.ecp").contains(TrackerEvolution.OLD));
+		assertEquals(state, new CambiumMigrator(upgraders).needsMigration(state));
+		assertTrue(new CambiumMigrator(upgraders).migrate(folder));
+		assertFalse(contains(content(folder), TrackerEvolution.OLD));
+		assertEquals(Collections.emptySet(), new CambiumMigrator(upgraders).needsMigration(state));
+	}
+
+	/** Clients have the new version of the application from now on. */
+	private void upgradeClients() {
+		clientUpgrader = tracker.upgrader();
+		CambiumUpgraders.getDefault().register(clientUpgrader);
+	}
+
+	private void keepClients() {
+		if (clientUpgrader != null) {
+			CambiumUpgraders.getDefault().unregister(clientUpgrader);
+			clientUpgrader = null;
+		}
+	}
+
+	private interface Inside<T> {
+		T run() throws Exception;
+	}
+
+	private static <T> T inside(ESWorkspaceProviderImpl workspace, Inside<T> work) throws Exception {
+		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(workspace);
+		try {
+			return work.run();
+		} finally {
+			binding.close();
+		}
+	}
+
+	private static ESWorkspaceProviderImpl open(String user) {
+		return WorkspaceLocator.getWorkspaceById(user);
+	}
+
+	private static Path folder(String workspace) {
+		return Path.of(Configuration.getFileInfo().getWorkspaceDirectory(), workspace);
+	}
+
+	private ESUsersession login(ESWorkspaceProviderImpl workspace) throws Exception {
+		if (workspace.getWorkspace().getServers().isEmpty()) {
+			workspace.getWorkspace().addServer(ESServer.FACTORY.createServer("localhost",
+				Integer.parseInt(ServerConfiguration.PORT_DEFAULT), KeyStoreManager.DEFAULT_CERTIFICATE));
+		}
+		return workspace.getWorkspace().getServers().get(0).login(ServerUtil.superUser(),
+			new String(Files.readAllBytes(passwordFile().toPath()), StandardCharsets.US_ASCII).trim());
+	}
+
+	/**
+	 * A user works offline with the old version of the application, and opens the workspace with the new one: their
+	 * changes are still there, and can be committed to the upgraded server.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void openingAWorkspaceUpgradesItsLocalCopies() throws Exception {
+		final String user = "offline";
+		final ESLocalProject project = share("One", "Two");
+		edit(() -> issue(project, 1).eSet(old.title(), "Second"));
+		project.commit(MONITOR);
+		final ESWorkspaceProviderImpl before = open(user);
+		try {
+			inside(before, () -> {
+				final ESUsersession session = login(before);
+				final ESLocalProject copy = session.getServer().getRemoteProjects(session).get(0).checkout("copy",
+					session, MONITOR);
+				edit(() -> {
+					issue(copy, 0).eSet(old.title(), "Offline");
+					issue(copy, 1).eSet(old.notes(), "dropped");
+					old.issuesOf(copy.getModelElements().get(0)).add(old.newIssue("Three"));
+					log(issue(copy, 0), "children", old.newIssue("child"));
+				});
+				return null;
+			});
+			before.dispose();
+			// somebody else commits before the server is upgraded
+			edit(() -> old.issuesOf(project.getModelElements().get(0)).add(old.newIssue("Other")));
+			project.commit(MONITOR);
+			deleteLocalProjects();
+			ServerUtil.stopServer();
+			assertEquals(1, migrate().size());
+			start();
+
+			upgradeClients();
+			final ESWorkspaceProviderImpl after = open(user);
+			final Path backup = folder(user).resolve("before-upgrade");
+			assertTrue("the old copy is kept", contains(content(backup), TrackerEvolution.OLD));
+			inside(after, () -> {
+				final ESLocalProject copy = after.getWorkspace().getLocalProjects().get(0);
+				final EObject board = copy.getModelElements().get(0);
+				assertEquals(TrackerEvolution.NEW, board.eClass().getEPackage().getNsURI());
+				assertEquals(Arrays.asList("Offline", "Second", "Three"), current.titlesOf(board));
+				assertEquals(Arrays.asList("subtasks=child"), entries(current.issuesOf(board).get(0)));
+				assertTrue(copy.hasUncommitedChanges());
+				final ESUsersession session = login(after);
+				edit(() -> ((ESLocalProjectImpl) copy).toInternalAPI()
+					.setUsersession(((ESUsersessionImpl) session).toInternalAPI()));
+				copy.update(MONITOR);
+				copy.commit(MONITOR);
+				assertFalse(copy.hasUncommitedChanges());
+				return null;
+			});
+			final EObject board = remote().checkout("head", admin, MONITOR).getModelElements().get(0);
+			assertEquals(new TreeSet<Object>(Arrays.asList("Offline", "Second", "Three", "Other")),
+				new TreeSet<Object>(current.titlesOf(board)));
+			assertEquals(Arrays.asList("subtasks=child"), entries(current.issuesOf(board).get(0)));
+
+			inside(after, () -> {
+				after.getWorkspace().getLocalProjects().get(0).delete(MONITOR);
+				return null;
+			});
+			assertEquals("the kept copy is deleted with the project", Collections.emptyMap(), content(backup));
+			after.dispose();
+		} finally {
+			open(user).dispose();
+			FileUtils.deleteDirectory(folder(user).toFile());
+		}
+	}
+
+	/**
+	 * Uncommitted changes that were made with the old version can be undone in the upgraded copy, back to the base
+	 * version.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void upgradedChangesCanBeReverted() throws Exception {
+		final String user = "revert";
+		share("One", "Two");
+		final ESWorkspaceProviderImpl before = open(user);
+		try {
+			inside(before, () -> {
+				final ESUsersession session = login(before);
+				final ESLocalProject copy = session.getServer().getRemoteProjects(session).get(0).checkout("copy",
+					session, MONITOR);
+				edit(() -> {
+					old.issuesOf(copy.getModelElements().get(0)).remove(1);
+					issue(copy, 0).eSet(old.title(), "Offline");
+				});
+				return null;
+			});
+			before.dispose();
+			upgradeClients();
+			final ESWorkspaceProviderImpl after = open(user);
+			inside(after, () -> {
+				final ESLocalProject copy = after.getWorkspace().getLocalProjects().get(0);
+				assertEquals(Arrays.asList("Offline"), current.titlesOf(copy.getModelElements().get(0)));
+				copy.revert();
+				assertEquals(Arrays.asList("One", "Two"), current.titlesOf(copy.getModelElements().get(0)));
+				return null;
+			});
+		} finally {
+			open(user).dispose();
+			FileUtils.deleteDirectory(folder(user).toFile());
+		}
+	}
+
+	/**
+	 * If only the server or only the client has the new version, a commit is refused before anything is stored.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void refusesCommitsBetweenVersionsOfTheModel() throws Exception {
+		for (final boolean upgradeServer : new boolean[] { false, true }) {
+			for (final int commits : new int[] { 0, 1 }) {
+				refusesCommit(upgradeServer, commits);
+			}
+		}
+	}
+
+	private void refusesCommit(boolean upgradeServer, int commits) throws Exception {
+		final String user = "early" + upgradeServer + commits;
+		final ESLocalProject project = share("One", "Two");
+		if (commits > 0) {
+			edit(() -> issue(project, 1).eSet(old.title(), "Second"));
+			project.commit(MONITOR);
+		}
+		final ESWorkspaceProviderImpl before = open(user);
+		try {
+			inside(before, () -> {
+				final ESUsersession session = login(before);
+				final ESLocalProject copy = session.getServer().getRemoteProjects(session).get(0).checkout("copy",
+					session, MONITOR);
+				edit(() -> old.issuesOf(copy.getModelElements().get(0)).add(old.newIssue("Three")));
+				return null;
+			});
+			before.dispose();
+			if (upgradeServer) {
+				deleteLocalProjects();
+				ServerUtil.stopServer();
+				assertEquals(1, migrate().size());
+				start();
+			} else {
+				upgradeClients();
+			}
+			final TrackerEvolution.Version local = upgradeServer ? old : current;
+			final TrackerEvolution.Version stored = upgradeServer ? current : old;
+			final ESWorkspaceProviderImpl after = open(user);
+			inside(after, () -> {
+				final ESLocalProject copy = after.getWorkspace().getLocalProjects().get(0);
+				final ESUsersession session = login(after);
+				edit(() -> ((ESLocalProjectImpl) copy).toInternalAPI()
+					.setUsersession(((ESUsersessionImpl) session).toInternalAPI()));
+				try {
+					copy.commit(MONITOR);
+					fail("the commit must be refused");
+				} catch (final ESDifferentBaseVersionException ex) {
+					assertTrue(ex.getMessage(), ex.getMessage().contains("version " + commits));
+				}
+				assertTrue(copy.hasUncommitedChanges());
+				assertEquals(3, local.titlesOf(copy.getModelElements().get(0)).size());
+				return null;
+			});
+			assertEquals(commits, remote().getHeadVersion(MONITOR).getIdentifier());
+			final EObject board = remote().checkout("head", admin, MONITOR).getModelElements().get(0);
+			assertEquals(2, stored.titlesOf(board).size());
+		} finally {
+			open(user).dispose();
+			FileUtils.deleteDirectory(folder(user).toFile());
+			keepClients();
+			deleteLocalProjects();
+			remote().delete(admin, MONITOR);
+		}
+	}
+
+	/** Upgrades nothing, and fails for one local copy. */
+	private static final class FailingMigrator implements EMFStoreMigrator {
+		private final boolean upgradesLocalCopies;
+		private final String failing;
+		private final List<String> called = new ArrayList<String>();
+
+		FailingMigrator(boolean upgradesLocalCopies, String failing) {
+			this.upgradesLocalCopies = upgradesLocalCopies;
+			this.failing = failing;
+		}
+
+		public Set<URI> canHandle(Set<URI> uris) {
+			return Collections.emptySet();
+		}
+
+		public Set<URI> needsMigration(Set<URI> uris) {
+			return uris;
+		}
+
+		public void migrate(Set<URI> uris, IProgressMonitor monitor) throws EMFStoreMigrationException {
+			final URI uri = uris.iterator().next();
+			called.add(uri.segment(uri.segmentCount() - 2));
+			if (called.contains(failing)) {
+				throw new EMFStoreMigrationException("no way to upgrade");
+			}
+		}
+
+		@Override
+		public boolean upgradesLocalCopies() {
+			return upgradesLocalCopies;
+		}
+	}
+
+	/**
+	 * If a copy can't be upgraded the workspace isn't opened, and the message names the copy.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void namesTheLocalCopiesThatCannotBeUpgraded() throws Exception {
+		for (final String name : Arrays.asList("ps-a", "ps-b", "other")) {
+			Files.createDirectories(backups.resolve(name));
+			Files.write(backups.resolve(name).resolve("project.ecp"), name.getBytes(StandardCharsets.UTF_8));
+		}
+		final FailingMigrator serverOnly = new FailingMigrator(false, null);
+		assertEquals(Collections.emptyList(), WorkspaceMigrator.migrate(backups, serverOnly));
+		assertEquals(Collections.emptyList(), serverOnly.called);
+
+		final FailingMigrator failing = new FailingMigrator(true, "ps-b");
+		try {
+			WorkspaceMigrator.migrate(backups, failing);
+			fail("the workspace must not be opened");
+		} catch (final IllegalStateException ex) {
+			assertTrue(ex.getMessage(), ex.getMessage().contains("ps-b: no way to upgrade"));
+			assertFalse(ex.getMessage(), ex.getMessage().contains("ps-a"));
+		}
+		assertEquals(Arrays.asList("ps-a", "ps-b"), failing.called);
+		assertEquals("ps-b", content(backups.resolve("before-upgrade")).get("ps-b/project.ecp"));
 	}
 
 	/**
@@ -510,6 +815,9 @@ public class CambiumMigrationTest {
 
 	private static Map<String, String> content(Path folder) throws IOException {
 		final Map<String, String> result = new TreeMap<String, String>();
+		if (!Files.exists(folder)) {
+			return result;
+		}
 		try (Stream<Path> files = Files.walk(folder)) {
 			for (final Path file : files.filter(Files::isRegularFile).toList()) {
 				result.put(folder.relativize(file).toString(),
@@ -521,9 +829,5 @@ public class CambiumMigrationTest {
 
 	private static boolean contains(Map<String, String> content, String text) {
 		return content.values().stream().anyMatch(file -> file.contains(text));
-	}
-
-	private static String causes(Throwable ex) {
-		return ex == null ? "" : ex + "\n" + causes(ex.getCause());
 	}
 }

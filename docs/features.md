@@ -245,14 +245,25 @@ runtime.
 through Cambium's extension points `emodel_evolution` and `emodel_migrator`. Then follow
 [Upgrading stored models](administration.md#upgrading-stored-models).
 
-**A local copy** is upgraded with its uncommitted changes, while no client has it open:
+**On a client**, install the same in your application. When EMFStore opens a workspace, it upgrades the local copies in it that
+are stored under an older version, with their uncommitted changes. This also works offline.
+
+- Upgraders that you register in code (`CambiumUpgraders.getDefault().register(…)`) have to be registered before the workspace
+  is opened.
+- Each upgraded copy is kept as it was, without its attachments, in the folder `before-upgrade` in the workspace. It is deleted
+  together with the local project, or replaced by the next upgrade.
+- If a copy can't be upgraded, the workspace isn't opened: `ESWorkspaceProvider.INSTANCE.getWorkspace()` throws an
+  `IllegalStateException` that names the copy. That copy is left as it was, so the older version of the application can still
+  open it. Copies that were already upgraded stay upgraded.
+- **Upgrade the server too.** Until server and client have the same version, the server refuses commits with an
+  `ESDifferentBaseVersionException`. Nothing is stored, and the local copy keeps its changes. The server can only tell if it
+  works out checksums (extension point `org.eclipse.emf.emfstore.server.computeChecksum`, on by default).
+
+To upgrade a single copy yourself, while no client has it open:
 
 ```java
 boolean upgraded = new CambiumMigrator().migrate(folder);   // the project's folder, ps-…, in the workspace
 ```
-
-This needs changes that are kept in memory (`useInMemoryChangePackage`). A copy whose uncommitted changes are in a file, which
-is the default, is refused and stays as it was. Commit them first.
 
 What is upgraded:
 
@@ -265,6 +276,7 @@ What to know:
 
 - **Steps that compute values** can't change the history, so it no longer leads to the upgraded states. The log names the
   versions. The newest version is right, but updating a copy of an older one fails with a checksum error; check it out again.
+  With such steps, let users commit before the upgrade: a commit of upgraded offline changes can be refused.
 - **Memory:** a project is upgraded with its whole history in memory.
 
 The feature is under the Eclipse Public License 2.0, unlike the rest of EMFStore.
@@ -335,6 +347,7 @@ Requests are compressed and streamed, and a client reuses its connection.
 | `ESUnrecordedChangesException` | The project has changes that were never recorded, so it can't be synced any more. | Check the project out again. Changes since the last commit are lost. |
 | `ESLockTimeoutException` | Others were syncing the whole time. | Try again later. Nothing is lost. |
 | `ESLockExpiredException`, `ESNotLockOwnerException` | The client lost its lease, for example after a pause of the computer. | `sync()` tries again itself. |
+| `ESDifferentBaseVersionException` | Client and server have different versions of the model. Nothing was stored. | [Upgrade the other one too](#upgrading-models-with-cambium). |
 | `ESException` about a checksum | The project differs from the server's. The update was undone. | Check the project out again, and please report how it happened. |
 
 A failed update restores the project, its element ids and its pending changes. A crash while files are written leaves either

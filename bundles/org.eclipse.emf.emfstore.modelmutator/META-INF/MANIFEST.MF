@@ -2,13 +2,13 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: EMF ModelMutator
 Bundle-SymbolicName: org.eclipse.emf.emfstore.modelmutator
-Bundle-Version: 2.1.0.qualifier
+Bundle-Version: 2.1.1.qualifier
 Bundle-Vendor: Eclipse Modeling Project
 Bundle-RequiredExecutionEnvironment: JavaSE-21
-Export-Package: org.eclipse.emf.emfstore.internal.modelmutator.api;version="2.1.0";x-friends:="org.eclipse.emf.emfstore.fuzzy.emf",
- org.eclipse.emf.emfstore.internal.modelmutator.intern.attribute;version="2.1.0";x-internal:=true,
- org.eclipse.emf.emfstore.internal.modelmutator.mutation;version="2.1.0";x-friends:="org.eclipse.emf.emfstore.modelmutator.test",
- org.eclipse.emf.emfstore.modelmutator;version="2.1.0"
+Export-Package: org.eclipse.emf.emfstore.internal.modelmutator.api;version="2.1.1";x-friends:="org.eclipse.emf.emfstore.fuzzy.emf",
+ org.eclipse.emf.emfstore.internal.modelmutator.intern.attribute;version="2.1.1";x-internal:=true,
+ org.eclipse.emf.emfstore.internal.modelmutator.mutation;version="2.1.1";x-friends:="org.eclipse.emf.emfstore.modelmutator.test",
+ org.eclipse.emf.emfstore.modelmutator;version="2.1.1"
 Require-Bundle: org.eclipse.emf.edit;bundle-version="[2.5.0,3.0.0)",
  com.google.guava;bundle-version="[33.0.0,34.0.0)";visibility:=reexport
 Bundle-ClassPath: .
