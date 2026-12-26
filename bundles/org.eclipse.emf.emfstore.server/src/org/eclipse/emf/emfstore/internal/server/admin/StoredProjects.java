@@ -111,7 +111,7 @@ final class StoredProjects {
 					}
 				}
 			} else {
-				BackupArchive.extract(archive, folder, StoredProjects::isModel);
+				BackupArchive.extract(archive, folder, StoredProjects::isModel, Backups.getPassword());
 				for (final String id : project == null ? getProjects(folder)
 					: Collections.singletonList(checkContains(folder, project))) {
 					rows.add(new IntegrityCheck(folder).check(id));
@@ -206,7 +206,7 @@ final class StoredProjects {
 			final String prefix = StorageFolder.getFolderName(id) + '/';
 			final Predicate<String> needed = file -> file.startsWith(prefix) || file.equals(StorageFolder.SERVER_SPACE)
 				|| isModel(file) && file.endsWith('/' + StorageFolder.PROJECT_HISTORY);
-			BackupArchive.extract(archive, folder, needed);
+			BackupArchive.extract(archive, folder, needed, Backups.getPassword());
 			checkContains(folder, id);
 			final List<?> problems = (List<?>) new IntegrityCheck(folder).check(id).get(PROBLEMS);
 			if (!problems.isEmpty() && !force) {

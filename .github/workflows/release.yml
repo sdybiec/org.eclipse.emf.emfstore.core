@@ -99,6 +99,13 @@ jobs:
           releng/release/site.py "$RUNNER_TEMP/site" "release/emfstore-p2-$VERSION.zip"
           releng/release/check.sh "file:$RUNNER_TEMP/site" release/emfstore-server-"$VERSION"-linux*.tar.gz "$VERSION"
 
+      - name: Check the container image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          releng/container/build.sh release/emfstore-server-"$VERSION"-linux*.tar.gz emfstore-server --load
+          releng/container/check.sh emfstore-server
+
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -171,11 +178,40 @@ jobs:
       - uses: actions/deploy-pages@v4
         id: pages
 
-  # What users get, from where they get it.
-  check:
-    needs: [build, site]
+  # Also a job that can be repeated alone.
+  image:
+    needs: [build, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image from the published server and publish it
+        run: |
+          gh release download "v$VERSION" --pattern 'emfstore-server-*-linux*.tar.gz' --dir files
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/emfstore-server
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          releng/container/build.sh files/*.tar.gz "$image:$VERSION" --push --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION"
+          docker buildx imagetools create --tag "$image:latest" "$image:$VERSION"
+
+  # What users get, from where they get it.
+  check:
+    needs: [build, site, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.build.outputs.version }}
@@ -192,3 +228,5 @@ jobs:
           gh release download "v$VERSION" --dir files
           (cd files && sha256sum --check SHA256SUMS)
           releng/release/check.sh "${{ needs.site.outputs.url }}releases/$VERSION/" files/emfstore-server-"$VERSION"-linux*.tar.gz "$VERSION"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          releng/container/check.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/emfstore-server:$VERSION"

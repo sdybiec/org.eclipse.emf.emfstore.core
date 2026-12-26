@@ -12,6 +12,7 @@ monitoring use it, and so does a view in Eclipse. By default only programs on th
 - [Storage and history](#storage-and-history)
 - [Maintenance and stopping](#maintenance-and-stopping)
 - [Health checks and monitoring](#health-checks-and-monitoring)
+- [Diagnosis](#diagnosis)
 - [The audit log](#the-audit-log)
 - [As a service](#as-a-service)
 - [In a container](#in-a-container)
@@ -46,6 +47,7 @@ isn't `~/.emfstore/server/profiles/default`, name it with `--home FOLDER` or the
 | `status`, `projects`, `users`, `sessions`, `leases` | show what the server holds and does |
 | `ready` | ends with exit code 0 if the server accepts changes |
 | `audit [COUNT]` | shows the latest administrative actions |
+| `diagnose [FILE\|-]` | [collects](#diagnosis) what helps to find a problem in one file |
 | `backup [--keep COUNT]`, `backups` | makes a backup, lists backups |
 | `verify FILE`, `restore FILE --home FOLDER` | checks or restores a backup, without a server |
 | `storage` | shows what takes up space, for each project |
@@ -194,17 +196,31 @@ To use a certificate from your own authority, put it and its key into `emfstoreS
 
 ## Backup and restore
 
+The server makes backups itself. Set a time in `es.properties` and restart it:
+
+```properties
+emfstore.admin.backup.time = 02:15
+emfstore.admin.backup.keep = 14
+emfstore.admin.backup.folder = /mnt/backups/emfstore
+```
+
+The time is that of the server's machine; containers usually have UTC. Several times are separated by commas. The server makes
+a missed backup soon after it starts, and repeats a failed one every hour. `status` shows the next backup and why the last one
+failed. The metric `emfstore_backup_failed` is 1 until a backup succeeds. If the settings are wrong, the server doesn't start.
+
+To make a backup now:
+
 ```bash
 java -jar org.eclipse.emf.emfstore.server.admin_*.jar backup --keep 14
 ```
 
-This works while clients sync. Changes wait while the server copies its files, and the answer says for how long. The zip file
+Both work while clients sync. Changes wait while the server copies its files, and the answer says for how long. The zip file
 is made afterwards. It contains the server's whole folder: projects, history, attachments, users, configuration and the
 server's key. While it is made, the server needs free space for a second copy of its data. If there is too little, the command
 refuses.
 
 Backups are stored in the folder `backups` in the server's folder, so set `emfstore.admin.backup.folder` to another disk, or
-copy them elsewhere. Keep them as safe as the server.
+copy them elsewhere. Keep them as safe as the server, or [encrypt](#encrypted-backups) them.
 
 Not included:
 
@@ -220,12 +236,32 @@ To restore:
 
 1. Stop the server.
 2. Check the backup: `verify FILE`.
-3. Restore it: `restore FILE --home FOLDER`. The folder must be empty or not exist, so move the damaged one away first. Use
+3. Restore it: `restore FILE --home FOLDER`. For an encrypted backup, both ask for its password. The folder must be empty or not exist, so move the damaged one away first. Use
    the account the server runs under.
 4. Start the server.
 
 **Clients after a restore.** Commits made after the backup are gone from the server. A client that already has a later version
 than the server can't go on with its copy. Save what is needed from it and check the project out again.
+
+### Encrypted backups
+
+A backup contains the server's key, password hashes and all models. With a password, the server encrypts its backups:
+
+```properties
+emfstore.admin.backup.password = a long sentence that nobody guesses
+```
+
+**Whoever loses the password loses the backups.** Nobody can recover it. Keep it away from both the server and the backups,
+for example in a password manager. It is also in `es.properties`, unless you set it with an
+[environment variable](#settings-from-environment-variables).
+
+`verify` and `restore` ask for the password, or take it from the variable `EMFSTORE_ADMIN_BACKUP_PASSWORD`. The running
+server uses its own setting to check backups or restore projects from them. If you change the password, older backups still
+need the old one. Backups made without a password stay readable.
+
+The files are encrypted with AES-256-GCM, so a changed backup is noticed. The key is derived from the password with
+PBKDF2 (HMAC-SHA-256, 600,000 rounds). Someone who has the file can see its size, its date and the number and sizes of the
+files in it, but not their names.
 
 ### One project
 
@@ -399,8 +435,25 @@ save when it starts.
 
 They need no password and contain no names of users, projects or models.
 
-Worth an alarm: `emfstore_disk_free_bytes` getting close to `emfstore_disk_min_free_bytes`, `emfstore_last_backup_timestamp_seconds` getting old,
+Worth an alarm: `emfstore_backup_failed` at 1, `emfstore_disk_free_bytes` getting close to `emfstore_disk_min_free_bytes`, `emfstore_last_backup_timestamp_seconds` getting old,
 `emfstore_leases_waiting` staying above zero, and `emfstore_calls_failed_total` rising quickly.
+
+## Diagnosis
+
+```bash
+java -jar org.eclipse.emf.emfstore.server.admin_*.jar diagnose
+```
+
+This writes a zip file with the server's status, projects, leases, backups, storage and metrics, its settings, the end of its
+logs and of the audit log, the installed bundles, and what each thread is doing. If the server doesn't answer, the file has
+what can be read from its folder.
+
+Passwords, keys, sessions and models are not in it. Names of users, projects and folders are, so read the file before you give
+it to somebody else. `-` as the file name writes it to the standard output, which helps in a container:
+
+```bash
+docker exec emfstore emfstore-admin diagnose - > diagnosis.zip
+```
 
 ## The audit log
 
@@ -430,18 +483,65 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-Adapt the name of the launcher to your installation. A nightly backup as a cron job of the same user:
-
-```cron
-15 2 * * * java -jar /opt/emfstore/plugins/org.eclipse.emf.emfstore.server.admin_*.jar backup --keep 14 --home /var/lib/emfstore
-```
+Adapt the name of the launcher to your installation, and let the server make its [backups](#backup-and-restore).
 
 `--home` accepts both the folder given as `-EMFStoreHome` and the folder of the profile below it.
 
 ## In a container
 
-- Put the folder given as `-EMFStoreHome` on a volume. Everything the server needs to keep is in it.
-- Set `emfstore.admin.address = 0.0.0.0` in `es.properties` if the platform sends health checks from outside the container, as
+The image `ghcr.io/sdybiec/emfstore-server` has the server and Java 21, for x86-64 and ARM. It is published with each release
+after 2.2.0. To start a server with nightly backups:
+
+```bash
+docker run -d --name emfstore -p 8080:8080 --stop-timeout 60 \
+  -v emfstore-data:/data -v emfstore-backups:/backups \
+  -e EMFSTORE_ADMIN_BACKUP_TIME=02:15 -e EMFSTORE_ADMIN_BACKUP_FOLDER=/backups \
+  ghcr.io/sdybiec/emfstore-server:VERSION
+```
+
+- Everything the server needs to keep is in `/data`. The server runs as the user 10001, who must be allowed to write to
+  `/data` and to the backup folder.
+- The command line is `emfstore-admin`, as in `docker exec emfstore emfstore-admin status`.
+- The super user's first password is in `/data/profiles/default/conf/initial-super-user-password.txt`, unless you set one.
+- Clients need the certificate `/data/profiles/default/emfstoreServer.crt`; get it with `docker cp`.
+- Java uses up to 70 % of the container's memory. Give it more options with `JAVA_TOOL_OPTIONS`.
+- `releng/container/build.sh` builds the image from a server product, for example one with your own models.
+
+### Settings from environment variables
+
+Every [setting of the server](settings.md#server) can come from an environment variable, in a container or not. Its name is
+the setting in upper case, with `_` for all other characters: `EMFSTORE_ADMIN_BACKUP_TIME` sets `emfstore.admin.backup.time`.
+
+- With `_FILE` at the end, the variable names a file with the value. Use it for passwords: secrets of Docker and Kubernetes are
+  files. If the file can't be read, the server doesn't start.
+- Variables win over `es.properties` and are never written to it.
+- The server logs the settings it took from variables, without values, and warns about names it doesn't know.
+- The key's settings (`emfstore.keystore...`) can't be set, because the server changes them itself.
+
+With Docker Compose:
+
+```yaml
+services:
+  emfstore:
+    image: ghcr.io/sdybiec/emfstore-server:VERSION
+    ports: ["8080:8080"]
+    volumes: ["data:/data", "backups:/backups"]
+    stop_grace_period: 60s
+    environment:
+      EMFSTORE_ADMIN_BACKUP_TIME: "02:15"
+      EMFSTORE_ADMIN_BACKUP_FOLDER: /backups
+      EMFSTORE_ADMIN_BACKUP_PASSWORD_FILE: /run/secrets/backup-password
+      EMFSTORE_ACCESSCONTROL_AUTHENTICATION_SUPERUSER_PASSWORD_FILE: /run/secrets/super-password
+    secrets: [backup-password, super-password]
+volumes: { data: , backups: }
+secrets:
+  backup-password: { file: ./backup-password.txt }
+  super-password: { file: ./super-password.txt }
+```
+
+### On Kubernetes and other platforms
+
+- Set `EMFSTORE_ADMIN_ADDRESS` to `0.0.0.0` if the platform sends health checks from outside the container, as
   Kubernetes does. Don't publish the port outside the cluster. The checks use HTTPS with the server's own certificate:
 
   ```yaml
@@ -454,6 +554,7 @@ Adapt the name of the launcher to your installation. A nightly backup as a cron 
 - Let the platform wait longer before it kills the server than `emfstore.shutdown.wait`.
 - Run one server per volume. Two servers must never share a folder.
 - Run the command line in the container, for example with `kubectl exec`.
+- Set `fsGroup: 10001` for the pod, so that the server may write to its volumes.
 
 A server in maintenance isn't ready. If the platform stops sending it traffic then, clients can't read either. Leave the
 readiness check out if they should.
@@ -461,7 +562,7 @@ readiness check out if they should.
 ## The interface itself
 
 Requests go to `/admin/...` with the header `Authorization`: `Bearer` with the token from `admin.json`, `Basic` with a name
-and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `groups`, `certificate`, `sessions`, `leases`, `storage`, `backups`, `trash` and `audit?limit=N`. `POST` with
+and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `groups`, `certificate`, `sessions`, `leases`, `storage`, `backups`, `trash`, `audit?limit=N` and `diagnosis`, a zip file. `POST` with
 `Content-Type: application/json` changes something:
 
 | Path | Body |

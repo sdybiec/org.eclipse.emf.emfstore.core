@@ -13,18 +13,30 @@ package org.eclipse.emf.emfstore.internal.admin;
 import java.io.BufferedReader;
 import java.io.Console;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * The command line for administrators of an EMFStore server. It needs only a Java runtime.
@@ -42,6 +54,7 @@ public final class AdminCli {
 	private static final String PASSWORD_VARIABLE = "EMFSTORE_ADMIN_PASSWORD"; //$NON-NLS-1$
 	private static final String NEW_PASSWORD_VARIABLE = "EMFSTORE_NEW_PASSWORD"; //$NON-NLS-1$
 
+	private static final String BACKUP_PASSWORD_VARIABLE = "EMFSTORE_ADMIN_BACKUP_PASSWORD"; //$NON-NLS-1$
 	private static final String HELP = """
 		Usage: java -jar org.eclipse.emf.emfstore.server.admin_VERSION.jar [OPTIONS] COMMAND
 
@@ -85,6 +98,9 @@ public final class AdminCli {
 		  certificate-switch [--delete-old-keys]
 		                                  use it from now on; --delete-old-keys makes the old key useless,
 		                                  and users with a saved password have to enter it again
+		  diagnose [FILE]                 collect logs, settings without secrets, and what the server is
+		                                  doing in a zip file, for whoever helps you; - writes it to the
+		                                  standard output; collects less if the server doesn't answer
 		  shutdown [--wait SECONDS]       stop the server, after running changes have finished
 
 		Users (for server administrators)
@@ -117,6 +133,7 @@ public final class AdminCli {
 		                                  a server on another machine; asks for the password, or reads
 		                                  the variable EMFSTORE_ADMIN_PASSWORD
 		  --json                          print the server's answer as JSON
+		  Encrypted backups ask for the password, or read the variable EMFSTORE_ADMIN_BACKUP_PASSWORD.
 		"""; //$NON-NLS-1$
 
 	private final Deque<String> words = new ArrayDeque<String>();
@@ -233,6 +250,8 @@ public final class AdminCli {
 			return maintenance();
 		case "backup": //$NON-NLS-1$
 			return change("/admin/backups", with(Json.object(), "--keep", "keep")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "diagnose": //$NON-NLS-1$
+			return diagnose();
 		case "session-end": //$NON-NLS-1$
 			return change("/admin/sessions/end", Json.object("session", word("ID"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 		case "lease-release": //$NON-NLS-1$
@@ -412,21 +431,104 @@ public final class AdminCli {
 	private int archive(boolean restore) throws IOException {
 		final Path file = Path.of(word("FILE")); //$NON-NLS-1$
 		noMoreWords();
+		final String home = options.get("--home"); //$NON-NLS-1$
+		if (restore && home == null) {
+			throw new IllegalArgumentException("Name the empty folder to restore into with --home."); //$NON-NLS-1$
+		}
+		final char[] password = BackupArchive.isEncrypted(file)
+			? readPassword("Password of the backup: ", BACKUP_PASSWORD_VARIABLE) : null; //$NON-NLS-1$
 		final Map<String, Object> manifest;
 		if (restore) {
-			final String home = options.get("--home"); //$NON-NLS-1$
-			if (home == null) {
-				throw new IllegalArgumentException("Name the empty folder to restore into with --home."); //$NON-NLS-1$
-			}
-			manifest = BackupArchive.restore(file, Path.of(home));
+			manifest = BackupArchive.restore(file, Path.of(home), password);
 		} else {
-			manifest = BackupArchive.verify(file);
+			manifest = BackupArchive.verify(file, password);
 		}
 		final int count = ((List<?>) manifest.remove("files")).size(); //$NON-NLS-1$
 		manifest.put("files", count); //$NON-NLS-1$
 		manifest.put("result", restore ? "restored" : "complete and not damaged"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 		print(manifest);
 		return OK;
+	}
+
+	private int diagnose() throws IOException {
+		final String name = words.isEmpty() ? "emfstore-diagnosis-" //$NON-NLS-1$
+			+ DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now()) + ".zip" : words.removeFirst(); //$NON-NLS-1$ //$NON-NLS-2$
+		noMoreWords();
+		Map<?, ?> content;
+		String problem = null;
+		try {
+			content = (Map<?, ?>) connect().get("/admin/diagnosis"); //$NON-NLS-1$
+		} catch (final AdminClient.Refused ex) {
+			throw ex;
+		} catch (final IOException ex) {
+			if (options.containsKey("--url") || !Files.isDirectory(home())) { //$NON-NLS-1$
+				throw ex;
+			}
+			problem = ex.getMessage();
+			content = readFolder(home(), problem);
+		}
+		if ("-".equals(name)) { //$NON-NLS-1$
+			writeZip(content, out);
+			out.flush();
+			return OK;
+		}
+		final Path file = Path.of(name).toAbsolutePath();
+		Files.createFile(file);
+		BackupArchive.restrict(file, false);
+		try (OutputStream stream = Files.newOutputStream(file)) {
+			writeZip(content, stream);
+		}
+		final Map<String, Object> answer = Json.object("file", file, "contains", new ArrayList<Object>(content.keySet()), //$NON-NLS-1$ //$NON-NLS-2$
+			"note", "It has no passwords or models, but names of users and projects, and whatever is in the logs."); //$NON-NLS-1$ //$NON-NLS-2$
+		if (problem != null) {
+			answer.put("warning", problem + " Add the server's log yourself: the file .metadata/.log in the folder given" //$NON-NLS-1$ //$NON-NLS-2$
+				+ " as -data, or what the service printed."); //$NON-NLS-1$
+		}
+		print(answer);
+		return OK;
+	}
+
+	/* a server that doesn't start can't tell anything itself */
+	private static Map<String, Object> readFolder(Path home, String problem) throws IOException {
+		final Map<String, Object> result = Json.object("problem.txt", problem + '\n'); //$NON-NLS-1$
+		final Path settings = home.resolve("conf").resolve("es.properties"); //$NON-NLS-1$ //$NON-NLS-2$
+		if (Files.exists(settings)) {
+			final Properties properties = new Properties();
+			try (InputStream in = Files.newInputStream(settings)) {
+				properties.load(in);
+			}
+			result.put("settings.txt", Secrets.describe(properties)); //$NON-NLS-1$
+		}
+		final StringBuilder files = new StringBuilder();
+		Files.walkFileTree(home, new SimpleFileVisitor<Path>() {
+			@Override
+			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+				files.append(attributes.lastModifiedTime()).append(' ').append(attributes.size()).append(' ')
+					.append(home.relativize(file)).append('\n');
+				return FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult visitFileFailed(Path file, IOException ex) {
+				files.append(home.relativize(file)).append(" can't be read: ").append(ex).append('\n'); //$NON-NLS-1$
+				return FileVisitResult.CONTINUE;
+			}
+		});
+		result.put("files.txt", files.toString()); //$NON-NLS-1$
+		result.put("system.txt", "java.version = " + System.getProperty("java.version") + "\nos.name = " //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+			+ System.getProperty("os.name") + "\nfree space = " + Files.getFileStore(home).getUsableSpace() + '\n'); //$NON-NLS-1$ //$NON-NLS-2$
+		return result;
+	}
+
+	private static void writeZip(Map<?, ?> content, OutputStream stream) throws IOException {
+		final ZipOutputStream zip = new ZipOutputStream(stream);
+		for (final Map.Entry<?, ?> entry : content.entrySet()) {
+			// the names come from the server
+			zip.putNextEntry(new ZipEntry(entry.getKey().toString().replace("..", "_"))); //$NON-NLS-1$ //$NON-NLS-2$
+			zip.write(entry.getValue().toString().getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+		}
+		zip.finish();
 	}
 
 	private AdminClient connect() throws IOException {

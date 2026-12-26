@@ -40,6 +40,11 @@ jobs:
           xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml clean install
           -Dmaven.javadoc.skip -Demfstore.tests.variants.skip=true
 
+      - name: Check the container image
+        run: |
+          releng/container/build.sh releng/org.eclipse.emf.emfstore.products/target/products/*-linux*.tar.gz emfstore-server --load
+          releng/container/check.sh emfstore-server
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4

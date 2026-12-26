@@ -113,6 +113,8 @@ class AdminOperations {
 			return new StorageReport(home, serverSpace).create(backups.getBytes());
 		case "/admin/trash": //$NON-NLS-1$
 			return trash.list();
+		case "/admin/diagnosis": //$NON-NLS-1$
+			return Diagnosis.create(this, accessControl, leases, backups, home);
 		case "/admin/audit": //$NON-NLS-1$
 			return audit.latest(Math.min(limit, MAX_AUDIT));
 		default:
@@ -284,6 +286,8 @@ class AdminOperations {
 		status.put("diskFreeBytes", Files.getFileStore(home).getUsableSpace()); //$NON-NLS-1$
 		status.put("diskMinFreeBytes", DiskSpace.getMinimum()); //$NON-NLS-1$
 		status.put("lastBackup", backups.getLatest()); //$NON-NLS-1$
+		status.put("nextBackup", BackupSchedule.getNext()); //$NON-NLS-1$
+		status.put("backupProblem", BackupSchedule.getProblem()); //$NON-NLS-1$
 		status.put("passwords", getPolicy()); //$NON-NLS-1$
 		status.put("certificateExpires", getCertificate().get("expires")); //$NON-NLS-1$ //$NON-NLS-2$
 		return status;

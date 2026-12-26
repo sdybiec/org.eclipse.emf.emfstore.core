@@ -53,18 +53,19 @@ public class Backups {
 	private static final int INSUFFICIENT_STORAGE = 507;
 	private static final String PREFIX = "emfstore-"; //$NON-NLS-1$
 	private static final String STAGING = ".staging"; //$NON-NLS-1$
+	/* one for all, because the schedule and administrators can ask at the same time */
+	private static final AtomicBoolean RUNNING = new AtomicBoolean();
 
 	private final Path home;
 	private final Path folder;
 	private final ServerSpace serverSpace;
-	private final AtomicBoolean running = new AtomicBoolean();
 
 	/**
 	 * @param home the server's folder
 	 * @param folder where the archives are kept
 	 * @param serverSpace the server's data
 	 */
-	Backups(Path home, Path folder, ServerSpace serverSpace) {
+	public Backups(Path home, Path folder, ServerSpace serverSpace) {
 		this.home = home.toAbsolutePath().normalize();
 		this.folder = folder.toAbsolutePath().normalize();
 		this.serverSpace = serverSpace;
@@ -105,7 +106,7 @@ public class Backups {
 			throw new AdminException(NOT_IMPLEMENTED,
 				"This server doesn't keep its data in files. Back up its database instead."); //$NON-NLS-1$
 		}
-		if (!running.compareAndSet(false, true)) {
+		if (!RUNNING.compareAndSet(false, true)) {
 			throw new AdminException(CONFLICT, "A backup is already running."); //$NON-NLS-1$
 		}
 		try {
@@ -125,7 +126,7 @@ public class Backups {
 				BackupArchive.clear(staging, true);
 			}
 		} finally {
-			running.set(false);
+			RUNNING.set(false);
 		}
 	}
 
@@ -152,7 +153,7 @@ public class Backups {
 		final Path archive = folder.resolve(PREFIX
 			+ DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").withZone(ZoneOffset.UTC).format(now) + ".zip"); //$NON-NLS-1$ //$NON-NLS-2$
 		BackupArchive.write(staging, archive, Json.object("created", now, //$NON-NLS-1$
-			"serverVersion", ServerConfiguration.getServerVersion())); //$NON-NLS-1$
+			"serverVersion", ServerConfiguration.getServerVersion()), getPassword()); //$NON-NLS-1$
 		final List<Object> deleted = new ArrayList<Object>();
 		if (keep != null) {
 			final List<Path> archives = archives();
@@ -302,7 +303,8 @@ public class Backups {
 	List<Object> list() throws IOException {
 		final List<Object> result = new ArrayList<Object>();
 		for (final Path archive : archives()) {
-			result.add(Json.object("created", getTime(archive), "bytes", Files.size(archive), "file", archive)); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			result.add(Json.object("created", getTime(archive), "bytes", Files.size(archive), "encrypted", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				isEncrypted(archive), "file", archive)); //$NON-NLS-1$
 		}
 		return result;
 	}
@@ -316,6 +318,25 @@ public class Backups {
 	Instant getLatest() throws IOException {
 		final List<Path> archives = archives();
 		return archives.isEmpty() ? null : getTime(archives.get(0));
+	}
+
+	/* null if a copy to another place left a damaged one behind */
+	private static Boolean isEncrypted(Path archive) {
+		try {
+			return BackupArchive.isEncrypted(archive);
+		} catch (final IOException ex) {
+			return null;
+		}
+	}
+
+	/**
+	 * Returns the password for new backups, which also reads the existing ones.
+	 *
+	 * @return the password, or <code>null</code> if backups aren't encrypted
+	 */
+	static char[] getPassword() {
+		final String password = ServerConfiguration.getAdminSetting(ServerConfiguration.ADMIN_BACKUP_PASSWORD, null);
+		return password == null ? null : password.toCharArray();
 	}
 
 	private static Instant getTime(Path archive) {

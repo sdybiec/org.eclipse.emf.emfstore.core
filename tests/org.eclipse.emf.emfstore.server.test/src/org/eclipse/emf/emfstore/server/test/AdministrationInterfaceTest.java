@@ -661,7 +661,7 @@ public class AdministrationInterfaceTest extends AbstractAdministrationTest {
 		Files.createDirectory(source);
 		Files.writeString(source.resolve("ab-evil"), "evil");
 		final Path archive = temp.resolve("evil.zip");
-		BackupArchive.write(source, archive, Json.object());
+		BackupArchive.write(source, archive, Json.object(), null);
 		final Path evil = temp.resolve("evil2.zip");
 		try (java.util.zip.ZipFile in = new java.util.zip.ZipFile(archive.toFile());
 			java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(evil))) {
