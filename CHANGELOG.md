@@ -1,5 +1,18 @@
 # Change log
 
+## Unreleased
+
+### Removed
+
+- The settings `emfstore.validation`, `emfstore.validation.level` and `emfstore.validation.exclude`, and the code behind them.
+  Nothing read them, in 1.9.0 either: the server never validated its data when it started. The admin command `check` does that
+  when you want it. See [Checking the data](docs/administration.md#checking-the-data).
+
+### Fixed
+
+- A server with many projects starts faster and lists them faster. For each file that it loaded, it used to look through all
+  files that were loaded already.
+
 ## 2.5.0 (2026-12-26)
 
 ### Added
