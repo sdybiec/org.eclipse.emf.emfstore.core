@@ -37,6 +37,7 @@ import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ProjectEventStream;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.SocketUtil;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -46,6 +47,7 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlExceptio
 import org.eclipse.emf.emfstore.internal.server.exceptions.SerializationException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -204,13 +206,7 @@ public class HttpClientManager {
 			throw new ConnectionException(ConnectionManager.REMOTE + ex.getMessage(), ex);
 		}
 		if (connection instanceof HttpsURLConnection) {
-			if (trustedChanges != KeyStoreManager.getInstance().getChanges()) {
-				try {
-					trustCertificates();
-				} catch (final ESCertificateException ex) {
-					throw new ConnectionException(Messages.HttpClientManager_CertificateFailed, ex);
-				}
-			}
+			trustNewCertificates();
 			((HttpsURLConnection) connection).setSSLSocketFactory(socketFactory);
 			((HttpsURLConnection) connection).setHostnameVerifier(KeyStoreManager.getInstance().getHostnameVerifier());
 		}
@@ -474,5 +470,33 @@ public class HttpClientManager {
 				return WireFormat.newTemporaryChangePackage(true);
 			}
 		};
+	}
+
+	private void trustNewCertificates() throws ConnectionException {
+		if (trustedChanges != KeyStoreManager.getInstance().getChanges()) {
+			try {
+				trustCertificates();
+			} catch (final ESCertificateException ex) {
+				throw new ConnectionException(Messages.HttpClientManager_CertificateFailed, ex);
+			}
+		}
+	}
+
+	/**
+	 * Lets the server send the events of a project.
+	 *
+	 * @param sessionId the session
+	 * @param projectId the project
+	 * @return the open stream
+	 * @throws ESException if there is no connection to a server
+	 * @throws IOException if the server refuses or can't be reached
+	 */
+	public ProjectEventStream openEvents(SessionId sessionId, ProjectId projectId) throws ESException, IOException {
+		if (baseUrl == null) {
+			throw new ConnectionException(ConnectionManager.REMOTE);
+		}
+		trustNewCertificates();
+		return new HttpProjectEventStream(baseUrl, socketFactory, KeyStoreManager.getInstance().getHostnameVerifier(),
+			sessionId.getId(), projectId.getId());
 	}
 }

@@ -2,13 +2,13 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: EMFStore Server Administration
 Bundle-SymbolicName: org.eclipse.emf.emfstore.server.admin
-Bundle-Version: 2.4.0.qualifier
+Bundle-Version: 2.5.0.qualifier
 Bundle-Vendor: Eclipse Modeling Project
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Main-Class: org.eclipse.emf.emfstore.internal.admin.AdminCli
 Import-Package: javax.crypto,
  javax.crypto.spec,
  javax.net.ssl
-Export-Package: org.eclipse.emf.emfstore.internal.admin;version="2.4.0";
+Export-Package: org.eclipse.emf.emfstore.internal.admin;version="2.5.0";
   x-friends:="org.eclipse.emf.emfstore.server,org.eclipse.emf.emfstore.server.test,
  org.eclipse.emf.emfstore.client.ui.admin,org.eclipse.emf.emfstore.client.test.ui"

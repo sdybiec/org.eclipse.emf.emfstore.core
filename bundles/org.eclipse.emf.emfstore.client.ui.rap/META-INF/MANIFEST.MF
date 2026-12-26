@@ -2,12 +2,12 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: EMFStore Client UI for RAP
 Bundle-SymbolicName: org.eclipse.emf.emfstore.client.ui.rap
-Bundle-Version: 2.4.0.qualifier
-Fragment-Host: org.eclipse.emf.emfstore.client.ui;bundle-version="2.4.0"
+Bundle-Version: 2.5.0.qualifier
+Fragment-Host: org.eclipse.emf.emfstore.client.ui;bundle-version="2.5.0"
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Export-Package: org.eclipse.emf.emfstore.internal.client.ui.dialogs.lo
- gin;version="2.4.0";x-internal:=true,org.eclipse.emf.emfstore.intern
- al.client.ui.dialogs.merge.ui;version="2.4.0";x-internal:=true,org.e
- clipse.emf.emfstore.internal.client.ui.util;version="2.4.0";x-friend
+ gin;version="2.5.0";x-internal:=true,org.eclipse.emf.emfstore.intern
+ al.client.ui.dialogs.merge.ui;version="2.5.0";x-internal:=true,org.e
+ clipse.emf.emfstore.internal.client.ui.util;version="2.5.0";x-friend
  s:="org.eclipse.emf.emfstore.client.ui"
 Bundle-Vendor: Eclipse Modeling Project

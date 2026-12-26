@@ -26,7 +26,9 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.ESCompositeOperationHandle;
 import org.eclipse.emf.emfstore.client.ESDuplicateKey;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESProjectWatch;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
+import org.eclipse.emf.emfstore.client.ESServerChangeListener;
 import org.eclipse.emf.emfstore.client.ESSyncOptions;
 import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.ESUsersession;
@@ -426,7 +428,12 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 		try {
 			checkIsShared();
 			// No surrounding command: the update and the commit take short commands of their own.
-			return new SyncController(projectSpace, options, monitor).execute();
+			projectSpace.serverActionStarted();
+			try {
+				return new SyncController(projectSpace, options, monitor).execute();
+			} finally {
+				projectSpace.serverActionEnded();
+			}
 		} finally {
 			binding.close();
 		}
@@ -729,6 +736,17 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	public boolean isUpdated() throws ESException {
 		checkIsShared();
 		return toInternalAPI().isUpdated();
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#watch(ESServerChangeListener)
+	 */
+	public ESProjectWatch watch(ESServerChangeListener listener) {
+		checkIsShared();
+		return ((ProjectSpaceBase) toInternalAPI()).watch(listener);
 	}
 
 	/**

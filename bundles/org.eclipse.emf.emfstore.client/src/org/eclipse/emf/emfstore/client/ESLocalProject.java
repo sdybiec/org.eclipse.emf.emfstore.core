@@ -326,6 +326,23 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	boolean isUpdated() throws ESException;
 
 	/**
+	 * Calls a listener when another client commits a version of this project's branch or deletes the project, until the
+	 * returned watch is closed or the project is closed. The local project doesn't change; run an update or a sync to
+	 * receive the changes.
+	 * <p>
+	 * The server reports changes at once where it and the network allow that. Otherwise, and in case an event got lost, the
+	 * watch asks the server now and then. It uses the session of this project and never asks the user to sign in. While
+	 * nobody is signed in, it waits.
+	 * </p>
+	 *
+	 * @param listener the listener
+	 * @return the watch
+	 *
+	 * @since 2.5
+	 */
+	ESProjectWatch watch(ESServerChangeListener listener);
+
+	/**
 	 * Revert all local changes in the project space. Returns the state of the
 	 * project to that of the project space base version.
 	 */

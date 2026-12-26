@@ -54,6 +54,12 @@ the list of projects is written last. `EMFStoreController` recovers interrupted 
 written to the stream as they are visited, so a large project isn't held in memory a second time. Large change packages
 go from file to file. Java objects in attribute values go through `SerializationFilter`.
 
+The only `GET` is `/emfstore/v1/EmfStore/events?project=<id>`, a stream of server-sent events for
+[news](features.md#news-from-the-server). `ProjectEvents` announces a version after it was stored. An event only names the version:
+the client fetches the changes with an ordinary call. So a lost event does no harm, and a newer one replaces one that a slow
+client has not taken. An open stream holds no thread, doesn't count as activity of the user, and ends when the session ends or the
+user may no longer read the project. On the client, `ProjectWatch` reads the stream.
+
 Every call passes `ServerCalls`, which refuses changes in maintenance, counts calls and writes the audit log. `AdminServer` is a
 second Jetty server for the [administration interface](administration.md); `AdminOperations` does the work. `Backups` copies the
 files while it holds all monitors in the order of `ServerLocks`. Code that needs several monitors has to take them in that order.
@@ -75,6 +81,8 @@ its name should start with `get`; `ServerCalls` takes any other new name for a c
   wait.
 - Server calls run on the thread that asked for them and outside write transactions, so other threads can read and edit during a
   commit. Edits made in that time stay pending.
+- Each `ESLocalProject.watch` has a thread that waits for the server. Listeners run on it, or on a short-lived one after a commit,
+  update or sync, one at a time and with the project's workspace bound.
 - A thread uses the workspace that was bound to it, see [several workspaces](features.md#several-workspaces-in-one-process).
 
 ## Tests that protect this

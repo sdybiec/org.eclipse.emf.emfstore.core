@@ -1,6 +1,7 @@
 # Features new in 2.x
 
 - [Sync](#sync)
+- [News from the server](#news-from-the-server)
 - [Conflicts](#conflicts)
 - [Duplicate keys](#duplicate-keys)
 - [Commands that win or lose as a whole](#commands-that-win-or-lose-as-a-whole)
@@ -71,6 +72,38 @@ options.setCommitCheck((project, duplicateKeys, monitor) -> {
 - The check can look at anything in the project, not only at [duplicate keys](#duplicate-keys). It must not ask a person,
   because other clients wait for the sync to end.
 - It only applies to that call of `sync()`. For a plain `commit()`, use `ESCommitCallback.inspectChanges`.
+
+## News from the server
+
+A client can hear at once that another client committed, instead of asking again and again with `isUpdated()`:
+
+```java
+ESProjectWatch watch = project.watch(new ESServerChangeListener() {
+	public void newVersion(ESLocalProject project, ESPrimaryVersionSpec version, String author) {
+		showOutOfDate(project, author);
+	}
+
+	public void projectDeleted(ESLocalProject project) {
+		showDeleted(project);
+	}
+});
+```
+
+- **Only the news arrives, not the changes.** The local project stays as it is until you call `update()` or `sync()`.
+- **Your own work is no news.** Versions that this local project commits or receives are not reported. Only versions of the
+  project's own branch are.
+- **The listener runs on a thread of EMFStore**, so switch to your user interface's thread, and return quickly.
+- **`author` can be `null`.** The client then found the version by asking, for example after it was offline.
+- **A deleted project stays on the client** with its content and its uncommitted changes. The watch ends.
+- **It never asks the user to sign in.** While nobody is signed in, the watch waits. If the server forgot the session, for
+  example after a restart, the watch signs in again with the password that the session holds, if there is one.
+
+The watch reconnects by itself, and asks for the newest version each time, so it misses nothing. It also asks every five
+minutes. That is the fallback for older servers, for servers that turned this off and for networks that hold the connection up;
+`isConnected()` tells whether news arrive at once. It also keeps the session alive, as an open connection alone does not.
+
+Close the watch when you no longer need it. Closing the project closes it too. Each watch uses one thread and one connection,
+so one for each open project is enough.
 
 ## Conflicts
 

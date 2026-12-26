@@ -11,12 +11,14 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http;
 
+import java.io.IOException;
 import java.util.List;
 
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AbstractConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ProjectEventStream;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.common.model.EMFStoreProperty;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -370,5 +372,13 @@ public class HttpConnectionManager extends AbstractConnectionManager<HttpClientM
 	 */
 	protected HttpClientManager createClientManager(String serverInterface) {
 		return new HttpClientManager(serverInterface);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	@Override
+	public ProjectEventStream openEvents(SessionId sessionId, ProjectId projectId) throws ESException, IOException {
+		return getConnectionProxy(sessionId).openEvents(sessionId, projectId);
 	}
 }

@@ -520,4 +520,17 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 			((IdEObjectCollectionImpl) project).checkIdCache();
 		}
 	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	@Override
+	public PrimaryVersionSpec execute() throws ESException {
+		getProjectSpace().serverActionStarted();
+		try {
+			return super.execute();
+		} finally {
+			getProjectSpace().serverActionEnded();
+		}
+	}
 }

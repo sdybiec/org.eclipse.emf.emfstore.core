@@ -276,6 +276,16 @@ public final class ServerConfiguration {
 	 */
 	public static final String LEASE_DURATION_DEFAULT = "30000"; //$NON-NLS-1$
 
+	/** How many clients at once can wait for news about projects. */
+	public static final String EVENTS_MAX = "emfstore.events.maxStreams"; //$NON-NLS-1$
+	/** Default of {@link #EVENTS_MAX}. */
+	public static final String EVENTS_MAX_DEFAULT = "256"; //$NON-NLS-1$
+
+	/** After how many milliseconds a waiting client hears from the server, and its access is checked again. */
+	public static final String EVENTS_HEARTBEAT = "emfstore.events.heartbeat"; //$NON-NLS-1$
+	/** Default of {@link #EVENTS_HEARTBEAT}. A client gives up after three times as long. */
+	public static final String EVENTS_HEARTBEAT_DEFAULT = "20000"; //$NON-NLS-1$
+
 	/** The port of the administration interface. There is none if it is not set. */
 	public static final String ADMIN_PORT = "emfstore.admin.port"; //$NON-NLS-1$
 
@@ -935,5 +945,29 @@ public final class ServerConfiguration {
 			}
 		}
 		PropertiesFile.update(new File(getConfFile()), changes);
+	}
+
+	/**
+	 * @return how many clients at once can wait for news about projects, 0 if none can
+	 */
+	public static int getMaxEventStreams() {
+		return (int) getNumber(EVENTS_MAX, EVENTS_MAX_DEFAULT, 0, Integer.MAX_VALUE);
+	}
+
+	/**
+	 * @return the time between two signs of life for clients that wait for news, in milliseconds
+	 */
+	public static long getEventHeartbeat() {
+		return getNumber(EVENTS_HEARTBEAT, EVENTS_HEARTBEAT_DEFAULT, 10, Long.parseLong(EVENTS_HEARTBEAT_DEFAULT));
+	}
+
+	private static long getNumber(String name, String defaultValue, long minimum, long maximum) {
+		final String value = getAdminSetting(name, defaultValue);
+		try {
+			return Math.min(maximum, Math.max(minimum, Long.parseLong(value)));
+		} catch (final NumberFormatException ex) {
+			ModelUtil.logWarning(name + " is not a number: " + value); //$NON-NLS-1$
+			return Long.parseLong(defaultValue);
+		}
 	}
 }

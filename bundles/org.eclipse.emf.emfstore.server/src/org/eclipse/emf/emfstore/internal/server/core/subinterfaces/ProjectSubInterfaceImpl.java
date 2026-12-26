@@ -26,6 +26,7 @@ import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.admin.Trash;
+import org.eclipse.emf.emfstore.internal.server.connection.http.ProjectEvents;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
@@ -346,6 +347,7 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		if (!keep) {
 			getSubInterface(FileTransferSubInterfaceImpl.class).projectDeleted(projectId, deleteFiles);
 		}
+		ProjectEvents.getInstance().projectDeleted(projectId);
 	}
 
 	private static String prepareTrash(Trash trash, ProjectHistory project, boolean attachmentsStay)

@@ -30,6 +30,8 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.apache.commons.io.FileUtils;
@@ -55,6 +57,8 @@ import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.ECrossReferenceAdapter;
 import org.eclipse.emf.ecore.util.EcoreUtil.UsageCrossReferencer;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.emfstore.client.ESProjectWatch;
+import org.eclipse.emf.emfstore.client.ESServerChangeListener;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
@@ -161,6 +165,9 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	private boolean initCompleted;
 	private boolean isTransient;
 	private boolean disposed;
+
+	private final AtomicInteger serverActions = new AtomicInteger();
+	private final List<ProjectWatch> watches = new CopyOnWriteArrayList<ProjectWatch>();
 
 	private FileTransferManager fileTransferManager;
 	private OperationManager operationManager;
@@ -2164,6 +2171,10 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			return;
 		}
 
+		for (final ProjectWatch watch : watches) {
+			watch.close();
+		}
+
 		stopChangeRecording();
 
 		if (crossReferenceAdapter != null) {
@@ -2254,5 +2265,51 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 */
 	public ESRunnableContext getRunnableContext() {
 		return runnableContext;
+	}
+
+	/**
+	 * Calls a listener when the project changes on the server, until the returned object is closed.
+	 *
+	 * @param listener the listener
+	 * @return the watch
+	 */
+	public ESProjectWatch watch(ESServerChangeListener listener) {
+		final ProjectWatch watch = new ProjectWatch(this, listener);
+		watches.add(watch);
+		watch.start();
+		return watch;
+	}
+
+	/**
+	 * @param watch a watch that was closed
+	 */
+	void removeWatch(ProjectWatch watch) {
+		watches.remove(watch);
+	}
+
+	/**
+	 * A commit, update or sync begins. Until it has ended, a new version on the server is not reported, because it may
+	 * come from this commit or be received by this update.
+	 */
+	public void serverActionStarted() {
+		serverActions.incrementAndGet();
+	}
+
+	/**
+	 * A commit, update or sync has ended.
+	 */
+	public void serverActionEnded() {
+		if (serverActions.decrementAndGet() == 0) {
+			for (final ProjectWatch watch : watches) {
+				watch.serverActionEnded();
+			}
+		}
+	}
+
+	/**
+	 * @return whether a commit, update or sync runs
+	 */
+	boolean isServerActionRunning() {
+		return serverActions.get() > 0;
 	}
 }

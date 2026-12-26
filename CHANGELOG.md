@@ -1,5 +1,13 @@
 # Change log
 
+## Unreleased
+
+### Added
+
+- Clients hear at once when another client commits to a project or deletes it: `ESLocalProject.watch`. See
+  [News from the server](docs/features.md#news-from-the-server).
+- `/metrics` reports how many clients wait for news, as `emfstore_event_streams`.
+
 ## 2.4.0 (2026-12-26)
 
 ### Added
