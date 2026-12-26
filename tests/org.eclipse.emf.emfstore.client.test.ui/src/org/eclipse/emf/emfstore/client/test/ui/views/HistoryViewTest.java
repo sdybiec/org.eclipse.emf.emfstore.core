@@ -16,6 +16,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -37,7 +38,9 @@ import org.eclipse.emf.emfstore.internal.client.ui.controller.UIShowHistoryContr
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
+import org.eclipse.swtbot.swt.finder.results.ListResult;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotToolbarButton;
@@ -126,11 +129,17 @@ public class HistoryViewTest extends AbstractServerViewTest {
 	}
 
 	private List<String> rows() {
-		final List<String> result = new ArrayList<String>();
-		for (final SWTBotTreeItem item : tree().getAllItems()) {
-			result.add(item.getText().replaceAll(".*Version ", ""));
-		}
-		return result;
+		return column(0).stream().map(text -> text.replaceAll(".*Version ", "")).toList();
+	}
+
+	/** Reads a column in one step, as the view may replace its rows at any time. */
+	private List<String> column(final int index) {
+		final Tree tree = tree().widget;
+		return UIThreadRunnable.syncExec(new ListResult<String>() {
+			public List<String> run() {
+				return Arrays.stream(tree.getItems()).map(item -> item.getText(index)).toList();
+			}
+		});
 	}
 
 	private SWTBotTreeItem row(String version) {
@@ -174,9 +183,9 @@ public class HistoryViewTest extends AbstractServerViewTest {
 	public void showsTheNewestVersionsFirst() throws Exception {
 		show(checkout(3));
 		awaitRows(versions(45, 15));
-		assertEquals("[HEAD,HEAD: trunk] Version 45", tree().getAllItems()[0].getText());
-		assertEquals("Rename 45", tree().getAllItems()[0].cell(2));
-		assertTrue(tree().getAllItems()[0].cell(3), tree().getAllItems()[0].cell(3).contains("super"));
+		assertEquals("[HEAD,HEAD: trunk] Version 45", column(0).get(0));
+		assertEquals("Rename 45", column(2).get(0));
+		assertTrue(column(3).get(0), column(3).get(0).contains("super"));
 	}
 
 	/** Older pages can be reached and left again. */
