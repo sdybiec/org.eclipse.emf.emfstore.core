@@ -347,7 +347,12 @@ public class ProjectWatchTest extends ESTestWithLoggedInUser {
 	@Test
 	public void aWaitingClientIsNotAnActiveUser() throws Exception {
 		watch(alice());
-		final Instant before = lastActive("alice"); //$NON-NLS-1$
+		// once connected, the client asks for the newest version, which does count
+		Instant before;
+		do {
+			before = lastActive("alice"); //$NON-NLS-1$
+			Thread.sleep(1000);
+		} while (!before.equals(lastActive("alice"))); //$NON-NLS-1$
 		Thread.sleep(5 * HEARTBEAT_MS);
 		assertEquals(before, lastActive("alice")); //$NON-NLS-1$
 		assertTrue(watches.get(0).isConnected());

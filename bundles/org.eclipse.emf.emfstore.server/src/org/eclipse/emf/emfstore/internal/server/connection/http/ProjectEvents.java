@@ -232,7 +232,7 @@ public final class ProjectEvents {
 				"Too many clients wait for events"); //$NON-NLS-1$
 			return;
 		}
-		request.addFailureListener(failure -> streams.remove(stream));
+		request.addFailureListener(stream::failed);
 		response.setStatus(HttpStatus.OK_200);
 		response.getHeaders().put(HttpHeader.CONTENT_TYPE, "text/event-stream; charset=utf-8"); //$NON-NLS-1$
 		response.getHeaders().put(HttpHeader.CACHE_CONTROL, "no-store"); //$NON-NLS-1$
