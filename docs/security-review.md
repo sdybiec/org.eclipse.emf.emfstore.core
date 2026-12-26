@@ -61,7 +61,7 @@ An administrator of the server machine, and a super user of EMFStore, are truste
   and slowed down like other logins. The session of a client that is logged in as an administrator or operator is accepted
   too, so whoever steals such a session can run the server as long as it lasts. Health checks and monitoring numbers need no
   password, so limit who reaches the port.
-- **Backups** contain the server's key, password hashes and all models. Since the version after 2.2.0 they can be
+- **Backups** contain the server's key, password hashes and all models. Since 2.3.0 they can be
   [encrypted](administration.md#encrypted-backups); by default they are not.
 - **The user interface** was not reviewed.
 

@@ -6,13 +6,13 @@
   <parent>
     <groupId>org.eclipse.emf.emfstore</groupId>
     <artifactId>emfstore-tests-parent</artifactId>
-    <version>2.2.1-SNAPSHOT</version>
+    <version>2.3.0-SNAPSHOT</version>
     <relativePath>../../releng/org.eclipse.emf.emfstore.releng.tests</relativePath>
   </parent>
 
   <groupId>org.eclipse.emf.emfstore</groupId>
   <artifactId>org.eclipse.emf.emfstore.client.directory.test</artifactId>
-  <version>2.2.1-SNAPSHOT</version>
+  <version>2.3.0-SNAPSHOT</version>
   <packaging>eclipse-test-plugin</packaging>
   <!-- Build the editing-domain bundles before this module and make them available
        to the TED test executions, without adding them to the default test runtime. -->
@@ -20,13 +20,13 @@
     <dependency>
       <groupId>org.eclipse.emf.emfstore</groupId>
       <artifactId>org.eclipse.emf.emfstore.client.transaction</artifactId>
-      <version>2.2.1-SNAPSHOT</version>
+      <version>2.3.0-SNAPSHOT</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.eclipse.emf.emfstore</groupId>
       <artifactId>org.eclipse.emf.emfstore.client.ui.transaction</artifactId>
-      <version>2.2.1-SNAPSHOT</version>
+      <version>2.3.0-SNAPSHOT</version>
       <scope>provided</scope>
     </dependency>
   </dependencies>

@@ -490,7 +490,7 @@ Adapt the name of the launcher to your installation, and let the server make its
 ## In a container
 
 The image `ghcr.io/sdybiec/emfstore-server` has the server and Java 21, for x86-64 and ARM. It is published with each release
-after 2.2.0. To start a server with nightly backups:
+since 2.3.0. To start a server with nightly backups:
 
 ```bash
 docker run -d --name emfstore -p 8080:8080 --stop-timeout 60 \
