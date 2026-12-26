@@ -2,14 +2,14 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: EMFStore Cambium Migration Tests
 Bundle-SymbolicName: org.eclipse.emf.emfstore.migration.cambium.test
-Bundle-Version: 2.3.0.qualifier
-Fragment-Host: org.eclipse.emf.emfstore.client;bundle-version="2.3.0"
+Bundle-Version: 2.4.0.qualifier
+Fragment-Host: org.eclipse.emf.emfstore.client;bundle-version="2.4.0"
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-License: EPL-2.0
-Require-Bundle: org.eclipse.emf.emfstore.test.common;bundle-version="[2.3.0,3.0.0)",
- org.eclipse.emf.emfstore.server;bundle-version="[2.3.0,3.0.0)",
- org.eclipse.emf.emfstore.migration;bundle-version="[2.3.0,3.0.0)",
- org.eclipse.emf.emfstore.migration.cambium;bundle-version="[2.3.0,3.0.0)",
+Require-Bundle: org.eclipse.emf.emfstore.test.common;bundle-version="[2.4.0,3.0.0)",
+ org.eclipse.emf.emfstore.server;bundle-version="[2.4.0,3.0.0)",
+ org.eclipse.emf.emfstore.migration;bundle-version="[2.4.0,3.0.0)",
+ org.eclipse.emf.emfstore.migration.cambium;bundle-version="[2.4.0,3.0.0)",
  com.humanfactor.emf.emodel;bundle-version="[2.3.2,3.0.0)",
  com.humanfactor.emf.emodel.evolutionbuilder;bundle-version="[2.3.2,3.0.0)"
 Bundle-Vendor: Eclipse Modeling Project

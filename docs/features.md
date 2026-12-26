@@ -40,6 +40,7 @@ lease runs out after 30 seconds and the next one gets its turn.
 | `setRetryBackoffMs` | 500 ms | pause before the second attempt; doubles for each further one |
 | `setLogMessage` | a default text | message of the commit |
 | `setUpdateCallback` | no callback | decides conflicts, see below |
+| `setCommitCheck` | no check | can stop the commit, see below |
 
 - Call `sync()` outside any command, and not on a thread that must stay responsive: it may wait.
 - Canceling the monitor ends the wait with an `OperationCanceledException`.
@@ -51,6 +52,25 @@ lease runs out after 30 seconds and the next one gets its turn.
 the latest version and nobody else can commit. This is the place to restore rules of your model that a merge can break, such
 as unique names: one client makes the repair and the others receive it. A repair may run more than once, so it must not
 change a model that is already correct.
+
+**Stopping the commit.** *Since 2.4.* An observer can't stop a sync, but an `ESCommitCheck` can. It runs after the repairs, if
+there is something to commit. This one refuses a commit while an element of the user has the key of another one:
+
+```java
+options.setCommitCheck((project, duplicateKeys, monitor) -> {
+	for (ESDuplicateKey duplicate : duplicateKeys) {
+		if (!duplicate.getLocalElements().isEmpty()) {
+			throw new ESCommitRefusedException("Already in use: " + duplicate.getValues());
+		}
+	}
+});
+```
+
+- `sync()` then throws the exception. Nothing is sent, and the project is free for other clients.
+- The changes that the update received stay in the project, and yours stay uncommitted. Correct them and sync again.
+- The check can look at anything in the project, not only at [duplicate keys](#duplicate-keys). It must not ask a person,
+  because other clients wait for the sync to end.
+- It only applies to that call of `sync()`. For a plain `commit()`, use `ESCommitCallback.inspectChanges`.
 
 ## Conflicts
 
@@ -128,8 +148,8 @@ Duplicates are also logged as a warning, with or without an observer.
   finds all, also the old ones.
 - **Whose:** `getLocalElements()` and `getIncomingElements()` tell which elements your changes and the received ones added or
   gave the key.
-- **It never stops anything.** The update, commit or sync goes on, whatever the observer does. A repair that the observer
-  makes before a commit or in a sync is sent with it.
+- **It never stops anything.** The update, commit or sync goes on, whatever the observer does. To stop a sync, use an
+  [`ESCommitCheck`](#sync). A repair that the observer makes before a commit or in a sync is sent with it.
 
 A reference with several keys compares all of them together. Elements with no key filled in are left out, so two new items
 without a code are no duplicate. A number that has its default value counts as not filled in. Values are compared exactly.

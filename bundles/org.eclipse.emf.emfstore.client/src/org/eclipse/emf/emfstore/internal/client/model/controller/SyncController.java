@@ -171,6 +171,11 @@ public class SyncController {
 				if (!projectSpace.isDirty()) {
 					return 0;
 				}
+				if (options.getCommitCheck() != null) {
+					// looks again: an observer may have repaired what was reported
+					options.getCommitCheck().beforeCommit(projectSpace.toAPI(), keyCheck.find(), monitor);
+					heartbeat.check();
+				}
 				final CommitController commit = new CommitController(projectSpace, options.getLogMessage(),
 					ESCommitCallback.NOCALLBACK, monitor).setLeaseToken(lease.getToken());
 				try {
