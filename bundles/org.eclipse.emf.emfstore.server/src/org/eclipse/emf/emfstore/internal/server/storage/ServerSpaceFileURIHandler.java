@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.Map;
 
-import org.apache.commons.io.FileUtils;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.impl.FileURIHandlerImpl;
 
@@ -52,8 +51,10 @@ public class ServerSpaceFileURIHandler extends FileURIHandlerImpl {
 		final File parent = file.getParentFile();
 		file.delete();
 
-		if (parent != null && parent.exists() && parent.listFiles().length == 0) {
-			FileUtils.deleteDirectory(parent);
+		if (parent != null) {
+			// The system refuses this unless the folder is empty. Listing the files to find out takes longer the more
+			// versions a project has, and most commits delete a file.
+			parent.delete();
 		}
 	}
 }

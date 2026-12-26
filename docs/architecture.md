@@ -50,6 +50,11 @@ container's id and the position, so that every client and the server arrive at t
 The server writes its files with `AtomicFileGroup` too. The files of a commit form one group in the project's folder, and
 the list of projects is written last. `EMFStoreController` recovers interrupted saves before it loads anything.
 
+A project's folder has at least two files for each version, so code that runs with every call must open files by name and never list
+the folder. The whole project is saved every few versions. `ProjectSubInterfaceImpl.getProjectFromVersion` assembles the others
+from the last saved one and the change packages after it. `AssembledVersions` keeps the results. They are shared, so take a copy
+before you change one or add it to a resource.
+
 `WireFormat` writes arguments and results: a one-byte tag, then the data. Model objects are in EMF's binary format or XMI and are
 written to the stream as they are visited, so a large project isn't held in memory a second time. Large change packages
 go from file to file. Java objects in attribute values go through `SerializationFilter`.

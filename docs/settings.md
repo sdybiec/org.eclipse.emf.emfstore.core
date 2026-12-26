@@ -57,6 +57,7 @@ rights of project administrators.
 | `emfstore.lease.duration` | `30000` | After how many milliseconds a client that disappeared loses its lease. |
 | `emfstore.lease.commitWait` | `120000` | How many milliseconds a plain commit waits for another client's sync. |
 | `emfstore.persistence.version.projectstate.everyxversions` | `50` in a new file | How often the whole project is saved. In between, only changes are. |
+| `emfstore.persistence.version.cache` | `8` | How many past versions the server keeps in memory after it assembled them from a saved project and the changes after it. They are given up when memory runs short. `0` turns this off. A system property of this name wins. |
 | `emfstore.accesscontrol.authentication.policy` | `model` in new servers, `spfv` if missing | Where passwords are: `model` is the server's data, `spfv` a property file, or `ldap`. [Moving them](administration.md#passwords) |
 | `emfstore.accesscontrol.authentication.superuser.password` | none | A new password for the super user. The server replaces it with a hash when it starts. |
 | `emfstore.accesscontrol.authentication.delay` | `1000` | For how many milliseconds a user name is blocked after five failed logins in a row. |

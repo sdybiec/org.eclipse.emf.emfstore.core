@@ -276,6 +276,11 @@ public final class ServerConfiguration {
 	 */
 	public static final String LEASE_DURATION_DEFAULT = "30000"; //$NON-NLS-1$
 
+	/** How many versions that had to be assembled from a saved project and later changes are kept in memory. */
+	public static final String ASSEMBLED_VERSIONS_MAX = "emfstore.persistence.version.cache"; //$NON-NLS-1$
+	/** Default of {@link #ASSEMBLED_VERSIONS_MAX}. */
+	public static final String ASSEMBLED_VERSIONS_MAX_DEFAULT = "8"; //$NON-NLS-1$
+
 	/** How many clients at once can wait for news about projects. */
 	public static final String EVENTS_MAX = "emfstore.events.maxStreams"; //$NON-NLS-1$
 	/** Default of {@link #EVENTS_MAX}. */
@@ -945,6 +950,13 @@ public final class ServerConfiguration {
 			}
 		}
 		PropertiesFile.update(new File(getConfFile()), changes);
+	}
+
+	/**
+	 * @return how many versions that had to be assembled are kept in memory, 0 if none is
+	 */
+	public static int getMaxAssembledVersions() {
+		return (int) getNumber(ASSEMBLED_VERSIONS_MAX, ASSEMBLED_VERSIONS_MAX_DEFAULT, 0, Integer.MAX_VALUE);
 	}
 
 	/**

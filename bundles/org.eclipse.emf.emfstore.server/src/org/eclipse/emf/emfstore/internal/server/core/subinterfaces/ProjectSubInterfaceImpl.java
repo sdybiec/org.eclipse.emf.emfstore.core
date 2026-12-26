@@ -30,6 +30,7 @@ import org.eclipse.emf.emfstore.internal.server.connection.http.ProjectEvents;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
+import org.eclipse.emf.emfstore.internal.server.core.helper.AssembledVersions;
 import org.eclipse.emf.emfstore.internal.server.core.helper.TrimmedHistory;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -163,7 +164,7 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	}
 
 	/**
-	 * Returns the project of a version.
+	 * Returns the project of a version. It is shared: take a copy to change it or to add it to a resource.
 	 *
 	 * @param version the version
 	 * @return the project
@@ -171,30 +172,34 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	 * @throws ESException in case of failure
 	 */
 	public static Project getProjectFromVersion(Version version) throws InvalidVersionSpecException, ESException {
-		if (version.getProjectState() == null) {
-
-			// TODO BRANCH Review potential performance optimization by searching state in both directions
-			final ArrayList<Version> versions = new ArrayList<Version>();
-			Version currentVersion = version;
-			while (currentVersion.getProjectState() == null) {
-				TrimmedHistory.checkHasChanges(currentVersion);
-				versions.add(currentVersion);
-				currentVersion = VersionSubInterfaceImpl.findNextVersion(currentVersion);
-			}
-			if (currentVersion.getProjectState() == null) {
-				// TODO: nicer exception. Is this null check necessary anyway? (there were problems
-				// in past, because the xml files were inconsistent.
-				throw new ESException(Messages.ProjectSubInterfaceImpl_ProjectState_Not_Found);
-			}
-			final Project projectState = ModelUtil.clone(currentVersion.getProjectState());
-			Collections.reverse(versions);
-			for (final Version vers : versions) {
-				vers.getChanges().apply(projectState);
-			}
-			return projectState;
+		// TODO BRANCH Review potential performance optimization by searching state in both directions
+		final ArrayList<Version> versions = new ArrayList<Version>();
+		Version currentVersion = version;
+		Project base = getKeptOrSavedProject(currentVersion);
+		while (base == null) {
+			TrimmedHistory.checkHasChanges(currentVersion);
+			versions.add(currentVersion);
+			currentVersion = VersionSubInterfaceImpl.findNextVersion(currentVersion);
+			base = getKeptOrSavedProject(currentVersion);
 		}
-		return version.getProjectState();
+		if (versions.isEmpty()) {
+			return base;
+		}
+		final Project projectState = ModelUtil.clone(base);
+		Collections.reverse(versions);
+		for (final Version vers : versions) {
+			vers.getChanges().apply(projectState);
+		}
+		AssembledVersions.getInstance().put(version, projectState);
+		return projectState;
 	}
+
+	private static Project getKeptOrSavedProject(Version version) {
+		// what a trimmed history no longer has must not depend on what is still in memory
+		final Project kept = TrimmedHistory.hasNoChanges(version) ? null : AssembledVersions.getInstance().get(version);
+		return kept != null ? kept : version.getProjectState();
+	}
+
 
 	/**
 	 * Returns all projects.
