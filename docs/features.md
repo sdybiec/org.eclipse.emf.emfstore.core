@@ -2,6 +2,7 @@
 
 - [Sync](#sync)
 - [News from the server](#news-from-the-server)
+- [A project's history](#a-projects-history)
 - [Conflicts](#conflicts)
 - [Duplicate keys](#duplicate-keys)
 - [Commands that win or lose as a whole](#commands-that-win-or-lose-as-a-whole)
@@ -104,6 +105,36 @@ minutes. That is the fallback for older servers, for servers that turned this of
 
 Close the watch when you no longer need it. Closing the project closes it too. Each watch uses one thread and one connection,
 so one for each open project is enough.
+
+## A project's history
+
+The view *History Browser* in Eclipse lists the versions of a project, newest first, with who committed them, when, and what
+changed. *Show History* in the menu of a project or of an element opens it. For an element, it lists the versions that
+changed the element, however old they are.
+
+- **It keeps itself up to date.** New versions appear when anyone commits. While you read older versions, the page stays.
+- **Your own changes** that weren't sent yet are the entry *Local revision* at the top. The tag `BASE` marks the version
+  that your copy is based on.
+- **Without a connection** the view says so in its title and still lists your own changes.
+- ***Go to revision...*** takes the number of a version or a tag.
+- ***Link with Navigator*** makes the view follow what you select elsewhere.
+
+There are four ways to get the state of the model in a version, all in the version's menu:
+
+| Command | Result |
+| --- | --- |
+| Checkout this revision | A new copy of the project in the workspace, as it was in that version |
+| Save this revision as... | An XMI file with the model as it was. The workspace doesn't change. |
+| Revert to this revision... | A new copy of the newest version, in which everything after that version is undone. Commit it to go back. |
+| Compare Revisions | The differences between two selected versions. It needs the feature *HistoryBrowserComparator*. |
+
+*Add tag* gives a version a name, such as `race-1-final`, to find it again.
+
+Applications do the same with `ESLocalProject.getHistoryInfos` and `ESRemoteProject.fetch`. `fetch` returns the project as
+it was in a version, without adding it to the workspace.
+
+The server may no longer have the changes of old versions; see
+[Storage and history](administration.md#storage-and-history). Such versions are listed without changes.
 
 ## Conflicts
 

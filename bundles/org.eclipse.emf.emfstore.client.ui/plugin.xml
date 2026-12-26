@@ -417,13 +417,20 @@
                    tooltip="Add a new tag to this revision">
                 <visibleWhen
                       checkEnabled="false">
-                   <iterate
-                         ifEmpty="true"
-                         operator="and">
-                      <instanceof
-                            value="org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo">
-                      </instanceof>
-                   </iterate>
+                   <and>
+                      <count
+                            value="1">
+                      </count>
+                      <iterate
+                            ifEmpty="false"
+                            operator="and">
+                         <test
+                               forcePluginActivation="true"
+                               property="org.eclipse.emf.emfstore.client.ui.testers.isVersion"
+                               value="true">
+                         </test>
+                      </iterate>
+                   </and>
                 </visibleWhen>
              </command>
              <command
@@ -434,13 +441,20 @@
                    tooltip="Remove an existing tag">
                 <visibleWhen
                       checkEnabled="false">
-                   <iterate
-                         ifEmpty="false"
-                         operator="and">
-                      <instanceof
-                            value="org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo">
-                      </instanceof>
-                   </iterate>
+                   <and>
+                      <count
+                            value="1">
+                      </count>
+                      <iterate
+                            ifEmpty="false"
+                            operator="and">
+                         <test
+                               forcePluginActivation="true"
+                               property="org.eclipse.emf.emfstore.client.ui.testers.isVersion"
+                               value="true">
+                         </test>
+                      </iterate>
+                   </and>
                 </visibleWhen>
              </command>
              <separator
@@ -452,12 +466,69 @@
                    label="Checkout this revision"
                    style="push"
                    tooltip="Checkout this revision of the project">
+                <visibleWhen
+                      checkEnabled="false">
+                   <and>
+                      <count
+                            value="1">
+                      </count>
+                      <iterate
+                            ifEmpty="false"
+                            operator="and">
+                         <test
+                               forcePluginActivation="true"
+                               property="org.eclipse.emf.emfstore.client.ui.testers.isVersion"
+                               value="true">
+                         </test>
+                      </iterate>
+                   </and>
+                </visibleWhen>
+             </command>
+             <command
+                   commandId="org.eclipse.emf.emfstore.client.ui.historybrowserview.save"
+                   label="Save this revision as..."
+                   style="push"
+                   tooltip="Saves the model as it was in this revision to a file">
+                <visibleWhen
+                      checkEnabled="false">
+                   <and>
+                      <count
+                            value="1">
+                      </count>
+                      <iterate
+                            ifEmpty="false"
+                            operator="and">
+                         <test
+                               forcePluginActivation="true"
+                               property="org.eclipse.emf.emfstore.client.ui.testers.isVersion"
+                               value="true">
+                         </test>
+                      </iterate>
+                   </and>
+                </visibleWhen>
              </command>
              <command
                    commandId="org.eclipse.emf.emfstore.client.ui.historybrowserview.revert"
-                   label="Revert to this revision"
+                   label="Revert to this revision..."
                    style="push"
-                   tooltip="Force to revert, the reversed changes between the previous revision has been applied">
+                   tooltip="Checks out a new copy of the project, and undoes everything in it that was committed after this revision. Commit the copy to apply it.">
+                <visibleWhen
+                      checkEnabled="false">
+                   <and>
+                      <count
+                            value="1">
+                      </count>
+                      <iterate
+                            ifEmpty="false"
+                            operator="and">
+                         <test
+                               forcePluginActivation="true"
+                               property="org.eclipse.emf.emfstore.client.ui.testers.isVersion"
+                               value="true">
+                         </test>
+                      </iterate>
+                   </and>
+                </visibleWhen>
              </command>
              <command
                    commandId="org.eclipse.emf.emfstore.client.ui.historybrowserview.compareRevisions"
@@ -642,6 +713,13 @@
               properties="historyCompareEnabled"
               type="java.lang.Object">
         </propertyTester>
+        <propertyTester
+              class="org.eclipse.emf.emfstore.internal.client.ui.testers.IsVersionTester"
+              id="org.eclipse.emf.emfstore.client.ui.testers.isVersion"
+              namespace="org.eclipse.emf.emfstore.client.ui.testers"
+              properties="isVersion"
+              type="java.lang.Object">
+        </propertyTester>
      </extension>
         
            <extension
@@ -785,6 +863,11 @@
             defaultHandler="org.eclipse.emf.emfstore.internal.client.ui.handlers.CheckoutRevisionHandler"
             id="org.eclipse.emf.emfstore.client.ui.historybrowserview.checkout"
             name="CheckoutRevision">
+      </command>
+      <command
+            defaultHandler="org.eclipse.emf.emfstore.internal.client.ui.handlers.SaveRevisionHandler"
+            id="org.eclipse.emf.emfstore.client.ui.historybrowserview.save"
+            name="SaveRevision">
       </command>
       <command
             defaultHandler="org.eclipse.emf.emfstore.internal.client.ui.handlers.LoadChangePackagesHandler"

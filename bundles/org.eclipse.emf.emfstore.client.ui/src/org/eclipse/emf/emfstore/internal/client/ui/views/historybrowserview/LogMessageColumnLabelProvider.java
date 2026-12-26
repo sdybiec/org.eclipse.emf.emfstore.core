@@ -43,9 +43,7 @@ public class LogMessageColumnLabelProvider extends SCMLabelProvider {
 			LogMessage logMessage = null;
 			final HistoryInfo historyInfo = (HistoryInfo) element;
 			final StringBuilder builder = new StringBuilder();
-			if (historyInfo.getPrimarySpec() != null && historyInfo.getPrimarySpec().getIdentifier() == -1) {
-				builder.append(""); //$NON-NLS-1$
-			} else if (historyInfo.getLogMessage() != null) {
+			if (historyInfo.getLogMessage() != null) {
 				logMessage = historyInfo.getLogMessage();
 			} else if (historyInfo.getChangePackage() != null
 				&& historyInfo.getChangePackage().getLogMessage() != null) {

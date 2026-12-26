@@ -23,7 +23,6 @@ public class Messages extends NLS {
 	public static String HistoryBrowserView_Branches;
 	public static String HistoryBrowserView_Changes;
 	public static String HistoryBrowserView_CommitMessage;
-	public static String HistoryBrowserView_Error;
 	public static String HistoryBrowserView_ExpandCollapseToggle;
 	public static String HistoryBrowserView_ExpandToggle;
 	public static String HistoryBrowserView_FetchingHistory;
@@ -33,9 +32,13 @@ public class Messages extends NLS {
 	public static String HistoryBrowserView_GoToRevisionToolTip;
 	public static String HistoryBrowserView_HistoryFor;
 	public static String HistoryBrowserView_LinkWithNavigator;
+	public static String HistoryBrowserView_LoadFailed;
+	public static String HistoryBrowserView_Loading;
 	public static String HistoryBrowserView_NextItems;
 	public static String HistoryBrowserView_NoSelection;
-	public static String HistoryBrowserView_NumericValueExpected;
+	public static String HistoryBrowserView_NotSent;
+	public static String HistoryBrowserView_NotSentShortened;
+	public static String HistoryBrowserView_NotShared;
 	public static String HistoryBrowserView_PreviousItems;
 	public static String HistoryBrowserView_Refresh;
 	public static String HistoryBrowserView_Revision;
