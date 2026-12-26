@@ -760,23 +760,26 @@ public class EMFStoreController implements IApplication, Runnable {
 			trashTimer.cancel();
 			trashTimer = null;
 		}
-		wakeForTermination();
-		// connection handlers may be null in case an exception has been thrown
-		// while starting
-		if (connectionHandlers != null) {
+		try {
+			// connection handlers may be null in case an exception has been thrown
+			// while starting
+			if (connectionHandlers != null) {
 
-			final Object monitor = MonitorProvider.getInstance().getMonitor();
+				final Object monitor = MonitorProvider.getInstance().getMonitor();
 
-			synchronized (monitor) {
-				for (final ConnectionHandler<? extends EMFStoreInterface> handler : connectionHandlers) {
-					handler.stop();
+				synchronized (monitor) {
+					for (final ConnectionHandler<? extends EMFStoreInterface> handler : connectionHandlers) {
+						handler.stop();
+					}
 				}
 			}
+			ServerCalls.getInstance().setMaintenance(null);
+			ModelUtil.logInfo(Messages.EMFStoreController_Server_Was_Stopped);
+		} finally {
+			instance = null;
+			// last, because the application ends then, and the platform with it
+			wakeForTermination();
 		}
-		ServerCalls.getInstance().setMaintenance(null);
-		ModelUtil.logInfo(Messages.EMFStoreController_Server_Was_Stopped);
-		instance = null;
-		wakeForTermination();
 	}
 
 	/**

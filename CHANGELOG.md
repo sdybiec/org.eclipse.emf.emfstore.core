@@ -1,5 +1,16 @@
 # Change log
 
+## 2.4.0 (2026-12-26)
+
+### Added
+
+- A check can stop the commit of a `sync()`, for example because of a duplicate key: `ESSyncOptions.setCommitCheck`. See
+  [Sync](docs/features.md#sync).
+
+### Fixed
+
+- When the server stops, it logs its last message before the program ends. Before, the message was sometimes missing.
+
 ## 2.3.0 (2026-12-26)
 
 ### Added

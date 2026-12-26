@@ -14,6 +14,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -41,7 +42,10 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.ExtendedMetaData;
 import org.eclipse.emf.emfstore.client.ESDuplicateKey;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESSyncOptions;
 import org.eclipse.emf.emfstore.client.ESSyncResult;
+import org.eclipse.emf.emfstore.client.callbacks.ESCommitCheck;
+import org.eclipse.emf.emfstore.client.exceptions.ESCommitRefusedException;
 import org.eclipse.emf.emfstore.client.observer.ESDuplicateKeyObserver;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
@@ -290,6 +294,95 @@ public class DuplicateKeyTest extends ESTestWithTwoClients {
 		assertEvents("alice"); //$NON-NLS-1$
 		assertConverged();
 		assertTrue(bob().getProject().findDuplicateKeys().isEmpty());
+	}
+
+	/** Refuses a commit while one of the user's own elements has the key of another. */
+	private ESSyncOptions refusingDuplicates(final List<Integer> calls) {
+		return new ESSyncOptions().setMaxLeaseWaitMs(0).setCommitCheck(new ESCommitCheck() {
+			public void beforeCommit(ESLocalProject project, List<ESDuplicateKey> duplicateKeys,
+				IProgressMonitor monitor) throws ESCommitRefusedException {
+				calls.add(duplicateKeys.size());
+				for (final ESDuplicateKey duplicate : duplicateKeys) {
+					if (!duplicate.getLocalElements().isEmpty()) {
+						throw new ESCommitRefusedException(duplicate.toString());
+					}
+				}
+			}
+		});
+	}
+
+	@Test
+	public void aCheckCanStopTheCommitOfASync() throws ESException {
+		final EObject shared = sharedLibrary();
+		add(bob(), his(shared), items, "A1"); //$NON-NLS-1$
+		bob().commit();
+		final ModelElementId mine = alice().idOf(add(alice(), shared, items, "A1")); //$NON-NLS-1$
+		final List<Integer> calls = new ArrayList<Integer>();
+
+		for (int attempt = 0; attempt < 2; attempt++) {
+			try {
+				alice().sync(refusingDuplicates(calls), ConflictPolicy.MINE_WINS);
+				// the second sync receives nothing, and the duplicate is still the user's
+				fail("The sync committed a duplicate key"); //$NON-NLS-1$
+			} catch (final ESCommitRefusedException expected) {
+				assertTrue(expected.getMessage(), expected.getMessage().contains("code=A1")); //$NON-NLS-1$
+			}
+		}
+
+		// refused once for each sync, not once for each attempt
+		assertEquals(Arrays.asList(1, 1), calls);
+		assertEquals(2, list(shared, items).size());
+		assertTrue(alice().hasLocalChanges());
+		// nothing was sent, and the project is free again
+		assertFalse(bob().sync(refusingDuplicates(calls), ConflictPolicy.MINE_WINS).isCommitted());
+		assertEquals(1, list(his(shared), items).size());
+		assertEquals("Not asked with nothing to commit", 2, calls.size()); //$NON-NLS-1$
+
+		// the update has put a new object in place of the one added above
+		set(alice(), alice().find(mine), code, "A2"); //$NON-NLS-1$
+		assertTrue(alice().sync(refusingDuplicates(calls), ConflictPolicy.MINE_WINS).isCommitted());
+		bob().update();
+		assertEquals(Arrays.asList(1, 1, 0), calls);
+		assertConverged();
+	}
+
+	@Test
+	public void aCheckSeesTheProjectAfterTheRepairs() throws ESException {
+		final EObject shared = sharedLibrary();
+		add(bob(), his(shared), items, "A1"); //$NON-NLS-1$
+		bob().commit();
+		add(alice(), shared, items, "A1"); //$NON-NLS-1$
+		reaction = new Runnable() {
+			public void run() {
+				set(alice(), last.get(0).getLocalElements().get(0), code, "A2"); //$NON-NLS-1$
+			}
+		};
+		final List<Integer> calls = new ArrayList<Integer>();
+
+		assertTrue(alice().sync(refusingDuplicates(calls), ConflictPolicy.MINE_WINS).isCommitted());
+
+		assertEquals(Arrays.asList(0), calls);
+		bob().update();
+		assertConverged();
+	}
+
+	@Test
+	public void aFailingCheckStopsTheCommitToo() throws ESException {
+		final EObject shared = sharedLibrary();
+		add(alice(), shared, items, "A1"); //$NON-NLS-1$
+		try {
+			alice().sync(new ESSyncOptions().setCommitCheck(new ESCommitCheck() {
+				public void beforeCommit(ESLocalProject project, List<ESDuplicateKey> duplicateKeys,
+					IProgressMonitor monitor) {
+					throw new IllegalStateException("check"); //$NON-NLS-1$
+				}
+			}), ConflictPolicy.MINE_WINS);
+			fail("The sync committed although its check failed"); //$NON-NLS-1$
+		} catch (final IllegalStateException expected) {
+			assertEquals("check", expected.getMessage()); //$NON-NLS-1$
+		}
+		assertTrue(alice().hasLocalChanges());
+		assertTrue(alice().sync(new ESSyncOptions().setMaxLeaseWaitMs(0), ConflictPolicy.MINE_WINS).isCommitted());
 	}
 
 	@Test

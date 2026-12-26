@@ -14,8 +14,8 @@ that you can open them in your IDE; their comments have the details.
 
 ## Sync
 
-`SyncController` takes a lease, updates, calls the `ESSyncObserver`s, commits and returns the lease. A heartbeat renews it.
-On the server, `ProjectLeaseManager` keeps one line of waiting clients per project. A commit without a lease takes its place in the
+`SyncController` takes a lease, updates, calls the `ESSyncObserver`s and the `ESCommitCheck`, commits and
+returns the lease. A heartbeat renews it. On the server, `ProjectLeaseManager` keeps one line of waiting clients per project. A commit without a lease takes its place in the
 same line.
 
 ## Update and merge

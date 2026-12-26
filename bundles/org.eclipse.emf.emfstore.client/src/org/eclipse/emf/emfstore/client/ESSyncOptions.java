@@ -10,6 +10,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client;
 
+import org.eclipse.emf.emfstore.client.callbacks.ESCommitCheck;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 
 /**
@@ -35,6 +36,7 @@ public final class ESSyncOptions {
 	private int maxAttempts = DEFAULT_MAX_ATTEMPTS;
 	private long retryBackoffMs = DEFAULT_RETRY_BACKOFF_MS;
 	private ESUpdateCallback updateCallback = ESUpdateCallback.NOCALLBACK;
+	private ESCommitCheck commitCheck;
 
 	/**
 	 * @return the log message of the commit a sync makes, or {@code null} for the default message
@@ -130,6 +132,26 @@ public final class ESSyncOptions {
 	 */
 	public ESSyncOptions setUpdateCallback(ESUpdateCallback updateCallback) {
 		this.updateCallback = updateCallback == null ? ESUpdateCallback.NOCALLBACK : updateCallback;
+		return this;
+	}
+
+	/**
+	 * @return what decides whether the sync may commit, or {@code null} if it always may
+	 * @since 2.4
+	 */
+	public ESCommitCheck getCommitCheck() {
+		return commitCheck;
+	}
+
+	/**
+	 * Sets a check that can stop the commit a sync makes, after the update. The sync then throws the check's exception.
+	 *
+	 * @param commitCheck the check; {@code null} for none
+	 * @return these options
+	 * @since 2.4
+	 */
+	public ESSyncOptions setCommitCheck(ESCommitCheck commitCheck) {
+		this.commitCheck = commitCheck;
 		return this;
 	}
 }

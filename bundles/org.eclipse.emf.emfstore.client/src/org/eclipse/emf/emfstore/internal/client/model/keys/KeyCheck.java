@@ -136,11 +136,7 @@ public final class KeyCheck {
 			return Collections.emptyList();
 		}
 		try {
-			final List<ESDuplicateKey> duplicates = RunESCommand.runReadOnly(new Callable<List<ESDuplicateKey>>() {
-				public List<ESDuplicateKey> call() {
-					return findChanged();
-				}
-			});
+			final List<ESDuplicateKey> duplicates = find();
 			final boolean isNew = !isSame(duplicates, reported);
 			reported = duplicates;
 			if (isNew && !duplicates.isEmpty()) {
@@ -155,6 +151,22 @@ public final class KeyCheck {
 			logFailure(e);
 			return Collections.emptyList();
 		}
+	}
+
+	/**
+	 * Looks for duplicates like {@link #report}, but tells no one and fails if it cannot look.
+	 *
+	 * @return the duplicates
+	 */
+	public List<ESDuplicateKey> find() {
+		if (isOff()) {
+			return Collections.emptyList();
+		}
+		return RunESCommand.runReadOnly(new Callable<List<ESDuplicateKey>>() {
+			public List<ESDuplicateKey> call() {
+				return findChanged();
+			}
+		});
 	}
 
 	private static void logFailure(RuntimeException failure) {
