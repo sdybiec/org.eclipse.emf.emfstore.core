@@ -41,6 +41,7 @@ public final class EmfStoreServer implements IApplication {
 		properties.setProperty(ServerConfiguration.KEYSTORE_ALIAS, "benchmark");
 		properties.setProperty(ServerConfiguration.KEYSTORE_PASSWORD, "benchmark");
 		properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD, "super");
+		properties.setProperty(ServerConfiguration.AUTHENTICATION_POLICY, "spfv");
 		Path conf = Path.of(ServerConfiguration.getConfFile());
 		Files.createDirectories(conf.getParent());
 		try (OutputStream out = Files.newOutputStream(conf)) {

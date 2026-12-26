@@ -89,6 +89,24 @@ public class SimplePropertyFileUserVerifier extends UserVerifier {
 		return passwords;
 	}
 
+	/**
+	 * Returns the passwords as the server's data stores them.
+	 *
+	 * @return for each user in the file the hash, separator and salt
+	 */
+	public Map<String, String> getHashes() {
+		final Properties passwords = readPasswords();
+		final Map<String, String> result = new LinkedHashMap<String, String>();
+		for (final String name : passwords.stringPropertyNames()) {
+			final String value = passwords.getProperty(name);
+			if (!value.isEmpty()) {
+				// plain if the server can't write the file
+				result.put(name, (value.startsWith(HASHED) ? value : hash(value)).substring(HASHED.length()));
+			}
+		}
+		return result;
+	}
+
 	private static String hash(String password) {
 		final ESHashAndSalt hashAndSalt = AccessControl.getESPasswordHashGenerator().hashPassword(password);
 		return HASHED + hashAndSalt.getHash() + ESHashAndSalt.SEPARATOR + hashAndSalt.getSalt();

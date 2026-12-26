@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Added
+
+- Administrators can disable an account without deleting it, on the command line and in Eclipse. See
+  [Leavers and blocked accounts](docs/administration.md#leavers-and-blocked-accounts).
+- Groups and their roles can be managed on the command line. See [Groups](docs/administration.md#groups).
+- The server's certificate can be replaced while the server runs. Clients learn the next one when they log in. See
+  [The server's certificate](docs/administration.md#the-servers-certificate). The monitoring shows when it expires.
+- `passwords-import` moves passwords from the password file into the server's data. See
+  [Passwords](docs/administration.md#passwords).
+
+### Changed
+
+- A new server keeps passwords in its own data instead of a file, so administrators can set them. It still uses a file
+  `conf/user.properties` that is there when it first starts. Existing servers don't change.
+
+### Fixed
+
+- A group could be put into itself, directly or through another group. After that no member could log in.
+
 ## 2.2.0 (2026-12-25)
 
 ### Added

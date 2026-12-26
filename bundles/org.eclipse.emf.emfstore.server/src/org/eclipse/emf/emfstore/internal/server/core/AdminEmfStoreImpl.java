@@ -295,9 +295,26 @@ public class AdminEmfStoreImpl extends AbstractEmfstoreInterface implements Admi
 		addToGroup(groupId, member);
 	}
 
+	private static boolean contains(ACGroup group, ACGroup searched) {
+		if (group == searched) {
+			return true;
+		}
+		for (final ACOrgUnit<?> member : group.getMembers()) {
+			if (member instanceof ACGroup && contains((ACGroup) member, searched)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void addToGroup(ACOrgUnitId group, ACOrgUnitId member) throws ESException {
 		final ACGroup acGroup = getGroup(group);
 		final ACOrgUnit<?> acMember = getOrgUnit(member);
+		if (acMember instanceof ACGroup && contains((ACGroup) acMember, acGroup)) {
+			// nobody could log in any more, because the roles of groups are looked up from group to group
+			throw new InvalidInputException(MessageFormat.format("The group {0} would contain itself.", //$NON-NLS-1$
+				acGroup.getName()));
+		}
 		acGroup.getMembers().add(acMember);
 		save();
 	}

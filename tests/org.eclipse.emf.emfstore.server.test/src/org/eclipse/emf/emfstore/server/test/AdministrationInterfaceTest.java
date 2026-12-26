@@ -110,6 +110,7 @@ public class AdministrationInterfaceTest extends AbstractAdministrationTest {
 		final String metrics = get(http, url + "/metrics").body();
 		assertTrue(metrics, metrics.contains("emfstore_calls_total{call=\"EmfStore.createVersion\"} 1\n"));
 		assertTrue(metrics, metrics.contains("emfstore_sessions 1\n"));
+		assertTrue(metrics, metrics.matches("(?s).*\nemfstore_certificate_expiry_timestamp_seconds \\d{10}\n.*"));
 		assertFalse(metrics, metrics.contains("secret"));
 		assertEquals(401, get(http, url + "/admin/status").statusCode());
 		assertEquals(404, get(http, url + "/EmfStore/").statusCode());
@@ -367,6 +368,7 @@ public class AdministrationInterfaceTest extends AbstractAdministrationTest {
 	 */
 	@Test
 	public void explainsWherePasswordsAre() throws Exception {
+		restartWith(ServerConfiguration.AUTHENTICATION_POLICY, "spfv");
 		environment.put("EMFSTORE_NEW_PASSWORD", PASSWORD);
 		assertEquals(Boolean.TRUE, object("user-create", "alice").get("canLogIn"));
 		refused("password file", "user-password", "alice");

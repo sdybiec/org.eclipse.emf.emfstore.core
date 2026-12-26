@@ -13,36 +13,30 @@ package org.eclipse.emf.emfstore.internal.server.admin;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
-import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.emfstore.internal.admin.Json;
-import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.AdminEmfStore;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.LoginService;
+import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
+import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
-import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
-import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
-import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.ServerSpace;
-import org.eclipse.emf.emfstore.internal.server.model.SessionId;
-import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACGroup;
-import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
-import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACUser;
-import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.Role;
-import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.RolesPackage;
-import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.ServerAdmin;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Version;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -52,9 +46,9 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  */
 class AdminOperations {
 
-	private static final int BAD_REQUEST = 400;
-	private static final int NOT_FOUND = 404;
-	private static final int CONFLICT = 409;
+	static final int BAD_REQUEST = 400;
+	static final int NOT_FOUND = 404;
+	static final int CONFLICT = 409;
 	private static final long MAX_WAIT_SECONDS = 3600;
 	private static final long DEFAULT_WAIT_SECONDS = 30;
 	private static final int MAX_AUDIT = 1000;
@@ -63,7 +57,8 @@ class AdminOperations {
 	private final EMFStoreController controller;
 	private final AccessControl accessControl;
 	private final ServerSpace serverSpace;
-	private final AdminEmfStore adminEmfStore;
+	private final AdminUsers users;
+	private final CertificateUser certificateUser;
 	private final ProjectLeaseManager leases;
 	private final AuditLog audit;
 	private final Backups backups;
@@ -74,15 +69,16 @@ class AdminOperations {
 
 	// BEGIN COMPLEX CODE
 	AdminOperations(EMFStoreController controller, AdminEmfStore adminEmfStore, ProjectLeaseManager leases,
-		AuditLog audit, Backups backups, Path home) {
+		AuditLog audit, Backups backups, Path home, CertificateUser certificateUser) {
 		this.controller = controller;
-		this.adminEmfStore = adminEmfStore;
 		this.leases = leases;
 		this.audit = audit;
 		this.backups = backups;
 		this.home = home;
 		accessControl = controller.getAccessControl();
 		serverSpace = controller.getServerSpace();
+		this.certificateUser = certificateUser;
+		users = new AdminUsers(accessControl, serverSpace, adminEmfStore);
 		trash = new Trash(home, serverSpace);
 		storedProjects = new StoredProjects(home, serverSpace, backups, trash, leases);
 	}
@@ -102,7 +98,11 @@ class AdminOperations {
 		case "/admin/projects": //$NON-NLS-1$
 			return getProjects();
 		case "/admin/users": //$NON-NLS-1$
-			return getUsers();
+			return users.getUsers();
+		case "/admin/groups": //$NON-NLS-1$
+			return users.getGroups();
+		case "/admin/certificate": //$NON-NLS-1$
+			return getCertificate();
 		case "/admin/sessions": //$NON-NLS-1$
 			return getSessions();
 		case "/admin/leases": //$NON-NLS-1$
@@ -161,23 +161,19 @@ class AdminOperations {
 			return storedProjects.check(optional(body, "project"), optional(body, "backup")); //$NON-NLS-1$ //$NON-NLS-2$
 		case "/admin/shutdown": //$NON-NLS-1$
 			return shutdown(waitSeconds(body));
-		case "/admin/users/create": //$NON-NLS-1$
-			return createUser(body, user);
-		case "/admin/users/password": //$NON-NLS-1$
-			return setPassword(body, user);
-		case "/admin/users/delete": //$NON-NLS-1$
-			return deleteUser(body, user);
-		case "/admin/users/role": //$NON-NLS-1$
-			return setRole(body, user);
+		case "/admin/certificate/prepare": //$NON-NLS-1$
+			return prepareCertificate(body);
+		case "/admin/certificate/switch": //$NON-NLS-1$
+			return switchCertificate(flag(body, "deleteOldKeys")); //$NON-NLS-1$
 		default:
-			return null;
+			return users.post(path, body, user);
 		}
 	}
 	// END COMPLEX CODE
 
 	// ---- arguments
 
-	private static String text(Map<String, Object> body, String name) throws AdminException {
+	static String text(Map<String, Object> body, String name) throws AdminException {
 		final Object value = body.get(name);
 		if (!(value instanceof String) || ((String) value).isBlank()) {
 			throw new AdminException(BAD_REQUEST, "The argument " + name + " is missing."); //$NON-NLS-1$ //$NON-NLS-2$
@@ -185,7 +181,7 @@ class AdminOperations {
 		return (String) value;
 	}
 
-	private static String optional(Map<String, Object> body, String name) throws AdminException {
+	static String optional(Map<String, Object> body, String name) throws AdminException {
 		return body.get(name) == null ? null : text(body, name);
 	}
 
@@ -197,7 +193,7 @@ class AdminOperations {
 		return (Long) value;
 	}
 
-	private static boolean flag(Map<String, Object> body, String name) throws AdminException {
+	static boolean flag(Map<String, Object> body, String name) throws AdminException {
 		final Object value = body.get(name);
 		if (value != null && !(value instanceof Boolean)) {
 			throw new AdminException(BAD_REQUEST, "The argument " + name + " has to be true or false."); //$NON-NLS-1$ //$NON-NLS-2$
@@ -208,6 +204,59 @@ class AdminOperations {
 	private static long waitSeconds(Map<String, Object> body) throws AdminException {
 		final Long wait = number(body, "wait"); //$NON-NLS-1$
 		return wait == null ? DEFAULT_WAIT_SECONDS : Math.min(wait, MAX_WAIT_SECONDS);
+	}
+
+	// ---- the certificate
+
+	/** Whatever presents the server's certificate. */
+	interface CertificateUser {
+		/** Uses the current certificate from now on. */
+		void reload() throws IOException, ESException;
+	}
+
+	private static Map<String, Object> getCertificate() throws IOException {
+		final ServerKeyStoreManager keys = ServerKeyStoreManager.getInstance();
+		final Map<String, Object> result = Json.object();
+		try {
+			describe(result, keys.getServerCertificate(), "fingerprint", "expires"); //$NON-NLS-1$ //$NON-NLS-2$
+			result.put("file", ServerKeyStoreManager.getCertificateFile().getPath()); //$NON-NLS-1$
+			describe(result, keys.getNextCertificate(), "next", "nextExpires"); //$NON-NLS-1$ //$NON-NLS-2$
+			result.put("nextFile", keys.getNextCertificate() == null ? null //$NON-NLS-1$
+				: ServerKeyStoreManager.getNextCertificateFile().getPath());
+			result.put("oldKeys", keys.getOldKeys().size()); //$NON-NLS-1$
+		} catch (final GeneralSecurityException | ServerKeyStoreException ex) {
+			throw new IOException(ex);
+		}
+		return result;
+	}
+
+	private static void describe(Map<String, Object> result, Certificate certificate, String fingerprint, String expires)
+		throws GeneralSecurityException {
+		result.put(fingerprint, certificate == null ? null : ServerKeyStoreManager.getFingerprint(certificate));
+		result.put(expires, certificate instanceof X509Certificate
+			? ((X509Certificate) certificate).getNotAfter().toInstant()
+			: null);
+	}
+
+	private static Map<String, Object> prepareCertificate(Map<String, Object> body)
+		throws AdminException, ESException, IOException {
+		final String hosts = optional(body, "hosts"); //$NON-NLS-1$
+		ServerKeyStoreManager.getInstance().prepareNextCertificate(
+			hosts == null ? Collections.emptyList() : Arrays.asList(hosts.trim().split("\\s*,\\s*"))); //$NON-NLS-1$
+		return getCertificate();
+	}
+
+	private Map<String, Object> switchCertificate(boolean deleteOldKeys) throws AdminException, ESException, IOException {
+		final ServerKeyStoreManager keys = ServerKeyStoreManager.getInstance();
+		if (keys.getNextCertificate() == null) {
+			throw new AdminException(CONFLICT, "No certificate is prepared."); //$NON-NLS-1$
+		}
+		keys.useNextCertificate();
+		certificateUser.reload();
+		if (deleteOldKeys) {
+			keys.deleteOldKeys();
+		}
+		return getCertificate();
 	}
 
 	// ---- the server
@@ -236,6 +285,7 @@ class AdminOperations {
 		status.put("diskMinFreeBytes", DiskSpace.getMinimum()); //$NON-NLS-1$
 		status.put("lastBackup", backups.getLatest()); //$NON-NLS-1$
 		status.put("passwords", getPolicy()); //$NON-NLS-1$
+		status.put("certificateExpires", getCertificate().get("expires")); //$NON-NLS-1$ //$NON-NLS-2$
 		return status;
 	}
 
@@ -328,14 +378,15 @@ class AdminOperations {
 	private List<Object> getLeases() {
 		final List<Object> result = new ArrayList<Object>();
 		for (final ProjectLeaseManager.ActiveLease lease : leases.getActive()) {
-			result.add(Json.object("project", lease.projectId(), "name", getProjectName(lease.projectId()), //$NON-NLS-1$ //$NON-NLS-2$
+			result.add(Json.object("project", lease.projectId(), "name", getProjectName(serverSpace, lease.projectId()), //$NON-NLS-1$ //$NON-NLS-2$
 				"user", accessControl.getLoginService().getUserName(lease.sessionId()), //$NON-NLS-1$
 				"endsInMs", lease.endsInMs(), "waiting", lease.waiting())); //$NON-NLS-1$ //$NON-NLS-2$
 		}
 		return result;
 	}
 
-	private String getProjectName(String id) {
+	/** Returns the name of a project, or <code>null</code> if there is none with the id. */
+	static String getProjectName(ServerSpace serverSpace, String id) {
 		synchronized (MonitorProvider.getInstance().getMonitor()) {
 			for (final ProjectHistory project : serverSpace.getProjects()) {
 				if (project.getProjectId().getId().equals(id)) {
@@ -346,212 +397,9 @@ class AdminOperations {
 		return null;
 	}
 
-	// ---- users
-
-	private static String getPolicy() {
+	/** Returns where passwords are checked. */
+	static String getPolicy() {
 		return ServerConfiguration.getProperties().getProperty(ServerConfiguration.AUTHENTICATION_POLICY,
 			ServerConfiguration.AUTHENTICATION_POLICY_DEFAULT.name()).trim();
-	}
-
-	private static boolean isSuperUser(String name) {
-		return name.equals(ServerConfiguration.getProperties().getProperty(ServerConfiguration.SUPER_USER,
-			ServerConfiguration.SUPER_USER_DEFAULT));
-	}
-
-	private List<Object> getUsers() {
-		final List<Object> result = new ArrayList<Object>();
-		synchronized (MonitorProvider.getInstance().getMonitor()) {
-			for (final ACUser user : serverSpace.getUsers()) {
-				final List<Object> groups = new ArrayList<Object>();
-				for (final ACGroup group : serverSpace.getGroups()) {
-					if (group.getMembers().contains(user)) {
-						groups.add(group.getName());
-					}
-				}
-				result.add(Json.object("name", user.getName(), "roles", getRoles(user), "groups", groups)); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
-			}
-		}
-		return result;
-	}
-
-	private List<Object> getRoles(ACUser user) {
-		final List<Object> result = new ArrayList<Object>();
-		for (final Role role : user.getRoles()) {
-			if (role instanceof ServerAdmin) {
-				result.add("server-admin"); //$NON-NLS-1$
-				continue;
-			}
-			for (final ProjectId project : role.getProjects()) {
-				final String name = getProjectName(project.getId());
-				// roles of deleted projects have no effect
-				if (name != null) {
-					result.add(getRoleName(role.eClass()) + ": " + name); //$NON-NLS-1$
-				}
-			}
-		}
-		return result;
-	}
-
-	private static String getRoleName(EClass role) {
-		if (role == RolesPackage.Literals.READER_ROLE) {
-			return "reader"; //$NON-NLS-1$
-		} else if (role == RolesPackage.Literals.WRITER_ROLE) {
-			return "writer"; //$NON-NLS-1$
-		} else if (role == RolesPackage.Literals.PROJECT_ADMIN_ROLE) {
-			return "project-admin"; //$NON-NLS-1$
-		}
-		return role.getName();
-	}
-
-	private ACUser findUser(String name) throws AdminException {
-		for (final ACUser user : serverSpace.getUsers()) {
-			if (user.getName().equals(name)) {
-				return user;
-			}
-		}
-		throw new AdminException(NOT_FOUND, "There is no user " + name + '.'); //$NON-NLS-1$
-	}
-
-	private static void checkServerKeepsPasswords(String name) throws AdminException {
-		if (isSuperUser(name)) {
-			throw new AdminException(CONFLICT, "The super user's password is set in es.properties, as " //$NON-NLS-1$
-				+ ServerConfiguration.SUPER_USER_PASSWORD + ". Restart the server afterwards."); //$NON-NLS-1$
-		}
-		if (!"model".equals(getPolicy())) { //$NON-NLS-1$
-			throw new AdminException(CONFLICT, "This server doesn't keep the users' passwords itself: " //$NON-NLS-1$
-				+ ServerConfiguration.AUTHENTICATION_POLICY + " is " + getPolicy() //$NON-NLS-1$
-				+ ". Change the password file or the directory instead."); //$NON-NLS-1$
-		}
-	}
-
-	private Map<String, Object> createUser(Map<String, Object> body, AdminUser user)
-		throws AdminException, ESException {
-		final String name = text(body, "name"); //$NON-NLS-1$
-		final String password = body.get("password") == null ? null : text(body, "password"); //$NON-NLS-1$ //$NON-NLS-2$
-		if (password != null) {
-			checkServerKeepsPasswords(name);
-		}
-		runAs(user, session -> {
-			final ACOrgUnitId id = adminEmfStore.createUser(session, name);
-			if (password != null) {
-				adminEmfStore.changeUser(session, id, name, password);
-			}
-		});
-		return Json.object("created", name, "canLogIn", password != null || !"model".equals(getPolicy())); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
-	}
-
-	private Map<String, Object> setPassword(Map<String, Object> body, AdminUser user)
-		throws AdminException, ESException {
-		final String name = text(body, "name"); //$NON-NLS-1$
-		final String password = text(body, "password"); //$NON-NLS-1$
-		checkServerKeepsPasswords(name);
-		runAs(user, session -> adminEmfStore.changeUser(session, ModelUtil.clone(findUser(name).getId()), name,
-			password));
-		return Json.object("changed", name); //$NON-NLS-1$
-	}
-
-	private Map<String, Object> deleteUser(Map<String, Object> body, AdminUser user)
-		throws AdminException, ESException {
-		final String name = text(body, "name"); //$NON-NLS-1$
-		if (isSuperUser(name)) {
-			throw new AdminException(CONFLICT, "The super user can't be deleted."); //$NON-NLS-1$
-		}
-		runAs(user, session -> adminEmfStore.deleteUser(session, ModelUtil.clone(findUser(name).getId())));
-		return Json.object("deleted", name); //$NON-NLS-1$
-	}
-
-	private Map<String, Object> setRole(Map<String, Object> body, AdminUser user)
-		throws AdminException, ESException {
-		final String name = text(body, "name"); //$NON-NLS-1$
-		final String role = text(body, "role"); //$NON-NLS-1$
-		final Object project = body.get("project"); //$NON-NLS-1$
-		if (isSuperUser(name)) {
-			throw new AdminException(CONFLICT, "The super user is always a server administrator."); //$NON-NLS-1$
-		}
-		if (project == null) {
-			runAs(user, session -> setServerAdmin(session, findUser(name), role));
-		} else {
-			final ProjectId projectId = ModelFactory.eINSTANCE.createProjectId();
-			projectId.setId(project.toString());
-			if (getProjectName(projectId.getId()) == null) {
-				throw new AdminException(NOT_FOUND, "There is no project with the id " + project + '.'); //$NON-NLS-1$
-			}
-			runAs(user, session -> setProjectRole(session, projectId, findUser(name), role));
-		}
-		return Json.object("name", name, "role", role, "project", project); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
-	}
-
-	private void setServerAdmin(SessionId session, ACUser user, String role) throws AdminException, ESException {
-		if ("server-admin".equals(role)) { //$NON-NLS-1$
-			adminEmfStore.assignRole(session, ModelUtil.clone(user.getId()), RolesPackage.Literals.SERVER_ADMIN);
-			return;
-		} else if (!"none".equals(role)) { //$NON-NLS-1$
-			throw new AdminException(BAD_REQUEST, "Without a project the role is server-admin or none."); //$NON-NLS-1$
-		}
-		if (user.getRoles().removeIf(ServerAdmin.class::isInstance)) {
-			try {
-				accessControl.getOrgUnitProviderService().save();
-			} catch (final IOException ex) {
-				throw new ESException("Could not save the change", ex); //$NON-NLS-1$
-			}
-			accessControl.getLoginService().endSessions(user.getId());
-		}
-	}
-
-	private void setProjectRole(SessionId session, ProjectId project, ACUser user, String role)
-		throws AdminException, ESException {
-		final EClass type;
-		switch (role) {
-		case "reader": //$NON-NLS-1$
-			type = RolesPackage.Literals.READER_ROLE;
-			break;
-		case "writer": //$NON-NLS-1$
-			type = RolesPackage.Literals.WRITER_ROLE;
-			break;
-		case "project-admin": //$NON-NLS-1$
-			type = RolesPackage.Literals.PROJECT_ADMIN_ROLE;
-			break;
-		case "none": //$NON-NLS-1$
-			type = null;
-			break;
-		default:
-			throw new AdminException(BAD_REQUEST,
-				"For a project the role is reader, writer, project-admin or none."); //$NON-NLS-1$
-		}
-		if (user.getRoles().stream().anyMatch(ServerAdmin.class::isInstance)) {
-			// the implementation would silently replace that role
-			throw new AdminException(CONFLICT, user.getName() //$NON-NLS-1$
-				+ " is a server administrator and has every right. Set the role none without a project first."); //$NON-NLS-1$
-		}
-		final ACOrgUnitId id = ModelUtil.clone(user.getId());
-		if (type == null) {
-			adminEmfStore.removeParticipant(session, project, id);
-		} else {
-			adminEmfStore.changeRole(session, project, id, type);
-		}
-	}
-
-	/** An administrative call. */
-	private interface Call {
-		void run(SessionId session) throws AdminException, ESException;
-	}
-
-	/* The calls need a session. No login may find it, so logins wait until it is gone. */
-	private void runAs(AdminUser user, Call call) throws AdminException, ESException {
-		final AuthenticationInformation information = ModelFactory.eINSTANCE.createAuthenticationInformation();
-		final SessionId session = ModelFactory.eINSTANCE.createSessionId();
-		session.setId(UUID.randomUUID().toString());
-		information.setSessionId(session);
-		information.setResolvedACUser(ModelUtil.clone(user.account()));
-		synchronized (MonitorProvider.getInstance().getMonitor("authentication")) { //$NON-NLS-1$
-			synchronized (MonitorProvider.getInstance().getMonitor()) {
-				accessControl.getSessions().add(information.toAPI());
-				try {
-					call.run(session);
-				} finally {
-					accessControl.getSessions().remove(session.toAPI());
-				}
-			}
-		}
 	}
 }

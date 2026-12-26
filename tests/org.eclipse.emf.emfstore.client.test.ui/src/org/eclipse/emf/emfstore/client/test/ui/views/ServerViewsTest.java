@@ -425,6 +425,26 @@ public class ServerViewsTest {
 		assertEquals(0L, status().get("leases"));
 	}
 
+	/**
+	 * An administrator disables an account and enables it again.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void disablesAnAccount() throws Exception {
+		AdminClient.local(home()).post("/admin/users/create", Json.object("name", "bob", "password", "his password"));
+		final SWTBotView view = administer();
+		final SWTBotTable users = tab("Users");
+		for (final String expected : new String[] { "disabled", "enabled" }) {
+			users.select(users.indexOf("bob"));
+			view.bot().button("Disable or Enable...").click();
+			bot.shell("Server Administration").bot().button("OK").click();
+			awaitMessage("The account bob is " + expected);
+			assertEquals("disabled".equals(expected) ? "yes" : "no", users.cell(users.indexOf("bob"), "Disabled"));
+		}
+		assertEquals(0, tab("Groups").rowCount());
+	}
+
 	/** Ending the user's own session ends the view's access too, and both views say so. */
 	@Test
 	public void endsASession() throws Exception {

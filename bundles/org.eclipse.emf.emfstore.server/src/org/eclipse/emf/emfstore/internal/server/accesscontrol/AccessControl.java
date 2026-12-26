@@ -140,7 +140,8 @@ public class AccessControl {
 
 		if (authenticationControlType == null) {
 			final String[] splittedProperty = ServerConfiguration
-				.getSplittedProperty(ServerConfiguration.AUTHENTICATION_POLICY);
+				.getSplittedProperty(ServerConfiguration.AUTHENTICATION_POLICY,
+					ServerConfiguration.AUTHENTICATION_POLICY_DEFAULT.name());
 			authenticationControlType = ESAuthenticationControlType.valueOf(splittedProperty[0]);
 		}
 		final String delayString = ServerConfiguration.getProperties().getProperty(

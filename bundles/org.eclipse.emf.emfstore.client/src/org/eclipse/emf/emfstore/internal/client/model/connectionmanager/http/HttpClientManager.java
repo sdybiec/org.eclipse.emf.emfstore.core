@@ -12,6 +12,7 @@ package org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -20,7 +21,11 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.zip.GZIPInputStream;
 
 import javax.net.ssl.HttpsURLConnection;
@@ -32,6 +37,7 @@ import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
+import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.SocketUtil;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
@@ -67,6 +73,7 @@ public class HttpClientManager {
 	private final String serverInterface;
 	private URL baseUrl;
 	private SSLSocketFactory socketFactory;
+	private int trustedChanges;
 
 	/**
 	 * Creates a client manager.
@@ -91,11 +98,34 @@ public class HttpClientManager {
 		try {
 			baseUrl = new URL("https", host, serverInfo.getPort(), //$NON-NLS-1$
 				WireFormat.PATH_PREFIX + serverInterface + '/');
-			socketFactory = SocketUtil.disableSSLv3(KeyStoreManager.getInstance().getSSLContext().getSocketFactory());
+			trustCertificates();
 		} catch (final MalformedURLException ex) {
 			throw new ConnectionException(Messages.HttpClientManager_MalformedUrl, ex);
 		} catch (final ESCertificateException ex) {
 			throw new ConnectionException(Messages.HttpClientManager_CertificateFailed, ex);
+		}
+	}
+
+	private synchronized void trustCertificates() throws ESCertificateException {
+		// first the number: a change in between leads to another round, not to a missing certificate
+		trustedChanges = KeyStoreManager.getInstance().getChanges();
+		socketFactory = SocketUtil.disableSSLv3(KeyStoreManager.getInstance().getSSLContext().getSocketFactory());
+	}
+
+	/* The answer to a login tells which certificate the server uses next. A failure must not fail the login. */
+	private static void trustNextCertificate(HttpURLConnection connection) {
+		final String announced = connection.getHeaderField(WireFormat.NEXT_CERTIFICATE_HEADER);
+		if (announced == null || !(connection instanceof HttpsURLConnection)) {
+			return;
+		}
+		try {
+			final X509Certificate next = (X509Certificate) CertificateFactory.getInstance("X.509") //$NON-NLS-1$
+				.generateCertificate(new ByteArrayInputStream(Base64.getDecoder().decode(announced)));
+			KeyStoreManager.getInstance()
+				.trustSuccessor(((HttpsURLConnection) connection).getServerCertificates()[0], next);
+		} catch (final CertificateException | IOException | IllegalArgumentException | IllegalStateException
+			| ESCertificateException ex) {
+			WorkspaceUtil.logException("Could not trust the server's next certificate", ex); //$NON-NLS-1$
 		}
 	}
 
@@ -174,6 +204,13 @@ public class HttpClientManager {
 			throw new ConnectionException(ConnectionManager.REMOTE + ex.getMessage(), ex);
 		}
 		if (connection instanceof HttpsURLConnection) {
+			if (trustedChanges != KeyStoreManager.getInstance().getChanges()) {
+				try {
+					trustCertificates();
+				} catch (final ESCertificateException ex) {
+					throw new ConnectionException(Messages.HttpClientManager_CertificateFailed, ex);
+				}
+			}
 			((HttpsURLConnection) connection).setSSLSocketFactory(socketFactory);
 			((HttpsURLConnection) connection).setHostnameVerifier(KeyStoreManager.getInstance().getHostnameVerifier());
 		}
@@ -375,6 +412,7 @@ public class HttpClientManager {
 	private static Object readResponse(HttpURLConnection connection, boolean[] answered) throws ESException {
 		try {
 			final int status = connection.getResponseCode();
+			trustNextCertificate(connection);
 			if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
 				final ESException refusal = readRefusal(connection);
 				if (refusal != null) {

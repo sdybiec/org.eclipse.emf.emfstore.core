@@ -52,6 +52,8 @@ An administrator of the server machine, and a super user of EMFStore, are truste
   workspace, and saved passwords in it are only encrypted with the server's public key.
 - **Client versions:** the default configuration accepts all of them.
 - **Self-signed certificates** can't be revoked. If a server's key is stolen, every client has to remove the certificate.
+  Replacing the key [without interruption](administration.md#the-servers-certificate) relies on the old one, so it doesn't help
+  then: clients trust a certificate that the owner of the old key announces.
 - **Passwords outside the server's data:** if you change one in the property file or in LDAP, sessions that are already open
   stay open until they time out. End them with the command `session-end`, or restart the server.
 - **The administration interface** was added after this review. By default only the server's machine reaches it. Whoever can read

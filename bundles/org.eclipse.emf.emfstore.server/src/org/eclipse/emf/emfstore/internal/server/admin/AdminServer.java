@@ -94,7 +94,7 @@ public final class AdminServer {
 		accessControl = controller.getAccessControl();
 		home = Path.of(ServerConfiguration.getServerHome()).toAbsolutePath().normalize();
 		backups = new Backups(home, Backups.getFolder(home), controller.getServerSpace());
-		operations = new AdminOperations(controller, adminEmfStore, leases, audit, backups, home);
+		operations = new AdminOperations(controller, adminEmfStore, leases, audit, backups, home, this::reloadCertificate);
 		final byte[] random = new byte[TOKEN_BYTES];
 		new SecureRandom().nextBytes(random);
 		token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
@@ -147,6 +147,17 @@ public final class AdminServer {
 		ModelUtil.logInfo("Administration interface listening on " + address + ':' + port); //$NON-NLS-1$
 	}
 	// END SUPRESS CATCH EXCEPTION
+
+	private void reloadCertificate() throws IOException, ESException {
+		HttpWebServer.getInstance().reloadCertificate();
+		HttpWebServer.reloadCertificate(server);
+		try {
+			writeAccessFile(ServerConfiguration.getAdminSetting(ServerConfiguration.ADMIN_ADDRESS,
+				ServerConfiguration.ADMIN_ADDRESS_DEFAULT));
+		} catch (final GeneralSecurityException ex) {
+			throw new IOException(ex);
+		}
+	}
 
 	private void writeAccessFile(String address) throws IOException, GeneralSecurityException, ServerKeyStoreException {
 		final Path file = home.resolve(AdminClient.ACCESS_FILE);
@@ -336,8 +347,8 @@ public final class AdminServer {
 				}
 				final Map<String, Object> body = readBody(request);
 				target = describe(body);
-				if (!user.administrator() && action.startsWith("users/")) { //$NON-NLS-1$
-					throw new AdminException(HttpStatus.FORBIDDEN_403, "Only server administrators change users."); //$NON-NLS-1$
+				if (!user.administrator() && action.matches("(users|groups)/.*")) { //$NON-NLS-1$
+					throw new AdminException(HttpStatus.FORBIDDEN_403, "Only server administrators change users and groups."); //$NON-NLS-1$
 				}
 				answer = operations.post(path, body, user);
 				if (answer == null) {

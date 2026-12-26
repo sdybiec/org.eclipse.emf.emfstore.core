@@ -187,6 +187,11 @@ public final class ServerConfiguration {
 	public static final String KEYSTORE_ALIAS = "emfstore.keystore.alias"; //$NON-NLS-1$
 
 	/**
+	 * Alias of the key that the server uses next. The server tells clients about its certificate.
+	 */
+	public static final String KEYSTORE_NEXT_ALIAS = "emfstore.keystore.alias.next"; //$NON-NLS-1$
+
+	/**
 	 * Default alias, intentioned for developers.
 	 */
 	public static final String KEYSTORE_ALIAS_DEFAULT = "testkeygeneratedbyotto"; //$NON-NLS-1$
