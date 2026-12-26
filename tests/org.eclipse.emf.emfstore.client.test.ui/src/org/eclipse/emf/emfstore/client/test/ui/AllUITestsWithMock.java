@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.client.test.ui;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithLoggedInUserMock;
 import org.eclipse.emf.emfstore.client.test.ui.conflictdetection.BidirectionalConflictMergeTest;
 import org.eclipse.emf.emfstore.client.test.ui.controllers.AllUIControllerTests;
+import org.eclipse.emf.emfstore.client.test.ui.views.HistoryViewTest;
 import org.eclipse.emf.emfstore.client.test.ui.views.ServerViewsTest;
 import org.eclipse.emf.emfstore.client.test.ui.views.ValuesTest;
 import org.junit.AfterClass;
@@ -32,7 +33,8 @@ import org.junit.runners.Suite;
 	AllUIControllerTests.class,
 	BidirectionalConflictMergeTest.class,
 	ValuesTest.class,
-	ServerViewsTest.class })
+	ServerViewsTest.class,
+	HistoryViewTest.class })
 public class AllUITestsWithMock extends ESTestWithLoggedInUserMock {
 
 	public static final int TIMEOUT = 20000;

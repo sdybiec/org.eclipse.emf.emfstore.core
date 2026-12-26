@@ -1,5 +1,30 @@
 # Change log
 
+## 2.5.0 (2026-12-26)
+
+### Added
+
+- Clients hear at once when another client commits to a project or deletes it: `ESLocalProject.watch`. See
+  [News from the server](docs/features.md#news-from-the-server).
+- `/metrics` reports how many clients wait for news, as `emfstore_event_streams`.
+- The history view follows new commits, finds all changes of an element, and saves any version of the model to a file. See
+  [A project's history](docs/features.md#a-projects-history).
+
+### Changed
+
+- A past version that was asked for recently is there at once: the server keeps the ones it assembled last. See
+  `emfstore.persistence.version.cache` in the [settings](docs/settings.md).
+
+### Fixed
+
+- Commits no longer get slower with the number of files in a project's folder.
+- The history view starts with the newest versions, also if the local copy is far behind. Before, they were missing.
+- The history view lists the changes that weren't sent yet. Before, their entry was empty.
+- The history view loads in the background and says in its title when the server can't be reached. Before, it blocked the
+  window and opened error dialogs.
+- The history view's menu shows each command once, and only where it can be used.
+- *Link with Navigator* in the history view works.
+
 ## 2.4.0 (2026-12-26)
 
 ### Added

@@ -431,7 +431,7 @@ save when it starts.
 |---|---|
 | `/healthz` | status 200 while the server runs |
 | `/readyz` | status 200 if the server accepts changes, 503 in maintenance or if the disk is almost full |
-| `/metrics` | numbers in the format of Prometheus: calls, errors and durations, sessions, leases, memory, free disk space and the time of the latest backup |
+| `/metrics` | numbers in the format of Prometheus: calls, errors and durations, sessions, leases, clients that wait for news, memory, free disk space and the time of the latest backup |
 
 They need no password and contain no names of users, projects or models.
 
@@ -551,6 +551,8 @@ secrets:
     httpGet: { path: /readyz, port: 8090, scheme: HTTPS }
   ```
 
+- If a proxy stands in front of the server, let it pass on answers at once and keep a quiet connection open for more than 20
+  seconds. Otherwise clients hear of [other users' commits](features.md#news-from-the-server) only every few minutes.
 - Let the platform wait longer before it kills the server than `emfstore.shutdown.wait`.
 - Run one server per volume. Two servers must never share a folder.
 - Run the command line in the container, for example with `kubectl exec`.

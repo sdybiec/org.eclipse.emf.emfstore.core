@@ -31,6 +31,7 @@ point `org.eclipse.emf.emfstore.client.changeRecordingOptions`; if both are set,
 | `emfstore.connection.http.compression` | `0` to `9` | `6` | gzip level of the client's requests and the server's answers to it. |
 | `emfstore.connection.http.encoding` | `binary`, `xmi` | `binary` | How model objects are sent. `xmi` can be read by people. |
 | `emfstore.connection.http.fileThreshold` | number | `10000` | From how many operations a change package is received into a file. |
+| `emfstore.watch.pollInterval` | milliseconds | `300000` | How often a [watch](features.md#news-from-the-server) asks the server for the newest version, besides listening. |
 | `emfstore.connection.http.stackSize` | bytes | `1073741824` | Stack of the threads that read and write objects. Raise it for models that are nested extremely deep. |
 | `emfstore.serialization.allow` | patterns | none | Further Java classes to accept as attribute values, such as `com.example.model.*`. Set the same on the server. |
 
@@ -51,9 +52,12 @@ rights of project administrators.
 | `emfstore.connection.http.compression` | `6` | A gzip level from `0` to `9` that applies to clients that don't ask for one. A system property of this name wins. |
 | `emfstore.connection.maxrequestsize` | `0`, no limit | Largest request of a logged in user in bytes, after decompression. |
 | `emfstore.serialization.allow` | none | Further Java classes to accept, separated by `;`. |
+| `emfstore.events.maxStreams` | `256` | How many clients at once can wait for [news about projects](features.md#news-from-the-server). Others ask every few minutes. `0` turns news off. A system property of this name wins, also for the next one. |
+| `emfstore.events.heartbeat` | `20000` | After how many milliseconds a waiting client gets a sign of life, and its access is checked again. At most `20000`. |
 | `emfstore.lease.duration` | `30000` | After how many milliseconds a client that disappeared loses its lease. |
 | `emfstore.lease.commitWait` | `120000` | How many milliseconds a plain commit waits for another client's sync. |
 | `emfstore.persistence.version.projectstate.everyxversions` | `50` in a new file | How often the whole project is saved. In between, only changes are. |
+| `emfstore.persistence.version.cache` | `8` | How many past versions the server keeps in memory after it assembled them from a saved project and the changes after it. They are given up when memory runs short. `0` turns this off. A system property of this name wins. |
 | `emfstore.accesscontrol.authentication.policy` | `model` in new servers, `spfv` if missing | Where passwords are: `model` is the server's data, `spfv` a property file, or `ldap`. [Moving them](administration.md#passwords) |
 | `emfstore.accesscontrol.authentication.superuser.password` | none | A new password for the super user. The server replaces it with a hash when it starts. |
 | `emfstore.accesscontrol.authentication.delay` | `1000` | For how many milliseconds a user name is blocked after five failed logins in a row. |

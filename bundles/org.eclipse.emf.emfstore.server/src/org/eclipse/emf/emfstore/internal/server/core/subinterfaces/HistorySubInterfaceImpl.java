@@ -118,7 +118,8 @@ public class HistorySubInterfaceImpl extends AbstractSubEmfstoreInterface {
 					/* the project state is existing, just return */
 					return;
 				}
-				final Project projectState = ProjectSubInterfaceImpl.getProjectFromVersion(version);
+				// a copy, because it is going to be saved
+				final Project projectState = ModelUtil.clone(ProjectSubInterfaceImpl.getProjectFromVersion(version));
 				try {
 					getResourceHelper().createResourceForProject(projectState, versionSpec, projectId);
 				} catch (final FatalESException e) {

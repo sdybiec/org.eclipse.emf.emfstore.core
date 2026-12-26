@@ -21,6 +21,7 @@ import java.util.Map;
 
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
+import org.eclipse.emf.emfstore.internal.server.connection.http.ProjectEvents;
 import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
 
@@ -46,6 +47,8 @@ final class Metrics {
 		metrics.gauge("maintenance", "1 while the server refuses changes", calls.getMaintenance() == null ? 0 : 1); //$NON-NLS-1$ //$NON-NLS-2$
 		metrics.gauge("changes_running", "Calls that change something", calls.getChanging()); //$NON-NLS-1$ //$NON-NLS-2$
 		metrics.gauge("sessions", "Open sessions", accessControl.getLoginService().getActiveSessions().size()); //$NON-NLS-1$ //$NON-NLS-2$
+		metrics.gauge("event_streams", "Clients that wait for news about a project", //$NON-NLS-1$ //$NON-NLS-2$
+			ProjectEvents.getInstance().getCount());
 		metrics.gauge("leases", "Projects a client is syncing", leases.getActive().size()); //$NON-NLS-1$ //$NON-NLS-2$
 		metrics.gauge("leases_waiting", "Clients waiting for a project", leases.getWaitingCount()); //$NON-NLS-1$ //$NON-NLS-2$
 		metrics.gauge("memory_used_bytes", "Used heap", runtime.totalMemory() - runtime.freeMemory()); //$NON-NLS-1$ //$NON-NLS-2$

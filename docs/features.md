@@ -1,6 +1,8 @@
 # Features new in 2.x
 
 - [Sync](#sync)
+- [News from the server](#news-from-the-server)
+- [A project's history](#a-projects-history)
 - [Conflicts](#conflicts)
 - [Duplicate keys](#duplicate-keys)
 - [Commands that win or lose as a whole](#commands-that-win-or-lose-as-a-whole)
@@ -71,6 +73,68 @@ options.setCommitCheck((project, duplicateKeys, monitor) -> {
 - The check can look at anything in the project, not only at [duplicate keys](#duplicate-keys). It must not ask a person,
   because other clients wait for the sync to end.
 - It only applies to that call of `sync()`. For a plain `commit()`, use `ESCommitCallback.inspectChanges`.
+
+## News from the server
+
+A client can hear at once that another client committed, instead of asking again and again with `isUpdated()`:
+
+```java
+ESProjectWatch watch = project.watch(new ESServerChangeListener() {
+	public void newVersion(ESLocalProject project, ESPrimaryVersionSpec version, String author) {
+		showOutOfDate(project, author);
+	}
+
+	public void projectDeleted(ESLocalProject project) {
+		showDeleted(project);
+	}
+});
+```
+
+- **Only the news arrives, not the changes.** The local project stays as it is until you call `update()` or `sync()`.
+- **Your own work is no news.** Versions that this local project commits or receives are not reported. Only versions of the
+  project's own branch are.
+- **The listener runs on a thread of EMFStore**, so switch to your user interface's thread, and return quickly.
+- **`author` can be `null`.** The client then found the version by asking, for example after it was offline.
+- **A deleted project stays on the client** with its content and its uncommitted changes. The watch ends.
+- **It never asks the user to sign in.** While nobody is signed in, the watch waits. If the server forgot the session, for
+  example after a restart, the watch signs in again with the password that the session holds, if there is one.
+
+The watch reconnects by itself, and asks for the newest version each time, so it misses nothing. It also asks every five
+minutes. That is the fallback for older servers, for servers that turned this off and for networks that hold the connection up;
+`isConnected()` tells whether news arrive at once. It also keeps the session alive, as an open connection alone does not.
+
+Close the watch when you no longer need it. Closing the project closes it too. Each watch uses one thread and one connection,
+so one for each open project is enough.
+
+## A project's history
+
+The view *History Browser* in Eclipse lists the versions of a project, newest first, with who committed them, when, and what
+changed. *Show History* in the menu of a project or of an element opens it. For an element, it lists the versions that
+changed the element, however old they are.
+
+- **It keeps itself up to date.** New versions appear when anyone commits. While you read older versions, the page stays.
+- **Your own changes** that weren't sent yet are the entry *Local revision* at the top. The tag `BASE` marks the version
+  that your copy is based on.
+- **Without a connection** the view says so in its title and still lists your own changes.
+- ***Go to revision...*** takes the number of a version or a tag.
+- ***Link with Navigator*** makes the view follow what you select elsewhere.
+
+There are four ways to get the state of the model in a version, all in the version's menu:
+
+| Command | Result |
+| --- | --- |
+| Checkout this revision | A new copy of the project in the workspace, as it was in that version |
+| Save this revision as... | An XMI file with the model as it was. The workspace doesn't change. |
+| Revert to this revision... | A new copy of the newest version, in which everything after that version is undone. Commit it to go back. |
+| Compare Revisions | The differences between two selected versions. It needs the feature *HistoryBrowserComparator*. |
+
+*Add tag* gives a version a name, such as `race-1-final`, to find it again.
+
+Applications do the same with `ESLocalProject.getHistoryInfos` and `ESRemoteProject.fetch`. `fetch` returns the project as
+it was in a version, without adding it to the workspace.
+
+The server may no longer have the changes of old versions; see
+[Storage and history](administration.md#storage-and-history). Such versions are listed without changes.
 
 ## Conflicts
 

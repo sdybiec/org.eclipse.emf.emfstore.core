@@ -245,6 +245,11 @@ public final class HttpWebServer {
 			if (path == null || !path.startsWith(WireFormat.PATH_PREFIX)) {
 				return false;
 			}
+			if ("GET".equals(request.getMethod()) //$NON-NLS-1$
+				&& path.equals(WireFormat.PATH_PREFIX + HttpConnectionHandler.NAME_IN_PATH + '/' + ProjectEvents.PATH)) {
+				openEvents(request, response, callback);
+				return true;
+			}
 			if (!"POST".equals(request.getMethod())) { //$NON-NLS-1$
 				Response.writeError(request, response, callback, HttpStatus.METHOD_NOT_ALLOWED_405);
 				return true;
@@ -326,6 +331,32 @@ public final class HttpWebServer {
 			}
 			writeBody(request, response, callback, HttpStatus.OK_200, result, error, objectEncoding);
 			return true;
+		}
+
+		private void openEvents(Request request, Response response, Callback callback) {
+			final HttpEndpoint endpoint = endpoints.get(HttpConnectionHandler.NAME_IN_PATH);
+			if (endpoint == null) {
+				Response.writeError(request, response, callback, HttpStatus.NOT_FOUND_404);
+				return;
+			}
+			final SessionId sessionId;
+			try {
+				sessionId = parseSession(request.getHeaders().get(HttpHeader.AUTHORIZATION));
+			} catch (final IllegalArgumentException ex) {
+				Response.writeError(request, response, callback, HttpStatus.BAD_REQUEST_400, ex.getMessage());
+				return;
+			}
+			try {
+				if (sessionId == null) {
+					throw new ESException("No session"); //$NON-NLS-1$
+				}
+				endpoint.validateSession(sessionId);
+			} catch (final ESException ex) {
+				response.getHeaders().put(HttpHeader.WWW_AUTHENTICATE, challenge(ex));
+				Response.writeError(request, response, callback, HttpStatus.UNAUTHORIZED_401);
+				return;
+			}
+			ProjectEvents.getInstance().open(request, response, callback, sessionId);
 		}
 
 		/* The client trusts this connection, so it can learn here which certificate to trust next. */

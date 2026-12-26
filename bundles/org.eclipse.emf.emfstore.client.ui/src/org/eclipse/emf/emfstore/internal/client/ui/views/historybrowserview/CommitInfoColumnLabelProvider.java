@@ -36,7 +36,7 @@ public class CommitInfoColumnLabelProvider extends ColumnLabelProvider {
 				&& historyInfo.getChangePackage().getLogMessage() != null) {
 				logMessage = historyInfo.getChangePackage().getLogMessage();
 			}
-			if (logMessage != null) {
+			if (logMessage != null && logMessage.getAuthor() != null) {
 				builder.append(" [");
 				builder.append(logMessage.getAuthor());
 				final Date clientDate = logMessage.getClientDate();

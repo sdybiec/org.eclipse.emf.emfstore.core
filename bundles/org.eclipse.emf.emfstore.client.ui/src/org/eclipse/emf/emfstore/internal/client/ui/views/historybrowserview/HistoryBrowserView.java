@@ -12,34 +12,40 @@ package org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview;
 
 import java.text.MessageFormat;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Callable;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.Status;
+import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESProjectWatch;
+import org.eclipse.emf.emfstore.client.ESServerChangeListener;
+import org.eclipse.emf.emfstore.client.observer.ESCommitObserver;
+import org.eclipse.emf.emfstore.client.observer.ESShareObserver;
+import org.eclipse.emf.emfstore.client.observer.ESUpdateObserver;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
+import org.eclipse.emf.emfstore.common.ESObserver;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPointException;
 import org.eclipse.emf.emfstore.internal.client.common.UnknownEMFStoreWorkloadCommand;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.ProjectSpaceContainer;
+import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.client.observers.DeleteProjectSpaceObserver;
 import org.eclipse.emf.emfstore.internal.client.ui.Activator;
 import org.eclipse.emf.emfstore.internal.client.ui.common.RunInUI;
 import org.eclipse.emf.emfstore.internal.client.ui.controller.AbstractEMFStoreUIController;
-import org.eclipse.emf.emfstore.internal.client.ui.dialogs.EMFStoreMessageDialog;
 import org.eclipse.emf.emfstore.internal.client.ui.views.changes.ChangePackageVisualizationHelper;
 import org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview.graph.IPlotCommit;
 import org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview.graph.PlotCommitProvider;
@@ -47,28 +53,29 @@ import org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview.grap
 import org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview.graph.SWTPlotRenderer;
 import org.eclipse.emf.emfstore.internal.client.ui.views.scm.SCMContentProvider;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ModelElementIdToEObjectMappingImpl;
-import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESHistoryInfoImpl;
+import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.ModelElementQuery;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.RangeQuery;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.util.HistoryQueryBuilder;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
-import org.eclipse.emf.emfstore.server.model.ESHistoryInfo;
-import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
-import org.eclipse.emf.emfstore.server.model.query.ESModelElementQuery;
+import org.eclipse.emf.emfstore.server.model.ESChangePackage;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IMenuListener;
+import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
@@ -79,6 +86,7 @@ import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.ColumnViewerToolTipSupport;
 import org.eclipse.jface.viewers.ISelection;
+import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.jface.viewers.TreeViewerColumn;
@@ -90,15 +98,16 @@ import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.Listener;
-import org.eclipse.swt.widgets.Menu;
-import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Tree;
 import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.swt.widgets.Widget;
 import org.eclipse.ui.IActionBars;
+import org.eclipse.ui.ISelectionListener;
+import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.dialogs.ElementListSelectionDialog;
 import org.eclipse.ui.part.ViewPart;
@@ -119,15 +128,21 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 	private static final String EXPAND_ALL_GIF = "icons/expandall.gif"; //$NON-NLS-1$
 	private static final String COLLAPSE_ALL_GIF = "icons/collapseall.gif"; //$NON-NLS-1$
 
-	// Config
-	private static final int UPPER_LIMIT = 10;
-	private static final int LOWER_LIMIT = 20;
+	/** how many changes that weren't sent are listed */
+	private static final int MAX_LOCAL_CHANGES = 1000;
+	/** how long to wait for further clicks before the view follows the selection */
+	private static final int SELECTION_DELAY_MS = 300;
+
+	private static final String LINKED = "HistoryBrowserView.linkedWithNavigator"; //$NON-NLS-1$
 
 	// model state
 	private ProjectSpace projectSpace;
 	private EObject modelElement;
 
-	private List<HistoryInfo> infos;
+	private ModelElementId modelElementId;
+	private List<HistoryInfo> infos = new ArrayList<HistoryInfo>();
+	/** whether the page follows the newest version; otherwise it stays around the center */
+	private boolean showNewest = true;
 	private PrimaryVersionSpec centerVersion;
 	private boolean showAllVersions;
 
@@ -152,7 +167,7 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 
 	// actions
 	private ExpandCollapseAction expandAndCollapse;
-	private boolean isUnlinkedFromNavigator;
+	private boolean isLinkedWithNavigator;
 	private Action showAllBranches;
 	private Action filterTagAction;
 
@@ -160,6 +175,10 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 
 	// installed listeners/observers
 	private DeleteProjectSpaceObserver deleteProjectSpaceObserver;
+	private ESObserver ownVersionsObserver;
+	private ISelectionListener selectionListener;
+	private ESProjectWatch watch;
+	private Job loadJob;
 
 	// changes can be transferred with historyInfos. However, this must be avoided if the server sends
 	// FileBasedChangePackages which the client can not open
@@ -231,6 +250,8 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		initGraphRenderer();
 		initToolBar();
 		initProjectDeleteListener();
+		initOwnVersionsObserver();
+		initSelectionListener();
 	}
 
 	private void initContentAndLabelProvider() {
@@ -301,41 +322,139 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		return column;
 	}
 
-	// TODO review this stuff
 	private void initMenuManager() {
 		final MenuManager menuMgr = new MenuManager();
-		menuMgr.add(new Separator("additions")); //$NON-NLS-1$
-		getSite().registerContextMenu(menuMgr, viewer);
+		// otherwise the entries are added again each time the menu opens
+		menuMgr.setRemoveAllWhenShown(true);
+		menuMgr.addMenuListener(new IMenuListener() {
+			public void menuAboutToShow(IMenuManager manager) {
+				manager.add(new Separator("additions")); //$NON-NLS-1$
+			}
+		});
 		final Control control = viewer.getControl();
-		final Menu menu = menuMgr.createContextMenu(control);
-		control.setMenu(menu);
+		control.setMenu(menuMgr.createContextMenu(control));
 		getSite().registerContextMenu(menuMgr, viewer);
 	}
 
 	/**
-	 * Reloads the view with the current parameters.
+	 * Loads the shown part of the history again. The server is asked in the background.
 	 */
 	public void refresh() {
-		RunInUI.run(new Callable<Void>() {
-			public Void call() throws Exception {
-				setDescription();
-				return null;
+		RunInUI.run(new ESVoidCallable() {
+			@Override
+			public void run() {
+				load();
 			}
 		});
-		resetExpandCollapse();
-		if (projectSpace == null || modelElement == null) {
-			RunInUI.run(new ESVoidCallable() {
-				@Override
-				public void run() {
-					viewer.setInput(Collections.EMPTY_LIST);
-				}
-			});
+	}
+
+	private void load() {
+		if (viewer.getControl().isDisposed()) {
 			return;
 		}
-		infos = getHistoryInfos();
-		addBaseVersionTag(infos);
+		if (loadJob != null) {
+			loadJob.cancel();
+			loadJob = null;
+		}
+		resetExpandCollapse();
+		if (projectSpace == null || modelElement == null) {
+			setDescription(null);
+			infos = new ArrayList<HistoryInfo>();
+			viewer.setInput(infos);
+			return;
+		}
+		final List<HistoryInfo> local = getLocalChanges();
+		if (!projectSpace.isShared()) {
+			show(local, Messages.HistoryBrowserView_NotShared);
+			return;
+		}
+		setDescription(Messages.HistoryBrowserView_Loading);
+		final HistoryLoader loader = new HistoryLoader(projectSpace, showAllVersions, !isLazyLoadingChanges);
+		final PrimaryVersionSpec center = showNewest ? null : centerVersion;
+		final ModelElementId elementId = modelElementId;
+		loadJob = new Job(Messages.HistoryBrowserView_FetchingHistory) {
+			@Override
+			protected IStatus run(IProgressMonitor monitor) {
+				HistoryLoader.Page page = null;
+				String problem = null;
+				try {
+					page = loader.load(center, elementId, monitor);
+					// BEGIN SUPRESS CATCH EXCEPTION
+				} catch (final ESException | RuntimeException ex) {
+					// END SUPRESS CATCH EXCEPTION
+					WorkspaceUtil.logException(ex.getMessage(), ex);
+					problem = MessageFormat.format(Messages.HistoryBrowserView_LoadFailed, ex.getMessage());
+				}
+				showLater(this, local, page, problem);
+				return Status.OK_STATUS;
+			}
+		};
+		loadJob.schedule();
+	}
+
+	private void showLater(final Job job, final List<HistoryInfo> local, final HistoryLoader.Page page,
+		final String problem) {
+		inUI(new Runnable() {
+			public void run() {
+				if (job != loadJob) {
+					// something else is shown by now
+					return;
+				}
+				loadJob = null;
+				if (page != null) {
+					centerVersion = page.center();
+					local.addAll(page.infos());
+				}
+				show(local, problem);
+			}
+		});
+	}
+
+	/** Runs something in the UI thread, unless the view has been closed. */
+	private void inUI(final Runnable runnable) {
+		final Display display = PlatformUI.getWorkbench().getDisplay();
+		if (display.isDisposed()) {
+			return;
+		}
+		display.asyncExec(new Runnable() {
+			public void run() {
+				if (!viewer.getControl().isDisposed()) {
+					runnable.run();
+				}
+			}
+		});
+	}
+
+	private void show(List<HistoryInfo> newInfos, String note) {
+		final Set<Integer> selected = versionsOf(((IStructuredSelection) viewer.getStructuredSelection()).toArray());
+		final Set<Integer> expanded = versionsOf(viewer.getExpandedElements());
+		infos = newInfos;
+		addBaseVersionTag();
 		resetProviders(infos);
 		viewer.setInput(infos);
+		viewer.setExpandedElements(infosOf(expanded).toArray());
+		viewer.setSelection(new StructuredSelection(infosOf(selected)));
+		setDescription(note);
+	}
+
+	private static Set<Integer> versionsOf(Object[] elements) {
+		final Set<Integer> result = new LinkedHashSet<Integer>();
+		for (final Object element : elements) {
+			if (element instanceof HistoryInfo) {
+				result.add(((HistoryInfo) element).getPrimarySpec().getIdentifier());
+			}
+		}
+		return result;
+	}
+
+	private List<HistoryInfo> infosOf(Set<Integer> versions) {
+		final List<HistoryInfo> result = new ArrayList<HistoryInfo>();
+		for (final HistoryInfo info : infos) {
+			if (versions.contains(info.getPrimarySpec().getIdentifier())) {
+				result.add(info);
+			}
+		}
+		return result;
 	}
 
 	/**
@@ -347,8 +466,9 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		viewer.refresh(historyInfo);
 	}
 
-	private void addBaseVersionTag(List<HistoryInfo> infos) {
-		final HistoryInfo historyInfo = getHistoryInfo(projectSpace.getBaseVersion());
+	private void addBaseVersionTag() {
+		final HistoryInfo historyInfo = projectSpace.getBaseVersion() == null ? null
+			: getHistoryInfo(projectSpace.getBaseVersion());
 		if (historyInfo != null) {
 			historyInfo.getTagSpecs().add(Versions.createTAG(
 				ESVersionSpec.BASE, ESVersionSpec.GLOBAL));
@@ -360,7 +480,7 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		expandAndCollapse.setImage(true);
 	}
 
-	private void setDescription() {
+	private void setDescription(String note) {
 		if (projectSpace == null) {
 			setContentDescription(Messages.HistoryBrowserView_NoSelection);
 			showNoProjectHint(true);
@@ -368,7 +488,10 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		}
 		String label = Messages.HistoryBrowserView_HistoryFor;
 		if (modelElement == projectSpace) {
-			label += projectSpace.getProjectName() + " [" + projectSpace.getBaseVersion().getBranch() + "]"; //$NON-NLS-1$ //$NON-NLS-2$
+			label += projectSpace.getProjectName();
+			if (projectSpace.getBaseVersion() != null) {
+				label += " [" + projectSpace.getBaseVersion().getBranch() + "]"; //$NON-NLS-1$ //$NON-NLS-2$
+			}
 		} else {
 			label += adapterFactoryLabelProvider.getText(modelElement);
 		}
@@ -376,121 +499,53 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 			label += MessageFormat.format(" [{0}]", //$NON-NLS-1$
 				MessageFormat.format(Messages.HistoryBrowserView_TaggedWithOnly, filteredTag));
 		}
+		if (note != null) {
+			label += " - " + note; //$NON-NLS-1$
+		}
 		showNoProjectHint(false);
 		setContentDescription(label);
 	}
 
-	private List<HistoryInfo> getHistoryInfos() {
-		final Shell shell = getViewSite().getShell();
-
-		final List<HistoryInfo> result = new AbstractEMFStoreUIController<List<HistoryInfo>>(shell, true,
-			false) {
-			@Override
-			public List<HistoryInfo> doRun(final IProgressMonitor monitor) throws ESException {
-				return new UnknownEMFStoreWorkloadCommand<List<HistoryInfo>>(monitor) {
-					@Override
-					public List<HistoryInfo> run(final IProgressMonitor monitor) throws ESException {
-						final List<HistoryInfo> historyInfosFromServer = getHistoryInfosFromServer(monitor);
-						return historyInfosFromServer;
-					}
-				}.execute(); // UnknownEMFStoreWorkloadCommand
-			}
-		}.execute(); // AbstractEMFStoreUIController
-
-		return result != null ? result : new ArrayList<HistoryInfo>();
-	}
-
-	private List<HistoryInfo> getHistoryInfosFromServer(final IProgressMonitor monitor)
-		throws ESException {
-
-		return new ServerCall<List<HistoryInfo>>(projectSpace) {
-			@Override
-			protected List<HistoryInfo> run() throws ESException {
-				monitor.beginTask(Messages.HistoryBrowserView_FetchingHistory, 100);
-				final List<HistoryInfo> historyInfos = getLocalChanges();
-				monitor.worked(10);
-				if (projectSpace != modelElement) {
-					final List<ESHistoryInfo> infos = modelElementQuery();
-					for (final ESHistoryInfo info : infos) {
-						historyInfos.add(((ESHistoryInfoImpl) info).toInternalAPI());
-					}
-				} else {
-					// TODO monitor
-					final List<ESHistoryInfo> infos = rangeQuery();
-					for (final ESHistoryInfo info : infos) {
-						historyInfos.add(((ESHistoryInfoImpl) info).toInternalAPI());
-					}
-				}
-				monitor.worked(90);
-				return historyInfos;
-			}
-
-		}.execute(); // ServerCall
-
-	}
-
-	private List<ESHistoryInfo> modelElementQuery() throws ESException {
-		final ModelElementQuery query = HistoryQueryBuilder.modelelementQuery(
-			centerVersion,
-			Arrays.asList(ModelUtil.getModelElementId(modelElement)),
-			UPPER_LIMIT,
-			LOWER_LIMIT,
-			showAllVersions,
-			!isLazyLoadingChanges);
-		// TODO: proivde util method
-		final ESHistoryQuery<ESModelElementQuery> api = query.toAPI();
-		final List<ESHistoryInfo> infos = projectSpace.toAPI().getHistoryInfos(api, new NullProgressMonitor());
-		return infos;
-	}
-
-	private List<ESHistoryInfo> rangeQuery() throws ESException {
-		final RangeQuery<?> rangeQuery = HistoryQueryBuilder
-			.rangeQuery(
-				centerVersion,
-				UPPER_LIMIT,
-				LOWER_LIMIT,
-				showAllVersions, true, true, !isLazyLoadingChanges);
-		final List<ESHistoryInfo> infos = projectSpace.toAPI().getHistoryInfos(
-			rangeQuery.toAPI(),
-			new NullProgressMonitor());
-		return infos;
-	}
-
+	/** @return an entry with the changes that weren't sent to the server; empty if there are none */
 	private List<HistoryInfo> getLocalChanges() {
-
-		final ArrayList<HistoryInfo> revisions = new ArrayList<HistoryInfo>();
-		if (projectSpace != null) {
-			// TODO: add a feature "hide local revision"
-			final HistoryInfo localHistoryInfo = VersioningFactory.eINSTANCE.createHistoryInfo();
-			final AbstractChangePackage changePackage = projectSpace.getLocalChangePackage(false);
-			// filter for modelelement, do additional sanity check as the
-			// project space could've been also selected
-			if (modelElement != null && projectSpace.getProject().contains(modelElement)) {
-				final Set<AbstractOperation> operationsToRemove = new LinkedHashSet<AbstractOperation>();
-				final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
-				try {
-					for (final AbstractOperation operation : operations.iterable()) {
-
-						if (!operation.getAllInvolvedModelElements().contains(
-							ModelUtil.getProject(modelElement).getModelElementId(modelElement))) {
-							operationsToRemove.add(operation);
-						}
-					}
-				} finally {
-					operations.close();
-				}
-				// TODO: LCP - bummer..
-				// changePackage.getOperations().removeAll(operationsToRemove);
-			}
-			// TODO: LCP
-			// localHistoryInfo.setChangePackage(changePackage);
-			final PrimaryVersionSpec versionSpec = VersioningFactory.eINSTANCE.createPrimaryVersionSpec();
-			versionSpec.setIdentifier(-1);
-			localHistoryInfo.setPrimarySpec(versionSpec);
-			localHistoryInfo.setPreviousSpec(ModelUtil.clone(projectSpace.getBaseVersion()));
-			revisions.add(localHistoryInfo);
+		final List<HistoryInfo> result = new ArrayList<HistoryInfo>();
+		final AbstractChangePackage local = projectSpace.getLocalChangePackage(false);
+		if (local == null || local.isEmpty()) {
+			return result;
 		}
-		return revisions;
+		// a copy, because the recorder goes on adding to the original
+		final ChangePackage changes = VersioningFactory.eINSTANCE.createChangePackage();
+		int count = 0;
+		final ESCloseableIterable<AbstractOperation> operations = local.operations();
+		try {
+			for (final AbstractOperation operation : operations.iterable()) {
+				if (modelElementId == null || operation.getAllInvolvedModelElements().contains(modelElementId)) {
+					count++;
+					if (count <= MAX_LOCAL_CHANGES) {
+						changes.add(ModelUtil.clone(operation));
+					}
+				}
+			}
+		} finally {
+			operations.close();
+		}
+		if (count == 0) {
+			return result;
+		}
+		final HistoryInfo info = VersioningFactory.eINSTANCE.createHistoryInfo();
+		info.setChangePackage(changes);
+		final PrimaryVersionSpec versionSpec = VersioningFactory.eINSTANCE.createPrimaryVersionSpec();
+		versionSpec.setIdentifier(-1);
+		info.setPrimarySpec(versionSpec);
+		if (projectSpace.getBaseVersion() != null) {
+			info.setPreviousSpec(ModelUtil.clone(projectSpace.getBaseVersion()));
+		}
+		final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
+		message.setMessage(MessageFormat.format(count <= MAX_LOCAL_CHANGES ? Messages.HistoryBrowserView_NotSent
+			: Messages.HistoryBrowserView_NotSentShortened, count, MAX_LOCAL_CHANGES));
+		info.setLogMessage(message);
+		result.add(info);
+		return result;
 	}
 
 	private void resetProviders(List<HistoryInfo> infos) {
@@ -502,8 +557,10 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 			}
 		}
 
-		final ChangePackageVisualizationHelper newHelper = new ChangePackageVisualizationHelper(
-			new ModelElementIdToEObjectMappingImpl(projectSpace.getProject(), cps));
+		final ModelElementIdToEObjectMappingImpl mapping = new ModelElementIdToEObjectMappingImpl(
+			projectSpace.getProject(), cps);
+		final ChangePackageVisualizationHelper newHelper = new ChangePackageVisualizationHelper(mapping);
+		contentProvider.setIdToEObjectMapping(mapping);
 		changeLabel.setProject(projectSpace.getProject());
 		changeLabel.setChangePackageVisualizationHelper(newHelper);
 		commitLabel.setProject(projectSpace.getProject());
@@ -530,11 +587,14 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 				projectSpace = null;
 			}
 			modelElement = input;
-
+			modelElementId = input == null || input == projectSpace ? null : ModelUtil.getModelElementId(input);
 			showAll(true);
-			setCenterVersion();
+			showNewest = true;
+			centerVersion = projectSpace == null ? null : projectSpace.getBaseVersion();
+			watchServer();
 			refresh();
 		} catch (final ESException e) {
+			WorkspaceUtil.logException(e.getMessage(), e);
 		}
 	}
 
@@ -544,7 +604,7 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 	 * @param localProject the project to show the history for.
 	 */
 	public void setInput(ESLocalProject localProject) {
-		setInput((EObject) localProject);
+		setInput((EObject) ((ESLocalProjectImpl) localProject).toInternalAPI());
 	}
 
 	private void showAll(boolean show) {
@@ -552,12 +612,127 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		showAllBranches.setChecked(show);
 	}
 
-	private void setCenterVersion() {
-		if (projectSpace != null) {
-			centerVersion = projectSpace.getBaseVersion();
-		} else {
-			centerVersion = null;
+	/** Shows new versions as soon as the server has them. */
+	private void watchServer() {
+		if (watch != null) {
+			watch.close();
+			watch = null;
 		}
+		if (projectSpace == null || !projectSpace.isShared()) {
+			return;
+		}
+		watch = projectSpace.toAPI().watch(new ESServerChangeListener() {
+			public void newVersion(ESLocalProject project, ESPrimaryVersionSpec version, String author) {
+				inUI(new Runnable() {
+					public void run() {
+						if (project.equals(shownProject()) && showNewest) {
+							load();
+						}
+					}
+				});
+			}
+		});
+	}
+
+	private ESLocalProject shownProject() {
+		return projectSpace == null ? null : projectSpace.toAPI();
+	}
+
+	/** The server doesn't tell a client about its own commits, and an update moves the base version. */
+	private void initOwnVersionsObserver() {
+		ownVersionsObserver = new OwnVersionsObserver();
+		ESWorkspaceProviderImpl.getObserverBus().register(ownVersionsObserver);
+	}
+
+	/** Shows what this client committed or received. */
+	private final class OwnVersionsObserver implements ESCommitObserver, ESUpdateObserver, ESShareObserver {
+
+		private void changed(final ESLocalProject project) {
+			inUI(new Runnable() {
+				public void run() {
+					if (project.equals(shownProject())) {
+						if (watch == null) {
+							watchServer();
+						}
+						load();
+					}
+				}
+			});
+		}
+
+		public boolean inspectChanges(ESLocalProject project, ESChangePackage changePackage,
+			IProgressMonitor monitor) {
+			return true;
+		}
+
+		public void commitCompleted(ESLocalProject project, ESPrimaryVersionSpec newRevision,
+			IProgressMonitor monitor) {
+			changed(project);
+		}
+
+		public boolean inspectChanges(ESLocalProject project, List<ESChangePackage> changePackages,
+			IProgressMonitor monitor) {
+			return true;
+		}
+
+		public void updateCompleted(ESLocalProject project, IProgressMonitor monitor) {
+			changed(project);
+		}
+
+		public void shareDone(ESLocalProject localProject) {
+			changed(localProject);
+		}
+	}
+
+	private void initSelectionListener() {
+		selectionListener = new ISelectionListener() {
+			private EObject latest;
+
+			public void selectionChanged(IWorkbenchPart part, ISelection selection) {
+				if (!isLinkedWithNavigator || part == HistoryBrowserView.this) {
+					return;
+				}
+				latest = historyOf(selection);
+				if (latest == null) {
+					return;
+				}
+				final EObject selected = latest;
+				getSite().getShell().getDisplay().timerExec(SELECTION_DELAY_MS, new Runnable() {
+					public void run() {
+						if (selected == latest && selected != modelElement && !viewer.getControl().isDisposed()) {
+							setInput(selected);
+						}
+					}
+				});
+			}
+		};
+		getSite().getPage().addSelectionListener(selectionListener);
+	}
+
+	/** @return the selected project or element, or {@code null} if nothing is selected that has a history */
+	private static EObject historyOf(ISelection selection) {
+		if (!(selection instanceof IStructuredSelection) || ((IStructuredSelection) selection).size() != 1) {
+			return null;
+		}
+		final Object selected = ((IStructuredSelection) selection).getFirstElement();
+		if (selected instanceof ESLocalProjectImpl) {
+			return ((ESLocalProjectImpl) selected).toInternalAPI();
+		}
+		if (selected instanceof ProjectSpace) {
+			return (ProjectSpace) selected;
+		}
+		if (!(selected instanceof EObject)) {
+			return null;
+		}
+		final EObject element = (EObject) selected;
+		final Project project = ModelUtil.getProject(element);
+		if (project == null || !(project.eContainer() instanceof ProjectSpace)) {
+			return null;
+		}
+		if (element == project) {
+			return project.eContainer();
+		}
+		return project.contains(element) ? element : null;
 	}
 
 	private void showNoProjectHint(boolean b) {
@@ -619,6 +794,18 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		if (deleteProjectSpaceObserver != null) {
 			ESWorkspaceProviderImpl.getObserverBus().unregister(deleteProjectSpaceObserver);
 		}
+		if (ownVersionsObserver != null) {
+			ESWorkspaceProviderImpl.getObserverBus().unregister(ownVersionsObserver);
+		}
+		if (selectionListener != null) {
+			getSite().getPage().removeSelectionListener(selectionListener);
+		}
+		if (watch != null) {
+			watch.close();
+		}
+		if (loadJob != null) {
+			loadJob.cancel();
+		}
 		adapterFactoryLabelProvider.dispose();
 		changeLabel.dispose();
 		commitLabel.dispose();
@@ -668,8 +855,7 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		final Action prev = new Action() {
 			@Override
 			public void run() {
-				centerVersion = prevNextCenter(false);
-				refresh();
+				page(false);
 			}
 
 		};
@@ -680,14 +866,27 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		final Action next = new Action() {
 			@Override
 			public void run() {
-				centerVersion = prevNextCenter(true);
-				refresh();
+				page(true);
 			}
 
 		};
 		next.setImageDescriptor(Activator.getImageDescriptor("/icons/next.png")); //$NON-NLS-1$
 		next.setToolTipText(Messages.HistoryBrowserView_NextItems);
 		menuManager.add(next);
+	}
+
+	private void page(boolean newer) {
+		if (projectSpace == null || centerVersion == null) {
+			return;
+		}
+		final PrimaryVersionSpec next = prevNextCenter(newer);
+		if (next == null) {
+			return;
+		}
+		// the page below an element's versions can't be centered, and at the newest version follow what comes
+		showNewest = newer && (modelElementId != null || showNewest || next.equals(centerVersion));
+		centerVersion = next;
+		refresh();
 	}
 
 	private PrimaryVersionSpec prevNextCenter(boolean next) {
@@ -767,19 +966,20 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 	}
 
 	private void addLinkWithNavigatorAction(IToolBarManager menuManager) {
-		isUnlinkedFromNavigator = Activator.getDefault().getDialogSettings().getBoolean("LinkWithNavigator"); //$NON-NLS-1$
+		// not the key of the older button, which did nothing
+		isLinkedWithNavigator = Activator.getDefault().getDialogSettings().getBoolean(LINKED);
 		final Action linkWithNavigator = new Action(Messages.HistoryBrowserView_LinkWithNavigator, SWT.TOGGLE) {
 
 			@Override
 			public void run() {
-				Activator.getDefault().getDialogSettings().put("LinkWithNavigator", !isChecked()); //$NON-NLS-1$
-				isUnlinkedFromNavigator = !isChecked();
+				isLinkedWithNavigator = isChecked();
+				Activator.getDefault().getDialogSettings().put(LINKED, isLinkedWithNavigator);
 			}
 
 		};
 		linkWithNavigator.setImageDescriptor(Activator.getImageDescriptor("icons/link_with_editor.gif")); //$NON-NLS-1$
 		linkWithNavigator.setToolTipText("Link with Navigator"); //$NON-NLS-1$
-		linkWithNavigator.setChecked(!isUnlinkedFromNavigator);
+		linkWithNavigator.setChecked(isLinkedWithNavigator);
 		menuManager.add(linkWithNavigator);
 	}
 
@@ -811,6 +1011,9 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 						null);
 					if (inputDialog.open() == Window.OK) {
 						filteredTag = inputDialog.getValue();
+						// its version may be on another page
+						goTo(filteredTag);
+						return;
 					} else {
 						filterTagAction.setChecked(false);
 					}
@@ -837,14 +1040,7 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 					StringUtils.EMPTY,
 					null);
 				if (inputDialog.open() == Window.OK) {
-					if (projectSpace != null) {
-						final PrimaryVersionSpec versionSpec = resolveVersion(inputDialog.getValue());
-						if (versionSpec != null) {
-							showAll(true);
-							centerVersion = versionSpec;
-							refresh();
-						}
-					}
+					goTo(inputDialog.getValue());
 				}
 			}
 
@@ -852,6 +1048,20 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 		jumpTo.setImageDescriptor(Activator.getImageDescriptor("/icons/magnifier.png")); //$NON-NLS-1$
 		jumpTo.setToolTipText(Messages.HistoryBrowserView_GoToRevisionToolTip);
 		menuManager.add(jumpTo);
+	}
+
+	/** Shows the versions around one that is given by its number or by a tag. */
+	private void goTo(String versionOrTag) {
+		if (projectSpace == null || !projectSpace.isShared()) {
+			return;
+		}
+		final PrimaryVersionSpec versionSpec = resolveVersion(versionOrTag.trim());
+		if (versionSpec != null) {
+			showAll(true);
+			showNewest = false;
+			centerVersion = versionSpec;
+		}
+		refresh();
 	}
 
 	private PrimaryVersionSpec resolveVersion(final String value) {
@@ -862,14 +1072,13 @@ public class HistoryBrowserView extends ViewPart implements ProjectSpaceContaine
 					@Override
 					public PrimaryVersionSpec run(IProgressMonitor monitor) throws ESException {
 						try {
-							return projectSpace.resolveVersionSpec(Versions.createPRIMARY(
-								VersionSpec.GLOBAL, Integer.parseInt(value)), new NullProgressMonitor());
-						} catch (final ESException e) {
-							EMFStoreMessageDialog.showExceptionDialog(
-								Messages.HistoryBrowserView_VersionDoesNotExist, e);
-						} catch (final NumberFormatException e) {
-							MessageDialog.openError(getSite().getShell(), Messages.HistoryBrowserView_Error,
-								Messages.HistoryBrowserView_NumericValueExpected);
+							return projectSpace.resolveVersionSpec(value.matches("\\d{1,9}") //$NON-NLS-1$
+								? Versions.createPRIMARY(VersionSpec.GLOBAL, Integer.parseInt(value))
+								: Versions.createTAG(value, projectSpace.getBaseVersion().getBranch()),
+								new NullProgressMonitor());
+						} catch (final InvalidVersionSpecException e) {
+							MessageDialog.openInformation(getSite().getShell(), Messages.HistoryBrowserView_GoToRevision,
+								MessageFormat.format(Messages.HistoryBrowserView_VersionDoesNotExist, value));
 						}
 						return null;
 					}

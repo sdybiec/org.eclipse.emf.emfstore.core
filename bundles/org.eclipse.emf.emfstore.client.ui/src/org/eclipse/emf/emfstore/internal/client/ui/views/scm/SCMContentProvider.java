@@ -20,6 +20,7 @@ import java.util.Map;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
+import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.emf.emfstore.internal.client.ui.views.changes.ChangePackageVisualizationHelper;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
@@ -46,6 +47,23 @@ public class SCMContentProvider extends AdapterFactoryContentProvider {
 	private final Map<ChangePackage, List<Object>> changePackageToNonFilteredMapping;
 	private ModelElementIdToEObjectMapping idToEObjectMapping;
 	private ProxyInitializer proxyInitializer;
+
+	/**
+	 * Sets what finds the elements that changes are about. Without it, the class filter doesn't work.
+	 *
+	 * @param idToEObjectMapping finds elements by their ids
+	 */
+	public void setIdToEObjectMapping(ModelElementIdToEObjectMapping idToEObjectMapping) {
+		this.idToEObjectMapping = idToEObjectMapping;
+	}
+
+	@Override
+	public void inputChanged(Viewer viewer, Object oldInput, Object newInput) {
+		// don't keep the changes that were shown before
+		changePackageToFilteredMapping.clear();
+		changePackageToNonFilteredMapping.clear();
+		super.inputChanged(viewer, oldInput, newInput);
+	}
 
 	/**
 	 * Default constructor.

@@ -272,7 +272,8 @@ final class HistoryTrimmer {
 	/* a damaged history has to be trimmable too, but only if the administrator insists */
 	private static Project getState(Version version, boolean force) throws ESException {
 		try {
-			return ProjectSubInterfaceImpl.getProjectFromVersion(version);
+			// a copy, because it is going to be saved
+			return ModelUtil.clone(ProjectSubInterfaceImpl.getProjectFromVersion(version));
 		} catch (final ESException ex) {
 			if (!force) {
 				throw ex;

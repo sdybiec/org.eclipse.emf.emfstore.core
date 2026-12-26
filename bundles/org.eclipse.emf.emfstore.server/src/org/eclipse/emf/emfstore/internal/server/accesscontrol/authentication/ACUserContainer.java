@@ -28,6 +28,7 @@ public class ACUserContainer {
 	private final ACUser acUser;
 	// private long firstActive;
 	private volatile long lastActive;
+	private static final ThreadLocal<Boolean> CHECKING = new ThreadLocal<Boolean>();
 
 	/**
 	 * Constructor.
@@ -83,7 +84,22 @@ public class ACUserContainer {
 	 * Update timestamp when user was last active.
 	 */
 	public void active() {
-		lastActive = System.currentTimeMillis();
+		if (CHECKING.get() == null) {
+			lastActive = System.currentTimeMillis();
+		}
+	}
+
+	/**
+	 * Determines whether what the current thread does with a session counts as activity of its user.
+	 *
+	 * @param counts <code>false</code> if the server only checks the session
+	 */
+	public static void setCountsAsActivity(boolean counts) {
+		if (counts) {
+			CHECKING.remove();
+		} else {
+			CHECKING.set(Boolean.TRUE);
+		}
 	}
 
 	/**

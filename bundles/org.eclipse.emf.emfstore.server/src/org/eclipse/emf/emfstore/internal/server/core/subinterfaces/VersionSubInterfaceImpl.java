@@ -29,6 +29,7 @@ import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
+import org.eclipse.emf.emfstore.internal.server.connection.http.ProjectEvents;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.helper.ResourceHelper;
@@ -348,6 +349,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 		final PrimaryVersionSpec result = internalCreateVersion(projectId, baseVersionSpec, changePackage, targetBranch,
 			sourceVersion, logMessage, user);
+		ProjectEvents.getInstance().versionCreated(projectId, result, user.getName());
 
 		ModelUtil.logProjectDetails("Creating version on server... done", user.getName(), //$NON-NLS-1$
 			projectHistory.getProjectName(), projectHistory.getProjectId().getId(),

@@ -14,22 +14,15 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
-import org.apache.commons.io.FileUtils;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESServer;
-import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Add;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
@@ -37,149 +30,34 @@ import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.internal.admin.AdminClient;
 import org.eclipse.emf.emfstore.internal.admin.Json;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AdminConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpAdminConnectionManager;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
-import org.eclipse.emf.emfstore.internal.common.CommonUtil;
-import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
-import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
-import org.eclipse.emf.emfstore.server.exceptions.ESException;
-import org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
-import org.eclipse.swtbot.swt.finder.results.VoidResult;
-import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTable;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotToolbarButton;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem;
-import org.eclipse.ui.PartInitException;
-import org.eclipse.ui.PlatformUI;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 /** The views of servers and of their administration, against a server that is reached over HTTPS. */
-public class ServerViewsTest {
+public class ServerViewsTest extends AbstractServerViewTest {
 
 	private static final String SERVERS = "org.eclipse.emf.emfstore.client.ui.views.RepositoryView";
 	private static final String ADMINISTRATION = "org.eclipse.emf.emfstore.client.ui.admin.ServerAdministrationView";
-	private static final int TIMEOUT = 20000;
 
-	private final SWTWorkbenchBot bot = new SWTWorkbenchBot();
-	private ConnectionManager oldConnection;
-	private AdminConnectionManager oldAdminConnection;
-	private ESServer server;
-	private ESUsersession session;
-
-	private static Path home() {
-		return new File(ServerConfiguration.getServerHome()).toPath();
-	}
-
-	private static File passwordFile() {
-		return new File(ServerConfiguration.getConfDirectory(), "initial-super-user-password.txt");
-	}
-
-	private static void deleteServer() throws IOException {
-		assertTrue(CommonUtil.isTesting());
-		new File(ServerConfiguration.getServerKeyStorePath()).delete();
-		ServerKeyStoreManager.getCertificateFile().delete();
-		new File(ServerConfiguration.getConfFile()).delete();
-		passwordFile().delete();
-		final File[] files = home().toFile().listFiles();
-		for (final File file : files == null ? new File[0] : files) {
-			if (file.getName().startsWith("project-") || file.getName().startsWith("storage.uss")
-				|| "audit".equals(file.getName()) || "backups".equals(file.getName())) {
-				FileUtils.forceDelete(file);
-			}
-		}
-		ServerConfiguration.setProperties(new Properties(), false);
-		ServerKeyStoreManager.getInstance().unloadKeyStore();
-	}
-
-	/** Starts a new server with an administration interface, and shares a project. */
+	/** Opens the view. */
 	@Before
-	public void before() throws Exception {
-		CommonUtil.setTesting(true);
-		ServerUtil.stopServer();
-		deleteServer();
-		System.setProperty(ServerConfiguration.ADMIN_PORT, "0");
-		final ESWorkspaceProviderImpl workspace = ESWorkspaceProviderImpl.getInstance();
-		oldConnection = workspace.getConnectionManager();
-		oldAdminConnection = workspace.getAdminConnectionManager();
-		workspace.setConnectionManager(new HttpConnectionManager());
-		workspace.setAdminConnectionManager(new HttpAdminConnectionManager());
-		server = ESServer.FACTORY.createAndStartLocalServer();
-		server.setName("Test server");
-		session = server.login(ServerUtil.superUser(),
-			new String(Files.readAllBytes(passwordFile().toPath()), StandardCharsets.US_ASCII).trim());
-		ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("Shared")
-			.shareProject(session, new NullProgressMonitor());
+	public void openView() {
 		showView(SERVERS);
 	}
 
-	/** Leaves nothing for other tests. */
+	/** The view remembers the address. */
 	@After
-	public void after() throws Exception {
-		bot.viewById(SERVERS).close();
-		for (final SWTBotView view : bot.views()) {
-			if (ADMINISTRATION.equals(view.getReference().getId())) {
-				view.close();
-			}
-		}
-		for (final ESLocalProject project : new ArrayList<ESLocalProject>(
-			ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects())) {
-			project.delete(new NullProgressMonitor());
-		}
-		try {
-			session.logout();
-		} catch (final ESException ex) {
-			// the test ended the session or the server
-			assertFalse(ex.toString(), ex.getMessage().isEmpty());
-		}
-		ESWorkspaceProvider.INSTANCE.getWorkspace().removeServer(server);
-		ESWorkspaceProviderImpl.getInstance().setConnectionManager(oldConnection);
-		ESWorkspaceProviderImpl.getInstance().setAdminConnectionManager(oldAdminConnection);
-		ServerUtil.stopServer();
-		System.clearProperty(ServerConfiguration.ADMIN_PORT);
-		deleteServer();
-		// the view remembers the address
+	public void forgetAddress() throws Exception {
 		InstanceScope.INSTANCE.getNode("org.eclipse.emf.emfstore.client.ui.admin").node("addresses").clear();
-	}
-
-	private static void showView(final String id) {
-		UIThreadRunnable.syncExec(new VoidResult() {
-			public void run() {
-				try {
-					PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().showView(id);
-				} catch (final PartInitException ex) {
-					throw new IllegalStateException(ex);
-				}
-			}
-		});
-	}
-
-	/** Something that is true sooner or later. */
-	private interface Expectation {
-		boolean isMet() throws Exception;
-	}
-
-	private void await(final String what, final Expectation expectation) {
-		bot.waitUntil(new DefaultCondition() {
-			// BEGIN SUPRESS CATCH EXCEPTION
-			public boolean test() throws Exception {
-				return expectation.isMet();
-			}
-			// END SUPRESS CATCH EXCEPTION
-
-			public String getFailureMessage() {
-				return what;
-			}
-		}, TIMEOUT);
 	}
 
 	// ---- the servers

@@ -13,6 +13,7 @@ package org.eclipse.emf.emfstore.internal.client.ui.handlers;
 
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESRemoteProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.ui.controller.UICheckoutController;
+import org.eclipse.emf.emfstore.internal.client.ui.dialogs.EMFStoreMessageDialog;
 import org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview.HistoryBrowserView;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo;
@@ -54,7 +55,8 @@ public class CheckoutRevisionHandler extends AbstractEMFStoreHandler {
 		try {
 			remoteProject = view.getProjectSpace().toAPI().getRemoteProject();
 		} catch (final ESException e) {
-			// TODO: OTS
+			EMFStoreMessageDialog.showExceptionDialog(getShell(), e);
+			return;
 		}
 
 		new UICheckoutController(getShell(), versionSpec.toAPI(), remoteProject).execute();

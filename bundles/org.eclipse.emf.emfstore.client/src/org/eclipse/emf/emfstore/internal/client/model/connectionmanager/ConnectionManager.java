@@ -11,10 +11,13 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.connectionmanager;
 
+import java.io.IOException;
+
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.server.EMFStore;
 import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
 import org.eclipse.emf.emfstore.internal.server.model.ClientVersionInfo;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
@@ -73,6 +76,20 @@ public interface ConnectionManager extends EMFStore {
 	 * @throws ESException in case of failure on server
 	 */
 	void logout(SessionId sessionId) throws ESException;
+
+	/**
+	 * Lets the server send the events of a project. This needs a connection of its own until the stream is closed.
+	 *
+	 * @param sessionId the session
+	 * @param projectId the project
+	 * @return the open stream
+	 * @throws ESException if the session has no connection
+	 * @throws IOException if the server refuses or can't be reached, a {@link ProjectEventStream.NotOfferedException} if
+	 *             it doesn't offer events
+	 */
+	default ProjectEventStream openEvents(SessionId sessionId, ProjectId projectId) throws ESException, IOException {
+		throw new ProjectEventStream.NotOfferedException("This connection has no events"); //$NON-NLS-1$
+	}
 
 	/**
 	 * Checks whether session id is logged in.

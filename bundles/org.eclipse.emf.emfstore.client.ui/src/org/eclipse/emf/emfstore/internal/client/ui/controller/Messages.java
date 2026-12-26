@@ -24,6 +24,8 @@ public final class Messages extends NLS {
 	public static String AbstractEMFStoreUIController_Error;
 	public static String AbstractEMFStoreUIController_No;
 	public static String AbstractEMFStoreUIController_Yes;
+	public static String UISaveRevisionController_Failed;
+	public static String UISaveRevisionController_Title;
 	public static String UIAddTagController_EmptyTagName_Message;
 	public static String UIAddTagController_EmptyTagName_Title;
 	public static String UIAddTagController_ErrorReason;
