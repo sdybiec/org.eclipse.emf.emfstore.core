@@ -274,7 +274,7 @@ public class MigrationTest {
 		assertEquals(before.keySet(), content(home().toPath()).keySet());
 		assertEquals("the backup and no copies", 1, backups.toFile().list().length);
 		final Path restored = backups.resolve("restored");
-		BackupArchive.restore(backups.resolve(backups.toFile().list()[0]), restored);
+		BackupArchive.restore(backups.resolve(backups.toFile().list()[0]), restored, null);
 		assertEquals(before, content(restored));
 
 		start();

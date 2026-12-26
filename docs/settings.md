@@ -42,7 +42,7 @@ point `org.eclipse.emf.emfstore.client.changeRecordingOptions`; if both are set,
 
 ## Server
 
-Set these in `conf/es.properties`. The file that a new server creates explains the older options, such as LDAP and the
+Set these in `conf/es.properties` or with [environment variables](administration.md#settings-from-environment-variables). The file that a new server creates explains the older options, such as LDAP and the
 rights of project administrators.
 
 | Name | Default | Meaning |
@@ -62,6 +62,9 @@ rights of project administrators.
 | `emfstore.admin.address` | `127.0.0.1` | The address it listens on. `0.0.0.0` lets other machines in. |
 | `emfstore.admin.operators` | none | Users, separated by commas, who may operate the server but not change users. |
 | `emfstore.admin.backup.folder` | `backups` in the server's folder | Where backups are stored. |
+| `emfstore.admin.backup.time` | none | When the server makes a [backup](administration.md#backup-and-restore) every day, such as `02:15`. Several times are separated by commas. |
+| `emfstore.admin.backup.keep` | `14` | How many backups stay when the server makes one by itself. |
+| `emfstore.admin.backup.password` | none | Encrypts backups. [Without it they can't be read](administration.md#encrypted-backups). |
 | `emfstore.trash.keepDays` | `30` | How many days a deleted project can be [restored](administration.md#deleted-projects). `0` deletes projects at once; what a restore replaces is kept until you purge it. |
 | `emfstore.disk.minFree` | `100` | With less free space, in megabytes, the server [refuses changes](administration.md#a-full-disk). `0` turns that off. |
 | `emfstore.shutdown.wait` | `5000` | How many milliseconds a server that is told to stop waits for running changes. |

@@ -18,6 +18,7 @@ import org.eclipse.osgi.util.NLS;
 public final class Messages extends NLS {
 	private static final String BUNDLE_NAME = "org.eclipse.emf.emfstore.internal.client.ui.admin.messages"; //$NON-NLS-1$
 	public static String Status_acceptsChanges;
+	public static String Status_backupProblem;
 	public static String Status_certificateExpires;
 	public static String Status_changesRunning;
 	public static String Status_diskFreeBytes;
@@ -28,6 +29,7 @@ public final class Messages extends NLS {
 	public static String Status_maintenance;
 	public static String Status_memoryMaxBytes;
 	public static String Status_memoryUsedBytes;
+	public static String Status_nextBackup;
 	public static String Status_passwords;
 	public static String Status_projects;
 	public static String Status_sessions;

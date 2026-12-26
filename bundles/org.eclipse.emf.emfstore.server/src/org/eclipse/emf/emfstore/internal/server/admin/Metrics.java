@@ -59,6 +59,10 @@ final class Metrics {
 			metrics.gauge("last_backup_timestamp_seconds", "When the latest backup was made", //$NON-NLS-1$ //$NON-NLS-2$
 				latest.getEpochSecond());
 		}
+		if (BackupSchedule.getNext() != null) {
+			metrics.gauge("backup_failed", "1 if the last planned backup failed", //$NON-NLS-1$ //$NON-NLS-2$
+				BackupSchedule.getProblem() == null ? 0 : 1);
+		}
 		try {
 			if (ServerKeyStoreManager.getInstance().getServerCertificate() instanceof X509Certificate certificate) {
 				metrics.gauge("certificate_expiry_timestamp_seconds", "When the server's certificate expires", //$NON-NLS-1$ //$NON-NLS-2$

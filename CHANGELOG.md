@@ -11,6 +11,14 @@
   [The server's certificate](docs/administration.md#the-servers-certificate). The monitoring shows when it expires.
 - `passwords-import` moves passwords from the password file into the server's data. See
   [Passwords](docs/administration.md#passwords).
+- The server makes backups by itself at set times, and can encrypt them. See
+  [Backup and restore](docs/administration.md#backup-and-restore).
+- Every setting of the server can come from an environment variable or from a file that one names. See
+  [Settings from environment variables](docs/administration.md#settings-from-environment-variables).
+- A container image of the server, `ghcr.io/sdybiec/emfstore-server`. See
+  [In a container](docs/administration.md#in-a-container).
+- The command `diagnose` collects logs, settings without passwords and the server's status in one file. See
+  [Diagnosis](docs/administration.md#diagnosis).
 
 ### Changed
 

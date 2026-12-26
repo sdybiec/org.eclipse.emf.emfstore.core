@@ -291,6 +291,15 @@ public final class ServerConfiguration {
 	/** The folder for backups; <code>backups</code> in the server's folder if it is not set. */
 	public static final String ADMIN_BACKUP_FOLDER = "emfstore.admin.backup.folder"; //$NON-NLS-1$
 
+	/** When the server backs itself up every day, such as <code>02:15</code>, or several times separated by commas. */
+	public static final String ADMIN_BACKUP_TIME = "emfstore.admin.backup.time"; //$NON-NLS-1$
+
+	/** How many backups the server keeps when it makes one by itself. */
+	public static final String ADMIN_BACKUP_KEEP = "emfstore.admin.backup.keep"; //$NON-NLS-1$
+
+	/** The password that new backups are encrypted with. */
+	public static final String ADMIN_BACKUP_PASSWORD = "emfstore.admin.backup.password"; //$NON-NLS-1$
+
 	/** How many days a deleted project stays in the trash; 0 if it is deleted at once. */
 	public static final String TRASH_KEEP_DAYS = "emfstore.trash.keepDays"; //$NON-NLS-1$
 

@@ -21,6 +21,7 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.emfstore.internal.admin.Json;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.AdminEmfStore;
+import org.eclipse.emf.emfstore.internal.server.EnvironmentSettings;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.DisabledUsers;
@@ -273,6 +274,12 @@ final class AdminUsers {
 		if (!ESAuthenticationControlType.spfv.name().equals(AdminOperations.getPolicy())) {
 			throw new AdminException(CONFLICT, "This server doesn't read passwords from a file: " //$NON-NLS-1$
 				+ ServerConfiguration.AUTHENTICATION_POLICY + " is " + AdminOperations.getPolicy() + '.'); //$NON-NLS-1$
+		}
+		final String variable = EnvironmentSettings.getVariable(ServerConfiguration.AUTHENTICATION_POLICY);
+		if (variable != null) {
+			throw new AdminException(CONFLICT, "The environment variable " + variable //$NON-NLS-1$
+				+ " says where passwords are. Put this setting into es.properties instead, restart the server, and try" //$NON-NLS-1$
+				+ " again."); //$NON-NLS-1$
 		}
 		final String file = ServerConfiguration.getProperties().getProperty(
 			ServerConfiguration.AUTHENTICATION_SPFV_FILEPATH, ServerConfiguration.getDefaultSPFVFilePath());

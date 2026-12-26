@@ -54,6 +54,7 @@ import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.admin.AdminServer;
+import org.eclipse.emf.emfstore.internal.server.admin.BackupSchedule;
 import org.eclipse.emf.emfstore.internal.server.admin.Backups;
 import org.eclipse.emf.emfstore.internal.server.admin.AuditLog;
 import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
@@ -220,6 +221,13 @@ public class EMFStoreController implements IApplication, Runnable {
 		final AuditLog audit = new AuditLog(Path.of(ServerConfiguration.getServerHome()));
 		ServerCalls.getInstance().reset(accessControl, serverSpace, EMFStoreImpl.getLeases(emfStore), audit);
 		connectionHandlers = initConnectionHandlers();
+		final Path home = Path.of(ServerConfiguration.getServerHome());
+		try {
+			BackupSchedule.start(new Backups(home, Backups.getFolder(home), serverSpace), audit);
+		} catch (final IOException ex) {
+			// running without the backups that somebody relies on would be worse
+			throw new FatalESException(ex.getMessage(), ex);
+		}
 		adminServer = AdminServer.start(this, adminEmfStore, EMFStoreImpl.getLeases(emfStore), audit);
 
 		handlePostStartupListener();
@@ -662,7 +670,9 @@ public class EMFStoreController implements IApplication, Runnable {
 	/* Whoever puts a password file into the folder of a new server expects it to be used. */
 	private static void usePreparedPasswordFile() {
 		final File passwords = new File(ServerConfiguration.getDefaultSPFVFilePath());
-		if (!passwords.exists() || !ESAuthenticationControlType.model.name().equals(
+		if (!passwords.exists()
+			|| EnvironmentSettings.getVariable(ServerConfiguration.AUTHENTICATION_POLICY) != null
+			|| !ESAuthenticationControlType.model.name().equals(
 			ServerConfiguration.getProperties().getProperty(ServerConfiguration.AUTHENTICATION_POLICY))) {
 			return;
 		}
@@ -675,7 +685,7 @@ public class EMFStoreController implements IApplication, Runnable {
 		}
 	}
 
-	private Properties initProperties() {
+	private Properties initProperties() throws FatalESException {
 		final File propertyFile = new File(ServerConfiguration.getConfFile());
 		final Properties properties = new Properties();
 		FileInputStream fis = null;
@@ -695,6 +705,22 @@ public class EMFStoreController implements IApplication, Runnable {
 			} catch (final IOException e) {
 				ModelUtil.logWarning(Messages.EMFStoreController_Closing_Of_Properties_File_Failed, e);
 			}
+		}
+
+		try {
+			EnvironmentSettings.apply(System.getenv(), properties);
+		} catch (final IOException ex) {
+			throw new FatalESException(ex.getMessage(), ex);
+		}
+		// the variable stays set, but the password is new only once
+		final String password = properties.getProperty(ServerConfiguration.SUPER_USER_PASSWORD);
+		if (EnvironmentSettings.getVariable(ServerConfiguration.SUPER_USER_PASSWORD) != null
+			&& properties.containsKey(ServerConfiguration.SUPER_USER_PASSWORD_HASH)
+			&& properties.containsKey(ServerConfiguration.SUPER_USER_PASSWORD_SALT)
+			&& AccessControl.getESPasswordHashGenerator().verifyPassword(password,
+				properties.getProperty(ServerConfiguration.SUPER_USER_PASSWORD_HASH),
+				properties.getProperty(ServerConfiguration.SUPER_USER_PASSWORD_SALT))) {
+			properties.remove(ServerConfiguration.SUPER_USER_PASSWORD);
 		}
 
 		return properties;
@@ -729,6 +755,7 @@ public class EMFStoreController implements IApplication, Runnable {
 			adminServer.stop();
 			adminServer = null;
 		}
+		BackupSchedule.stop();
 		if (trashTimer != null) {
 			trashTimer.cancel();
 			trashTimer = null;
