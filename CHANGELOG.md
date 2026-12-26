@@ -8,6 +8,11 @@
   Nothing read them, in 1.9.0 either: the server never validated its data when it started. The admin command `check` does that
   when you want it. See [Checking the data](docs/administration.md#checking-the-data).
 
+### Changed
+
+- Projects need less memory: a project's file no longer keeps a second and third copy of the id map. For small elements that is
+  about 200 of 1,100 bytes per element in a client, and 100 of 580 for a project loaded on a server.
+
 ### Fixed
 
 - A server with many projects starts faster and lists them faster. For each file that it loaded, it used to look through all

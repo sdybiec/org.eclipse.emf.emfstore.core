@@ -111,6 +111,7 @@ import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdentifiableElementImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
@@ -1374,8 +1375,11 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		resources.add(resource);
 		setResourceCount(getResourceCount() + 1);
 
-		for (final EObject modelElement : getProject().getAllModelElements()) {
-			((XMIResource) resource).setID(modelElement, getProject().getModelElementId(modelElement).getId());
+		final Set<EObject> modelElements = getProject().getAllModelElements();
+		if (!((IdEObjectCollectionImpl) getProject()).shareIdsWith(resource)) {
+			for (final EObject modelElement : modelElements) {
+				((XMIResource) resource).setID(modelElement, getProject().getModelElementId(modelElement).getId());
+			}
 		}
 
 		final Resource localChangePackageResource = resourceSet.createResource(operationsURI);

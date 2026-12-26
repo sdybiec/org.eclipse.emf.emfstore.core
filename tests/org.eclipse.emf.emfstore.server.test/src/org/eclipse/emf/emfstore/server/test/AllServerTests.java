@@ -47,6 +47,7 @@ import org.junit.runners.Suite;
 	DataProtectionTest.class,
 	PastVersionsTest.class,
 	ServerResourceSetTest.class,
+	SharedResourceIdsTest.class,
 	UsersAndAccessTest.class,
 	DailyOperationTest.class,
 	JsonTest.class,

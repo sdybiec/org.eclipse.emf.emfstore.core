@@ -243,6 +243,9 @@ public class ResourcePersister implements ESCommandObserver, IdEObjectCollection
 	}
 
 	private static void updateIds(Resource resource, Project project) {
+		if (project instanceof IdEObjectCollectionImpl && ((IdEObjectCollectionImpl) project).shareIdsWith(resource)) {
+			return;
+		}
 		if (EMFStoreResource.class.isInstance(resource)) {
 			// already a copy: it is computed from the ids the elements hold
 			final Map<EObject, String> eObjectToIdMapping = project.getEObjectToIdMapping();
