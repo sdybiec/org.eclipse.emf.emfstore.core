@@ -58,13 +58,17 @@ isn't `~/.emfstore/server/profiles/default`, name it with `--home FOLDER` or the
 | `lease-release PROJECT-ID` | takes the lease from a client that is stuck. Its sync fails and can be repeated |
 | `shutdown [--wait SECONDS]` | stops the server |
 | `user-create`, `user-password`, `user-delete` | manage users |
+| `user-disable`, `user-enable` | [refuses the logins of a user](#leavers-and-blocked-accounts), or accepts them again |
 | `user-role NAME ROLE [PROJECT-ID]` | gives a role: `reader`, `writer`, `project-admin` or `none` for a project; `server-admin` or `none` without one |
+| `groups`, `group-create`, `group-delete`, `group-add`, `group-remove`, `group-role` | manage [groups](#groups) |
+| `passwords-import` | [moves passwords](#passwords) from the password file into the server's data |
+| `certificate`, `certificate-prepare`, `certificate-switch` | shows and [replaces the server's certificate](#the-servers-certificate) |
 
 `--json` prints the answer for scripts. The exit code is 0 for success, 1 for a failure and 2 for a wrong command.
 Passwords are asked for, read from standard input, or taken from the variables `EMFSTORE_ADMIN_PASSWORD` (yours) and
 `EMFSTORE_NEW_PASSWORD` (a user's). They are never arguments, because other users of the machine could see those.
 
-Users' passwords can only be set if the server keeps them itself (`emfstore.accesscontrol.authentication.policy = model`).
+Users' passwords can only be set if the server keeps them itself. New servers do; for others see [Passwords](#passwords).
 
 ### From another machine
 
@@ -88,8 +92,8 @@ for a password by itself; double-click a server to log in.
 
 **Server Administration** opens with *Administer Server* in the context menu of a server you are logged in to. It shows what
 `status`, `projects`, `users`, `sessions`, `leases`, `storage`, `backups`, `trash` and `audit` show, and can make a backup, start
-and end maintenance, end a session, release a lease, trim a project's history and restore a deleted project. It uses your login, so you need no second password, but you have to be an
-administrator or operator of the server. Restoring from a backup, checking the data, purging the trash, stopping the server, and trimming with `--force` or a
+and end maintenance, end a session, release a lease, trim a project's history, restore a deleted project, and disable or enable an account. It uses your login, so you need no second password, but you have to be an
+administrator or operator of the server. Restoring from a backup, checking the data, purging the trash, replacing the certificate, moving passwords, stopping the server, and trimming with `--force` or a
 number of versions are only in the command line.
 
 The view expects the interface on port 8090 of the server. By default only the server's machine reaches that port. Either open
@@ -110,10 +114,83 @@ The views aren't tested with RAP, and the RAP feature doesn't contain Server Adm
 |---|---|
 | whoever can read the server's folder | everything |
 | server administrators, by name and password, or with the session of a logged-in client | everything |
-| users listed in `emfstore.admin.operators` | everything but changing users |
+| users listed in `emfstore.admin.operators` | everything but changing users and groups |
 | anybody who reaches the port | read the health checks and the monitoring numbers |
 
 A backup contains all models, the server's key and password hashes. Operators can make backups, but not download them.
+
+## Users and access
+
+### Passwords
+
+A new server keeps the passwords of its users in its own data, as salted hashes. Administrators set them with `user-password` or
+in Eclipse, and users can change their own.
+
+Servers from before that read them from the file `conf/user.properties` (`emfstore.accesscontrol.authentication.policy = spfv`),
+and go on to do so. A new server does too, if this file is in its folder when it first starts. To let the server take over
+the passwords:
+
+```bash
+java -jar plugins/org.eclipse.emf.emfstore.server.admin_*.jar passwords-import
+```
+
+Nobody needs a new password, sessions go on, and no restart is needed. The answer names users without a password in the file, who
+can't log in until you set one, and names in the file without a user. The server doesn't read the file any more; delete it
+when you have a backup.
+
+The super user's password is always in `conf/es.properties`.
+
+### Leavers and blocked accounts
+
+`user-disable NAME` ends the user's sessions and refuses new ones, wherever the password is checked. A client in the middle of
+a sync gets an error. The user, the roles and the name in the history stay, and changes that weren't sent stay in the
+client. `user-enable NAME` accepts the user again. The super user and your own account can't be disabled.
+
+### Groups
+
+What a group may do, all its members may do, from their next call on. A group can contain groups:
+
+```bash
+A="java -jar plugins/org.eclipse.emf.emfstore.server.admin_*.jar"
+$A group-create editors
+$A group-role editors writer PROJECT-ID
+$A group-add editors alice
+$A group-add editors interns --group
+```
+
+With `--group` the member is a group. A group can't contain itself, not even through other groups.
+
+### The server's certificate
+
+The server makes its own certificate, which is valid for ten years. Replace it before it expires, when the server gets another
+name, or when somebody may have copied its key. `certificate` shows when it expires, and so does the monitoring.
+
+1. **Prepare** the next one. `--hosts` names the server as clients know it; without it the name of the machine is used.
+
+   ```bash
+   java -jar plugins/org.eclipse.emf.emfstore.server.admin_*.jar certificate-prepare --hosts store.example.com
+   ```
+
+2. **Wait** until every client has logged in once. The answer to a login contains the next certificate, and the client trusts it from
+   then on. This works because the client already trusts the server's current one. Clients before 2.3 don't do this.
+3. **Switch.** Running clients go on, without a restart of the server.
+
+   ```bash
+   java -jar plugins/org.eclipse.emf.emfstore.server.admin_*.jar certificate-switch
+   ```
+
+A client that didn't log in between refuses the server. Its user has to import the new `emfstoreServer.crt`, as for a new server.
+You can hand out `emfstoreServer-next.crt` before the switch. The server can't tell which clients are still missing, so
+allow for people who work offline for weeks. Scripts that name the certificate with `--certificate` need the new fingerprint.
+
+The server keeps the old key, but only to read passwords that clients saved encrypted for it.
+
+**If somebody has copied the key,** don't wait, and use `certificate-switch --delete-old-keys`. Whoever has the key can also
+announce a certificate to clients that trust the old one. So send the new certificate to the users in another way, and
+let them remove the old one and every *successor of ...* from their workspaces. Saved passwords have to be entered again.
+
+To use a certificate from your own authority, put it and its key into `emfstoreServer.keystore`, set
+`emfstore.keystore.alias`, and restart the server.
 
 ## Backup and restore
 
@@ -384,7 +461,7 @@ readiness check out if they should.
 ## The interface itself
 
 Requests go to `/admin/...` with the header `Authorization`: `Bearer` with the token from `admin.json`, `Basic` with a name
-and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `sessions`, `leases`, `storage`, `backups`, `trash` and `audit?limit=N`. `POST` with
+and password, or `Session` with the id of a client's session. `GET` reads `status`, `projects`, `users`, `groups`, `certificate`, `sessions`, `leases`, `storage`, `backups`, `trash` and `audit?limit=N`. `POST` with
 `Content-Type: application/json` changes something:
 
 | Path | Body |
@@ -400,6 +477,13 @@ and password, or `Session` with the id of a client's session. `GET` reads `statu
 | `/admin/leases/release` | `{"project": "..."}` |
 | `/admin/shutdown` | `{"wait": 30}` |
 | `/admin/users/create`, `/admin/users/password` | `{"name": "...", "password": "..."}` |
+| `/admin/users/disable`, `/admin/users/enable` | `{"name": "..."}` |
+| `/admin/users/import-passwords` | `{}` |
+| `/admin/groups/create`, `/admin/groups/delete` | `{"name": "..."}` |
+| `/admin/groups/add`, `/admin/groups/remove` | `{"group": "...", "member": "...", "memberIsGroup": false}` |
+| `/admin/groups/role` | `{"name": "...", "role": "writer", "project": "..."}` |
+| `/admin/certificate/prepare` | `{"hosts": "store.example.com,192.0.2.7"}` |
+| `/admin/certificate/switch` | `{"deleteOldKeys": false}` |
 | `/admin/users/delete` | `{"name": "..."}` |
 | `/admin/users/role` | `{"name": "...", "role": "writer", "project": "..."}` |
 

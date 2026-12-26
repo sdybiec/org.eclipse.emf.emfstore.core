@@ -113,6 +113,11 @@ public final class WireFormat {
 	public static final int DEFAULT_COMPRESSION = 6;
 
 	/**
+	 * Header of the answer to a login with the certificate that the server uses next, as Base64 of its DER form.
+	 */
+	public static final String NEXT_CERTIFICATE_HEADER = "X-EMFStore-Next-Certificate"; //$NON-NLS-1$
+
+	/**
 	 * Parses a gzip level.
 	 *
 	 * @param value the text, may be {@code null}

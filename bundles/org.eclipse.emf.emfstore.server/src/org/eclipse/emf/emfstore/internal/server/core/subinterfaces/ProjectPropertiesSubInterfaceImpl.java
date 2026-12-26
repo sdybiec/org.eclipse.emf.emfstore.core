@@ -14,8 +14,10 @@ package org.eclipse.emf.emfstore.internal.server.core.subinterfaces;
 import java.io.IOException;
 
 import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.emfstore.internal.server.accesscontrol.DisabledUsers;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractEmfstoreInterface;
 import org.eclipse.emf.emfstore.internal.server.core.AbstractSubEmfstoreInterface;
+import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACUser;
@@ -51,6 +53,10 @@ public class ProjectPropertiesSubInterfaceImpl extends AbstractSubEmfstoreInterf
 	public void transmitProperty(OrgUnitProperty changedProperty, ACUser recUser, ProjectId projectId)
 		throws ESException {
 		sanityCheckObjects(changedProperty, recUser, projectId);
+		if (DisabledUsers.isReserved(changedProperty.getName())) {
+			throw new AccessControlException("Clients can't set the property " + changedProperty.getName() + '.'); //$NON-NLS-1$
+		}
+
 		final EList<ACUser> users = getServerSpace().getUsers();
 		ACUser user = null;
 		for (final ACUser serverUser : users) {

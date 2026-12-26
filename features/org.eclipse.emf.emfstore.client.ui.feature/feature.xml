@@ -2,11 +2,11 @@
 <feature
       id="org.eclipse.emf.emfstore.client.ui.feature"
       label="EMFStore Client UI"
-      version="2.2.0.qualifier"
+      version="2.2.1.qualifier"
       provider-name="Eclipse Modeling Project"
       plugin="org.eclipse.emf.emfstore.client.ui"
       license-feature="org.eclipse.emf.emfstore.license.feature"
-      license-feature-version="2.2.0.qualifier">
+      license-feature-version="2.2.1.qualifier">
 
    <description url="http://emfstore.org">
       This feature contains all plugins to provide user interfaces

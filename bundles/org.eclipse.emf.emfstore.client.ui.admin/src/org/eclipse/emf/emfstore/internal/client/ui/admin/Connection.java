@@ -35,10 +35,10 @@ import org.osgi.service.prefs.Preferences;
  * @param server the name of the server
  * @param user the name of the user
  * @param address the address of the interface
- * @param fingerprint the fingerprint of the server's certificate
+ * @param fingerprints the fingerprints of the certificates that the server may have, separated by commas
  * @param sessionId the id of the session. It is a secret
  */
-record Connection(String server, String user, String address, String fingerprint, String sessionId) {
+record Connection(String server, String user, String address, String fingerprints, String sessionId) {
 
 	private static final String PREFERENCES = "org.eclipse.emf.emfstore.client.ui.admin"; //$NON-NLS-1$
 	private static final int DEFAULT_PORT = 8090;
@@ -56,15 +56,18 @@ record Connection(String server, String user, String address, String fingerprint
 		if (session == null || session.getSessionId() == null) {
 			throw new IOException(Messages.View_NotLoggedIn);
 		}
-		final Certificate certificate;
 		try {
-			certificate = KeyStoreManager.getInstance().getCertificate(server.getCertificateAlias());
-			if (certificate == null) {
+			final StringBuilder fingerprints = new StringBuilder();
+			for (final Certificate certificate : KeyStoreManager.getInstance().getCertificates(server)) {
+				fingerprints.append(fingerprints.length() == 0 ? "" : ",") //$NON-NLS-1$ //$NON-NLS-2$
+					.append(HexFormat.of().formatHex(sha256(certificate.getEncoded())));
+			}
+			if (fingerprints.length() == 0) {
 				throw new IOException(
 					MessageFormat.format(Messages.View_NoCertificate, server.getCertificateAlias()));
 			}
 			return new Connection(server.getName(), session.getUsername(), getAddress(server),
-				HexFormat.of().formatHex(sha256(certificate.getEncoded())), session.getSessionId().getId());
+				fingerprints.toString(), session.getSessionId().getId());
 		} catch (final ESCertificateException | CertificateEncodingException ex) {
 			throw new IOException(ex.getMessage(), ex);
 		}
@@ -81,7 +84,7 @@ record Connection(String server, String user, String address, String fingerprint
 
 	/** Returns the client. */
 	AdminClient open() throws IOException {
-		return AdminClient.session(address, fingerprint, sessionId);
+		return AdminClient.session(address, fingerprints, sessionId);
 	}
 
 	/** Returns the name under which the server lists the session of this client. */

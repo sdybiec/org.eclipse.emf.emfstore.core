@@ -26,6 +26,7 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 import javax.net.ssl.SSLContext;
@@ -109,13 +110,13 @@ public final class AdminClient {
 	 * Connects with the session of a client that is logged in.
 	 *
 	 * @param url the address of the administration interface
-	 * @param fingerprint the SHA-256 fingerprint of the server's certificate
+	 * @param fingerprints the SHA-256 fingerprints of the certificates that the server may have, separated by commas
 	 * @param sessionId the id of the session
 	 * @return the client
 	 * @throws IOException if the address or the fingerprint is not valid
 	 */
-	public static AdminClient session(String url, String fingerprint, String sessionId) throws IOException {
-		return new AdminClient(url, fingerprint, "Session " + sessionId); //$NON-NLS-1$
+	public static AdminClient session(String url, String fingerprints, String sessionId) throws IOException {
+		return new AdminClient(url, fingerprints, "Session " + sessionId); //$NON-NLS-1$
 	}
 
 	/**
@@ -196,14 +197,14 @@ public final class AdminClient {
 		}
 	}
 
-	/** Accepts one certificate, whatever host name it contains. */
+	/** Accepts certain certificates, whatever host name it contains. */
 	private static final class PinnedCertificate extends X509ExtendedTrustManager {
 
-		private final String expected;
+		private final List<String> expected;
 
 		PinnedCertificate(String fingerprint) throws IOException {
-			expected = normalize(fingerprint);
-			if (!expected.matches("[0-9a-f]{64}")) { //$NON-NLS-1$
+			expected = List.of(normalize(fingerprint).split(",")); //$NON-NLS-1$
+			if (!expected.stream().allMatch(text -> text.matches("[0-9a-f]{64}"))) { //$NON-NLS-1$
 				throw new IOException("The certificate's fingerprint has to be SHA-256: 64 hexadecimal digits."); //$NON-NLS-1$
 			}
 		}
@@ -214,7 +215,7 @@ public final class AdminClient {
 
 		private void check(X509Certificate[] chain) throws CertificateException {
 			final String actual = HexFormat.of().formatHex(BackupArchive.sha256().digest(chain[0].getEncoded()));
-			if (!actual.equals(expected)) {
+			if (!expected.contains(actual)) {
 				throw new CertificateException("the server has another certificate, " + actual); //$NON-NLS-1$
 			}
 		}

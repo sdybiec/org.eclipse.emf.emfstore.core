@@ -28,9 +28,14 @@ import java.security.PublicKey;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
@@ -50,6 +55,7 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 
 /**
  * The KeyStoreManager manages the client's KeyStore in which the SSL
@@ -81,10 +87,15 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 	/* the certificate every client of EMFStore 1.x trusted */
 	private static final String SHIPPED_FINGERPRINT = "53:82:C4:13:75:FC:A6:0B:D2:51:7C:AE:F5:7C:56:63:65:9A:D5:24:A2:C8:48:88:A8:B6:D8:37:67:D2:09:BD"; //$NON-NLS-1$
 
+	/* The key store writes aliases in lower case. An alias goes on with the start of the older certificate's fingerprint. */
+	private static final String SUCCESSOR = "successor of "; //$NON-NLS-1$
+	private static final int SHORT_FINGERPRINT = 16;
+
 	private static KeyStoreManager instance;
 
 	private String defaultCertificate;
 	private KeyStore keyStore;
+	private volatile int changes;
 
 	private final HostnameVerifier hostnameVerifier = new HostnameVerifier() {
 		// called only if the certificate doesn't name the host
@@ -275,6 +286,75 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 		}
 	}
 
+	/**
+	 * Trusts the certificate that a server will use after its current one.
+	 *
+	 * @param current the certificate that the server just proved to own, and that this client trusts
+	 * @param next the certificate that the server announced
+	 * @throws ESCertificateException if it can't be stored
+	 */
+	public synchronized void trustSuccessor(Certificate current, X509Certificate next) throws ESCertificateException {
+		loadKeyStore();
+		try {
+			if (keyStore.getCertificateAlias(next) != null) {
+				return;
+			}
+			keyStore.setCertificateEntry(SUCCESSOR + getShortFingerprint(current) + ", " //$NON-NLS-1$
+				+ next.getNotBefore().toInstant().truncatedTo(ChronoUnit.SECONDS), next);
+		} catch (final KeyStoreException e) {
+			throw new ESCertificateException("Could not trust the server's next certificate", e); //$NON-NLS-1$
+		}
+		storeKeyStore();
+		changes++;
+		ModelUtil.logInfo("The server has prepared a new certificate, which this workspace trusts from now on."); //$NON-NLS-1$
+	}
+
+	/**
+	 * Counts how often a certificate was added by a server. Connections set up before don't trust it.
+	 *
+	 * @return the number, which only grows
+	 */
+	public int getChanges() {
+		return changes;
+	}
+
+	/**
+	 * Returns the certificates that a server may use: the one it is configured with, and those it announced later.
+	 *
+	 * @param server the server
+	 * @return the certificates, the oldest first, or an empty list if the server's certificate is missing
+	 * @throws ESCertificateException if the key store can't be read
+	 */
+	public List<Certificate> getCertificates(ServerInfo server) throws ESCertificateException {
+		return withSuccessors(getCertificate(server.getCertificateAlias()));
+	}
+
+	private List<Certificate> withSuccessors(Certificate first) throws ESCertificateException {
+		final Set<Certificate> result = new LinkedHashSet<Certificate>();
+		Certificate next = first;
+		while (next != null && result.add(next)) {
+			// if a server prepared several, the latest one counts
+			final String prefix = SUCCESSOR + getShortFingerprint(next);
+			String latest = null;
+			for (final String alias : getCertificates()) {
+				if (alias.startsWith(prefix) && (latest == null || alias.compareTo(latest) > 0)) {
+					latest = alias;
+				}
+			}
+			next = getCertificate(latest);
+		}
+		return new ArrayList<Certificate>(result);
+	}
+
+	private static String getShortFingerprint(Certificate certificate) throws ESCertificateException {
+		try {
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded())) //$NON-NLS-1$
+				.substring(0, SHORT_FINGERPRINT);
+		} catch (final GeneralSecurityException e) {
+			throw new ESCertificateException("Could not read a certificate", e); //$NON-NLS-1$
+		}
+	}
+
 	private void storeKeyStore() throws ESCertificateException {
 		loadKeyStore();
 		try {
@@ -438,6 +518,7 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 	/* whoever trusts a single certificate means that one, whatever alias the server entry names */
 	private Certificate getOnlyCertificate() throws ESCertificateException {
 		final ArrayList<String> aliases = getCertificates();
+		aliases.removeIf(alias -> alias.startsWith(SUCCESSOR));
 		return aliases.size() == 1 ? getCertificate(aliases.get(0)) : null;
 	}
 
@@ -457,7 +538,9 @@ public final class KeyStoreManager implements ESKeyStoreManager {
 				throw new ESCertificateException(Messages.KeyStoreManager_Unable_To_Get_Password);
 			}
 		}
-		return publicKey;
+		// the server may have deleted its older keys
+		final List<Certificate> certificates = withSuccessors(publicKey);
+		return certificates.get(certificates.size() - 1);
 	}
 
 	/**

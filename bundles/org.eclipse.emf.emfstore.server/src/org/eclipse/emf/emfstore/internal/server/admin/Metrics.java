@@ -13,12 +13,15 @@ package org.eclipse.emf.emfstore.internal.server.admin;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
+import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
+import org.eclipse.emf.emfstore.internal.server.exceptions.ServerKeyStoreException;
 import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
 
 /**
@@ -55,6 +58,14 @@ final class Metrics {
 		if (latest != null) {
 			metrics.gauge("last_backup_timestamp_seconds", "When the latest backup was made", //$NON-NLS-1$ //$NON-NLS-2$
 				latest.getEpochSecond());
+		}
+		try {
+			if (ServerKeyStoreManager.getInstance().getServerCertificate() instanceof X509Certificate certificate) {
+				metrics.gauge("certificate_expiry_timestamp_seconds", "When the server's certificate expires", //$NON-NLS-1$ //$NON-NLS-2$
+					certificate.getNotAfter().toInstant().getEpochSecond());
+			}
+		} catch (final ServerKeyStoreException ex) {
+			throw new IOException(ex);
 		}
 		final Map<String, long[]> counters = calls.getCounters();
 		metrics.head("calls_total", "Finished calls of clients", "counter"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$

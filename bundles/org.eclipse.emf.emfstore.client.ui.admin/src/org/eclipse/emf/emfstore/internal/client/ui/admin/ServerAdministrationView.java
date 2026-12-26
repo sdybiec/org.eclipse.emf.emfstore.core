@@ -56,6 +56,7 @@ public class ServerAdministrationView extends ViewPart {
 
 	private static final String STORAGE = "storage"; //$NON-NLS-1$
 	private static final String TRASH = "trash"; //$NON-NLS-1$
+	private static final String GROUPS = "groups"; //$NON-NLS-1$
 	private static final String DEFAULT_DAYS = "90"; //$NON-NLS-1$
 
 	private final Map<String, Section> sections = new LinkedHashMap<String, Section>();
@@ -116,7 +117,13 @@ public class ServerAdministrationView extends ViewPart {
 		sections.put("users", new Section(folder, Messages.View_Users) //$NON-NLS-1$
 			.column(Messages.View_Name, "name", 1) //$NON-NLS-1$
 			.column(Messages.View_Roles, "roles", 3) //$NON-NLS-1$
-			.column(Messages.View_Groups, "groups", 2)); //$NON-NLS-1$
+			.column(Messages.View_Groups, "groups", 2) //$NON-NLS-1$
+			.column(Messages.View_Disabled, "disabled", 1) //$NON-NLS-1$
+			.button(Messages.View_DisableUser, this::toggleUser));
+		sections.put(GROUPS, new Section(folder, Messages.View_Groups)
+			.column(Messages.View_Name, "name", 1) //$NON-NLS-1$
+			.column(Messages.View_Roles, "roles", 3) //$NON-NLS-1$
+			.column(Messages.View_Members, "members", 3)); //$NON-NLS-1$
 		sections.put("sessions", new Section(folder, Messages.View_Sessions) //$NON-NLS-1$
 			.column(Messages.View_User, "user", 1) //$NON-NLS-1$
 			.column(Messages.View_LastActive, "lastActive", 1) //$NON-NLS-1$
@@ -285,7 +292,7 @@ public class ServerAdministrationView extends ViewPart {
 		state.put("status", client.get("/admin/status")); //$NON-NLS-1$ //$NON-NLS-2$
 		for (final String section : sections.keySet()) {
 			state.put(section, STORAGE.equals(section) ? loadStorage(client)
-				: TRASH.equals(section) ? loadTrash(client) : client.get("/admin/" + section)); //$NON-NLS-1$
+				: TRASH.equals(section) || GROUPS.equals(section) ? loadIfKnown(client, section) : client.get("/admin/" + section)); //$NON-NLS-1$
 		}
 		return state;
 	}
@@ -299,9 +306,9 @@ public class ServerAdministrationView extends ViewPart {
 		}
 	}
 
-	private static Object loadTrash(AdminClient client) throws IOException {
+	private static Object loadIfKnown(AdminClient client, String section) throws IOException {
 		try {
-			return client.get("/admin/trash"); //$NON-NLS-1$
+			return client.get("/admin/" + section); //$NON-NLS-1$
 		} catch (final AdminClient.Refused ex) {
 			// an older server
 			return Collections.emptyList();
@@ -402,6 +409,18 @@ public class ServerAdministrationView extends ViewPart {
 			call(Messages.View_EndSession, client -> {
 				client.post("/admin/sessions/end", Json.object("session", session)); //$NON-NLS-1$ //$NON-NLS-2$
 				return MessageFormat.format(Messages.View_SessionEnded, user);
+			});
+		}
+	}
+
+	private void toggleUser(Map<?, ?> row) {
+		final Object user = row.get("name"); //$NON-NLS-1$
+		final boolean disable = !Boolean.TRUE.equals(row.get("disabled")); //$NON-NLS-1$
+		if (MessageDialog.openConfirm(getSite().getShell(), Messages.View_Title, MessageFormat
+			.format(disable ? Messages.View_DisableUser_Message : Messages.View_EnableUser_Message, user))) {
+			call(Messages.View_DisableUser, client -> {
+				client.post(disable ? "/admin/users/disable" : "/admin/users/enable", Json.object("name", user)); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+				return MessageFormat.format(disable ? Messages.View_UserDisabled : Messages.View_UserEnabled, user);
 			});
 		}
 	}

@@ -88,6 +88,8 @@ public abstract class AbstractAdministrationTest {
 	protected static void deleteServer() throws IOException {
 		new File(ServerConfiguration.getServerKeyStorePath()).delete();
 		ServerKeyStoreManager.getCertificateFile().delete();
+		ServerKeyStoreManager.getNextCertificateFile().delete();
+		new File(ServerConfiguration.getDefaultSPFVFilePath()).delete();
 		new File(ServerConfiguration.getConfFile()).delete();
 		passwordFile().delete();
 		for (final File file : home().listFiles()) {

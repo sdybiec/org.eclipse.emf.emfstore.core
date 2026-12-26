@@ -18,6 +18,7 @@ import org.eclipse.osgi.util.NLS;
 public final class Messages extends NLS {
 	private static final String BUNDLE_NAME = "org.eclipse.emf.emfstore.internal.client.ui.admin.messages"; //$NON-NLS-1$
 	public static String Status_acceptsChanges;
+	public static String Status_certificateExpires;
 	public static String Status_changesRunning;
 	public static String Status_diskFreeBytes;
 	public static String Status_diskMinFreeBytes;
@@ -60,6 +61,10 @@ public final class Messages extends NLS {
 	public static String View_Connected;
 	public static String View_Created;
 	public static String View_Deleted;
+	public static String View_Disabled;
+	public static String View_DisableUser;
+	public static String View_DisableUser_Message;
+	public static String View_EnableUser_Message;
 	public static String View_EndMaintenance;
 	public static String View_EndOwnSession_Message;
 	public static String View_EndSession;
@@ -78,19 +83,20 @@ public final class Messages extends NLS {
 	public static String View_MaintenanceStart_Message;
 	public static String View_MaintenanceStarted;
 	public static String View_MaintenanceStartedNotQuiet;
+	public static String View_Members;
 	public static String View_Name;
 	public static String View_NoCertificate;
-	public static String View_NotLoggedIn;
 	public static String View_NothingToTrim;
+	public static String View_NotLoggedIn;
 	public static String View_Overview;
 	public static String View_Project;
 	public static String View_ProjectId;
 	public static String View_ProjectRestored;
 	public static String View_Projects;
 	public static String View_Refresh;
+	public static String View_Released;
 	public static String View_ReleaseLease;
 	public static String View_ReleaseLease_Message;
-	public static String View_Released;
 	public static String View_RestoreProject;
 	public static String View_RestoreProject_Message;
 	public static String View_Result;
@@ -111,6 +117,8 @@ public final class Messages extends NLS {
 	public static String View_TrimHistory_Message;
 	public static String View_Trimmed;
 	public static String View_User;
+	public static String View_UserDisabled;
+	public static String View_UserEnabled;
 	public static String View_Users;
 	public static String View_Value;
 	public static String View_Version;

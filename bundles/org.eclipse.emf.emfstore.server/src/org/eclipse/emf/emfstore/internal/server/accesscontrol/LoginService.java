@@ -44,6 +44,7 @@ import org.eclipse.emf.emfstore.server.model.ESAuthenticationInformation;
 import org.eclipse.emf.emfstore.server.model.ESClientVersionInfo;
 import org.eclipse.emf.emfstore.server.model.ESOrgUnitProvider;
 import org.eclipse.emf.emfstore.server.model.ESSessionId;
+import org.eclipse.emf.emfstore.server.model.ESUser;
 
 import com.google.common.base.Optional;
 
@@ -62,7 +63,7 @@ public class LoginService {
 	private final EMFStoreSessions sessions;
 	private final ESOrgUnitResolver orgUnitResolver;
 	private final ESOrgUnitProvider orgUnitProvider;
-	private final ESAuthenticationControlType authenticationControlType;
+	private ESAuthenticationControlType authenticationControlType;
 	private ESUserVerifier userVerifier;
 	private final VerifyRequestManager verifyRequestManager;
 	private final int delay;
@@ -344,6 +345,7 @@ public class LoginService {
 	 */
 	private Optional<ESAuthenticationInformation> doVerifyUser(String username, String password,
 		ESClientVersionInfo clientVersionInfo) throws AccessControlException {
+		final ESAuthenticationInformation verified;
 		try {
 			if (verifyRequestManager.checkTooManyFailedRequests(username)) {
 				return Optional.absent();
@@ -353,10 +355,39 @@ public class LoginService {
 				password,
 				clientVersionInfo);
 			verifyRequestManager.cleanupFailedAttempts(username);
-			return Optional.of(information);
+			verified = information;
 		} catch (final AccessControlException e) {
 			verifyRequestManager.recordFailedVerifyUserAttempt(username);
 			throw e;
+		}
+		// only whoever knows the password learns that the account exists and is disabled
+		checkEnabled(verified.getUser());
+		return Optional.of(verified);
+	}
+
+	/* a verifier may return an object of its own, so this asks the server's data */
+	private void checkEnabled(ESUser verified) throws AccessControlException {
+		final ACOrgUnitId id = ((ESUserImpl) verified).toInternalAPI().getId();
+		synchronized (MonitorProvider.getInstance().getMonitor()) {
+			for (final ESUser user : orgUnitProvider.getUsers()) {
+				final ACUser stored = (ACUser) ((ESUserImpl) user).toInternalAPI();
+				if (stored.getId().equals(id) && DisabledUsers.isDisabled(stored)) {
+					throw new AccessControlException(MessageFormat
+						.format("The account {0} is disabled. Ask an administrator of the server.", stored.getName())); //$NON-NLS-1$
+				}
+			}
+		}
+	}
+
+	/**
+	 * Changes where passwords are checked, from the next login on.
+	 *
+	 * @param type the new place
+	 */
+	public void setAuthenticationControlType(ESAuthenticationControlType type) {
+		synchronized (MonitorProvider.getInstance().getMonitor(MONITOR_NAME)) {
+			authenticationControlType = type;
+			userVerifier = null;
 		}
 	}
 

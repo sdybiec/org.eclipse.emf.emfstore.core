@@ -54,7 +54,7 @@ rights of project administrators.
 | `emfstore.lease.duration` | `30000` | After how many milliseconds a client that disappeared loses its lease. |
 | `emfstore.lease.commitWait` | `120000` | How many milliseconds a plain commit waits for another client's sync. |
 | `emfstore.persistence.version.projectstate.everyxversions` | `50` in a new file | How often the whole project is saved. In between, only changes are. |
-| `emfstore.accesscontrol.authentication.policy` | `spfv` | Where passwords are: `spfv` is a property file, `model` the server's data, or `ldap`. |
+| `emfstore.accesscontrol.authentication.policy` | `model` in new servers, `spfv` if missing | Where passwords are: `model` is the server's data, `spfv` a property file, or `ldap`. [Moving them](administration.md#passwords) |
 | `emfstore.accesscontrol.authentication.superuser.password` | none | A new password for the super user. The server replaces it with a hash when it starts. |
 | `emfstore.accesscontrol.authentication.delay` | `1000` | For how many milliseconds a user name is blocked after five failed logins in a row. |
 | `emfstore.accesscontrol.session.timeout` | `1800000` | After how many idle milliseconds a session ends. |
@@ -66,6 +66,7 @@ rights of project administrators.
 | `emfstore.disk.minFree` | `100` | With less free space, in megabytes, the server [refuses changes](administration.md#a-full-disk). `0` turns that off. |
 | `emfstore.shutdown.wait` | `5000` | How many milliseconds a server that is told to stop waits for running changes. |
 | `emfstore.keystore.alias`, `emfstore.keystore.password` | set by the server | The key in `emfstoreServer.keystore`. |
+| `emfstore.keystore.alias.next` | set by the server | The key that the server uses [after the next switch](administration.md#the-servers-certificate). |
 
 `-Demfstore.migration=dry-run` or `true` makes the server [upgrade the stored models](administration.md#upgrading-stored-models)
 and end, instead of serving.

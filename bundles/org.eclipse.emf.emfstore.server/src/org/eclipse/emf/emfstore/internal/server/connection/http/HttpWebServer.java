@@ -18,7 +18,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateEncodingException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -41,6 +44,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESServerInitException;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.io.Content;
+import org.eclipse.jetty.server.Connector;
 import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.HttpConnectionFactory;
@@ -49,6 +53,7 @@ import org.eclipse.jetty.server.Response;
 import org.eclipse.jetty.server.SecureRequestCustomizer;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.SslConnectionFactory;
 import org.eclipse.jetty.util.Callback;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.eclipse.jetty.util.thread.QueuedThreadPool;
@@ -187,6 +192,36 @@ public final class HttpWebServer {
 		return connector;
 	}
 
+	/**
+	 * Uses the server's current certificate for new connections. Open ones go on.
+	 *
+	 * @throws ESServerInitException if the certificate can't be used
+	 */
+	public synchronized void reloadCertificate() throws ESServerInitException {
+		if (server != null) {
+			reloadCertificate(server);
+		}
+	}
+
+	/**
+	 * Uses the server's current certificate for new connections to a web server.
+	 *
+	 * @param webServer a web server with a connector of {@link #createConnector(Server)}
+	 * @throws ESServerInitException if the certificate can't be used
+	 */
+	public static void reloadCertificate(Server webServer) throws ESServerInitException {
+		final SSLContext context = createSslContext();
+		for (final Connector connector : webServer.getConnectors()) {
+			final SslConnectionFactory ssl = connector.getConnectionFactory(SslConnectionFactory.class);
+			try {
+				ssl.getSslContextFactory().reload(factory -> factory.setSslContext(context));
+			} catch (final Exception ex) {
+				// SUPPRESS CHECKSTYLE IllegalCatch: Jetty declares Exception
+				throw new ESServerInitException("Could not use the new certificate", ex); //$NON-NLS-1$
+			}
+		}
+	}
+
 	private static SSLContext createSslContext() throws ESServerInitException {
 		try {
 			final SSLContext context = SSLContext.getInstance("TLS"); //$NON-NLS-1$
@@ -286,8 +321,24 @@ public final class HttpWebServer {
 				ModelUtil.logException("HTTP call " + endpoint.getName() + '.' + methodName + " failed", error); //$NON-NLS-1$ //$NON-NLS-2$
 			}
 
+			if (error == null && "logIn".equals(methodName)) { //$NON-NLS-1$
+				announceNextCertificate(response);
+			}
 			writeBody(request, response, callback, HttpStatus.OK_200, result, error, objectEncoding);
 			return true;
+		}
+
+		/* The client trusts this connection, so it can learn here which certificate to trust next. */
+		private void announceNextCertificate(Response response) {
+			try {
+				final Certificate next = ServerKeyStoreManager.getInstance().getNextCertificate();
+				if (next != null) {
+					response.getHeaders().put(WireFormat.NEXT_CERTIFICATE_HEADER,
+						Base64.getEncoder().encodeToString(next.getEncoded()));
+				}
+			} catch (final ServerKeyStoreException | CertificateEncodingException ex) {
+				ModelUtil.logException("Could not tell a client about the next certificate", ex); //$NON-NLS-1$
+			}
 		}
 
 		private void writeBody(Request request, Response response, Callback callback, int status, Object result,

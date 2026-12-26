@@ -102,7 +102,7 @@ jobs:
         run: >-
           xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml verify
           -Dmaven.javadoc.skip -Dcheckstyle.skip -Demfstore.tests.default.skip=true
-          -pl ../../tests/org.eclipse.emf.emfstore.client.api.test,../../tests/org.eclipse.emf.emfstore.client.changetracking.test,../../tests/org.eclipse.emf.emfstore.client.conflictdetection.test,../../tests/org.eclipse.emf.emfstore.client.example.test,../../tests/org.eclipse.emf.emfstore.client.recording.test,../../tests/org.eclipse.emf.emfstore.client.test.ui,../../tests/org.eclipse.emf.emfstore.client.test,../../tests/org.eclipse.emf.emfstore.client.ui.test,../../tests/org.eclipse.emf.emfstore.server.test
+          -pl ../../tests/org.eclipse.emf.emfstore.client.api.test,../../tests/org.eclipse.emf.emfstore.client.changetracking.test,../../tests/org.eclipse.emf.emfstore.client.conflictdetection.test,../../tests/org.eclipse.emf.emfstore.client.example.test,../../tests/org.eclipse.emf.emfstore.client.recording.test,../../tests/org.eclipse.emf.emfstore.client.test.ui,../../tests/org.eclipse.emf.emfstore.client.test,../../tests/org.eclipse.emf.emfstore.client.ui.test,../../tests/org.eclipse.emf.emfstore.server.test,../../tests/org.eclipse.emf.emfstore.migration.cambium.test
 
       - name: Upload test reports
         if: always()

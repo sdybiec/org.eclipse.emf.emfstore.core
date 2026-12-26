@@ -26,6 +26,7 @@ import java.security.SecureRandom;
 import java.text.MessageFormat;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
@@ -89,6 +90,7 @@ import org.eclipse.emf.emfstore.internal.server.storage.ServerXMIResourceSetProv
 import org.eclipse.emf.emfstore.internal.server.storage.XMIServerURIConverter;
 import org.eclipse.emf.emfstore.server.ESDynamicModelProvider;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
+import org.eclipse.emf.emfstore.server.auth.ESAuthenticationControlType;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerInitException;
 import org.eclipse.equinox.app.IApplication;
 import org.eclipse.equinox.app.IApplicationContext;
@@ -172,11 +174,15 @@ public class EMFStoreController implements IApplication, Runnable {
 		initLogging();
 
 		// copy es.properties file to workspace if not existent
+		final boolean configured = new File(ServerConfiguration.getConfFile()).exists();
 		copyFileToWorkspace(ServerConfiguration.getConfFile(), ServerConfiguration.ES_PROPERTIES,
 			Messages.EMFStoreController_Could_Not_Copy_Properties_File,
 			Messages.EMFStoreController_Default_Properties_File_Copied);
 
 		final Properties properties = initProperties();
+		if (!configured) {
+			usePreparedPasswordFile();
+		}
 
 		assureSuperUserPasswordIsSet(properties);
 
@@ -650,6 +656,22 @@ public class EMFStoreController implements IApplication, Runnable {
 				return new String(first);
 			}
 			System.out.println(Messages.EMFStoreController_PasswordDidNotMatch);
+		}
+	}
+
+	/* Whoever puts a password file into the folder of a new server expects it to be used. */
+	private static void usePreparedPasswordFile() {
+		final File passwords = new File(ServerConfiguration.getDefaultSPFVFilePath());
+		if (!passwords.exists() || !ESAuthenticationControlType.model.name().equals(
+			ServerConfiguration.getProperties().getProperty(ServerConfiguration.AUTHENTICATION_POLICY))) {
+			return;
+		}
+		try {
+			ServerConfiguration.store(Collections.singletonMap(ServerConfiguration.AUTHENTICATION_POLICY,
+				ESAuthenticationControlType.spfv.name()));
+			ModelUtil.logInfo("This new server reads passwords from " + passwords); //$NON-NLS-1$
+		} catch (final IOException ex) {
+			ModelUtil.logWarning("Could not configure the server to read passwords from " + passwords, ex); //$NON-NLS-1$
 		}
 	}
 

@@ -78,6 +78,13 @@ public final class AdminCli {
 		                                  project instead; --force restores it even if it is damaged
 		  session-end ID                  end a session
 		  lease-release PROJECT-ID        take a lease from a client that is stuck
+		  certificate                     the server's certificate, and the next one if it is prepared
+		  certificate-prepare [--hosts NAMES]
+		                                  create the next certificate, for the host names and addresses
+		                                  NAMES, separated by commas; clients learn of it when they log in
+		  certificate-switch [--delete-old-keys]
+		                                  use it from now on; --delete-old-keys makes the old key useless,
+		                                  and users with a saved password have to enter it again
 		  shutdown [--wait SECONDS]       stop the server, after running changes have finished
 
 		Users (for server administrators)
@@ -85,9 +92,19 @@ public final class AdminCli {
 		                                  the server keeps the passwords
 		  user-password NAME              set a password
 		  user-delete NAME                delete a user
+		  user-disable NAME               refuse the user's logins, and end the running sessions
+		  user-enable NAME                accept them again
 		  user-role NAME ROLE [PROJECT-ID]
 		                                  ROLE is reader, writer, project-admin or none for a project,
-		                                  or server-admin without a project
+		                                  or server-admin or none without a project
+		  passwords-import                keep the passwords from the password file in the server's data
+		                                  from now on
+		  groups                          groups with their roles and members
+		  group-create NAME, group-delete NAME
+		  group-add GROUP USER, group-remove GROUP USER
+		                                  change the members; with --group USER is the name of a group
+		  group-role NAME ROLE [PROJECT-ID]
+		                                  what all members may do, as for user-role
 
 		Without a server
 		  verify FILE                     check that a backup is complete and not damaged
@@ -148,8 +165,9 @@ public final class AdminCli {
 
 	private void parse(String... arguments) {
 		final List<String> withValue = Arrays.asList("--home", "--url", "--user", "--certificate", "--message", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
-			"--wait", "--keep", "--keep-days", "--keep-versions", "--backup", "--name"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
-		final List<String> flags = Arrays.asList("--json", "--force", "--yes", "--copy"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+			"--wait", "--keep", "--keep-days", "--keep-versions", "--backup", "--name", "--hosts"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
+		final List<String> flags = Arrays.asList("--json", "--force", "--yes", "--copy", "--group", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
+			"--delete-old-keys"); //$NON-NLS-1$
 		for (int i = 0; i < arguments.length; i++) {
 			final String argument = arguments[i];
 			if (withValue.contains(argument)) {
@@ -227,9 +245,33 @@ public final class AdminCli {
 			return user("/admin/users/password", false); //$NON-NLS-1$
 		case "user-delete": //$NON-NLS-1$
 			return change("/admin/users/delete", Json.object("name", word("NAME"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "user-disable": //$NON-NLS-1$
+			return change("/admin/users/disable", Json.object("name", word("NAME"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "user-enable": //$NON-NLS-1$
+			return change("/admin/users/enable", Json.object("name", word("NAME"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "passwords-import": //$NON-NLS-1$
+			return change("/admin/users/import-passwords", Json.object()); //$NON-NLS-1$
+		case "groups": //$NON-NLS-1$
+			return show("/admin/groups"); //$NON-NLS-1$
+		case "group-create": //$NON-NLS-1$
+			return change("/admin/groups/create", Json.object("name", word("NAME"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "group-delete": //$NON-NLS-1$
+			return change("/admin/groups/delete", Json.object("name", word("NAME"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "group-add": //$NON-NLS-1$
+			return change("/admin/groups/add", member()); //$NON-NLS-1$
+		case "group-remove": //$NON-NLS-1$
+			return change("/admin/groups/remove", member()); //$NON-NLS-1$
+		case "certificate": //$NON-NLS-1$
+			return show("/admin/certificate"); //$NON-NLS-1$
+		case "certificate-prepare": //$NON-NLS-1$
+			return change("/admin/certificate/prepare", Json.object("hosts", options.get("--hosts"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		case "certificate-switch": //$NON-NLS-1$
+			return change("/admin/certificate/switch", //$NON-NLS-1$
+				Json.object("deleteOldKeys", options.containsKey("--delete-old-keys"))); //$NON-NLS-1$ //$NON-NLS-2$
+		case "group-role": //$NON-NLS-1$
+			return change("/admin/groups/role", role()); //$NON-NLS-1$
 		case "user-role": //$NON-NLS-1$
-			return change("/admin/users/role", Json.object("name", word("NAME"), "role", word("ROLE"), "project", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$
-				words.pollFirst()));
+			return change("/admin/users/role", role()); //$NON-NLS-1$
 		case "verify": //$NON-NLS-1$
 			return archive(false);
 		case "restore": //$NON-NLS-1$
@@ -239,6 +281,15 @@ public final class AdminCli {
 		}
 	}
 	// END COMPLEX CODE
+
+	private Map<String, Object> role() {
+		return Json.object("name", word("NAME"), "role", word("ROLE"), "project", words.pollFirst()); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
+	}
+
+	private Map<String, Object> member() {
+		return Json.object("group", word("GROUP"), "member", word("USER"), "memberIsGroup", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
+			options.containsKey("--group")); //$NON-NLS-1$
+	}
 
 	private String word(String name) {
 		if (words.isEmpty()) {
