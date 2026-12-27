@@ -173,4 +173,30 @@ public interface ESServer {
 	 */
 	ESUsersession login(String name, String password) throws ESException;
 
+	/**
+	 * Opens a read-only copy of a project that follows the newest version on this server.
+	 * <p>
+	 * If the options name a folder that has a saved model, this returns without waiting for the server. Otherwise it
+	 * loads the whole model first. The replica signs in by itself, now and whenever its session ends, and keeps the
+	 * password in memory for that. Use an account of its own that can only read this project. It does not belong to the
+	 * workspace; close it when you no longer need it.
+	 * </p>
+	 *
+	 * @param projectId
+	 *            the id of the project, see {@link ESRemoteProject#getGlobalProjectId()}
+	 * @param name
+	 *            the name of the user
+	 * @param password
+	 *            the cleartext password of the user
+	 * @param options
+	 *            the options
+	 * @param monitor
+	 *            a monitor to show the progress, or <code>null</code>
+	 * @return the open replica
+	 * @throws ESException if the model can't be loaded, or another replica uses the folder
+	 * @since 2.7
+	 */
+	ESReplica openReplica(String projectId, String name, String password, ESReplicaOptions options,
+		IProgressMonitor monitor) throws ESException;
+
 }

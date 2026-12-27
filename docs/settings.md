@@ -31,7 +31,7 @@ point `org.eclipse.emf.emfstore.client.changeRecordingOptions`; if both are set,
 | `emfstore.connection.http.compression` | `0` to `9` | `6` | gzip level of the client's requests and the server's answers to it. |
 | `emfstore.connection.http.encoding` | `binary`, `xmi` | `binary` | How model objects are sent. `xmi` can be read by people. |
 | `emfstore.connection.http.fileThreshold` | number | `10000` | From how many operations a change package is received into a file. |
-| `emfstore.watch.pollInterval` | milliseconds | `300000` | How often a [watch](features.md#news-from-the-server) asks the server for the newest version, besides listening. |
+| `emfstore.watch.pollInterval` | milliseconds | `300000` | How often a [watch](features.md#news-from-the-server) or a [replica](features.md#a-read-only-copy-that-stays-up-to-date) asks the server for the newest version, besides listening. |
 | `emfstore.connection.http.stackSize` | bytes | `1073741824` | Stack of the threads that read and write objects. Raise it for models that are nested extremely deep. |
 | `emfstore.serialization.allow` | patterns | none | Further Java classes to accept as attribute values, such as `com.example.model.*`. Set the same on the server. |
 

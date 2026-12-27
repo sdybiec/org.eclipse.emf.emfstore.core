@@ -1,0 +1,702 @@
+/*******************************************************************************
+ * Copyright (c) 2026 Contributors to this EMFStore fork.
+ *
+ * All rights reserved. This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License v1.0
+ * which accompanies this distribution, and is available at
+ * http://www.eclipse.org/legal/epl-v10.html
+ *
+ * Contributors: see the git history
+ ******************************************************************************/
+package org.eclipse.emf.emfstore.internal.client.model.impl;
+
+import java.io.IOException;
+import java.text.MessageFormat;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+
+import org.eclipse.emf.emfstore.client.ESReplica;
+import org.eclipse.emf.emfstore.client.ESReplicaChange;
+import org.eclipse.emf.emfstore.client.ESReplicaListener;
+import org.eclipse.emf.emfstore.client.ESReplicaOptions;
+import org.eclipse.emf.emfstore.internal.client.model.Configuration;
+import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
+import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
+import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
+import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
+import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
+import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
+import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
+import org.eclipse.emf.emfstore.server.exceptions.ESProjectNotFoundException;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
+
+/**
+ * Follows a project on the server.
+ * <p>
+ * A {@link ProjectWatch} tells it that there is a new version. A thread of its own then receives the changes and applies
+ * them. That thread also saves and verifies the model. Whatever goes wrong with the model, the answer is to load it
+ * again, because it has nothing that the server doesn't have.
+ * </p>
+ * <p>
+ * Locks are taken in this order: {@link #updating}, {@link #access}, {@link #signingIn}, this object.
+ * </p>
+ */
+public final class ReplicaImpl implements ESReplica {
+
+	private static final long FIRST_RETRY_MS = 1000;
+	private static final long LAST_RETRY_MS = TimeUnit.MINUTES.toMillis(1);
+	/** How long to wait after the server refused the password, so that the account isn't locked. */
+	private static final long REFUSED_RETRY_MS = TimeUnit.MINUTES.toMillis(15);
+	/** Longer times mean the same. This keeps sums with them from overflowing. */
+	private static final long LONGEST_MS = TimeUnit.DAYS.toMillis(3650);
+
+	/** A call to the server. */
+	@FunctionalInterface
+	private interface Call<T> {
+		T run(ConnectionManager server, SessionId session) throws ESException;
+	}
+
+	private final ConnectionManager connectionManager;
+	private final ServerInfo serverInfo;
+	private final ProjectId projectId;
+	private final String user;
+	private final String password;
+	private final long collectMs;
+	private final long saveMs;
+	private final long verifyMs;
+	private final ESReplicaListener listener;
+	private final ReplicaFile file;
+
+	private final ReentrantReadWriteLock access = new ReentrantReadWriteLock();
+	/** Held by the only thread that may change {@link #state}. */
+	private final ReentrantLock updating = new ReentrantLock();
+	/** Null while no usable model exists, which readers only see if loading it again failed. */
+	private volatile ReplicaState state;
+	private volatile PrimaryVersionSpec version;
+
+	private final ReentrantLock signingIn = new ReentrantLock();
+	private volatile SessionId session;
+	private ESException refused;
+	private long nextSignIn = System.nanoTime();
+	private long signInRetry = FIRST_RETRY_MS;
+
+	private ProjectWatch watch;
+	private volatile boolean closed;
+	private volatile boolean deleted;
+	/** Counts what was heard from the server, and up to where that was received. */
+	private long heard;
+	private long received;
+	private long updateAt;
+	/** Nothing is tried before this time, after something failed. */
+	private long retryAt = System.nanoTime();
+	private volatile Instant lastCurrent;
+	private volatile ESException problem;
+
+	private PrimaryVersionSpec savedVersion;
+	private long savedAt = System.nanoTime();
+	private PrimaryVersionSpec verifiedVersion;
+	private long verifiedAt = System.nanoTime();
+
+	/**
+	 * Opens a replica.
+	 *
+	 * @param connectionManager the connection manager
+	 * @param serverInfo the server
+	 * @param projectId the id of the project
+	 * @param user the name of the user
+	 * @param password the password of the user
+	 * @param options the options
+	 * @throws ESException if there is no saved model and it can't be loaded from the server, or the folder can't be used
+	 */
+	public ReplicaImpl(ConnectionManager connectionManager, ServerInfo serverInfo, String projectId, String user,
+		String password, ESReplicaOptions options) throws ESException {
+		this.connectionManager = connectionManager;
+		this.serverInfo = ModelUtil.clone(serverInfo);
+		this.serverInfo.setLastUsersession(null);
+		this.projectId = ModelFactory.eINSTANCE.createProjectId();
+		this.projectId.setId(projectId);
+		this.user = user;
+		this.password = password;
+		collectMs = Math.min(LONGEST_MS, options.getCollectMs());
+		saveMs = Math.min(LONGEST_MS, options.getSaveIntervalMs());
+		verifyMs = Math.min(LONGEST_MS, options.getVerifyIntervalMs());
+		listener = options.getListener();
+		file = options.getFolder() == null ? null : new ReplicaFile(options.getFolder(), projectId);
+		boolean opened = false;
+		try {
+			open();
+			opened = true;
+		} finally {
+			if (!opened && file != null) {
+				file.close();
+			}
+		}
+	}
+
+	private void open() throws ESException {
+		final ReplicaFile.Saved saved = file == null ? null : file.load();
+		if (saved == null) {
+			final PrimaryVersionSpec head = resolveHead(Versions.createPRIMARY(0));
+			setState(newState(loadProject(head), head));
+			lastCurrent = Instant.now();
+		} else {
+			setState(newState(saved.project(), saved.version()));
+			savedVersion = saved.version();
+			verifiedVersion = saved.version();
+		}
+		watch = new ProjectWatch(new Watched());
+		watch.start();
+		final Thread thread = new Thread(this::run, "EMFStore replica"); //$NON-NLS-1$
+		thread.setDaemon(true);
+		thread.start();
+	}
+
+	private ReplicaState newState(Project project, PrimaryVersionSpec newVersion) {
+		return new ReplicaState(project, newVersion, this::edited);
+	}
+
+	private void setState(ReplicaState newState) {
+		access.writeLock().lock();
+		try {
+			state = newState;
+			if (newState != null) {
+				version = newState.getInternalVersion();
+			}
+		} finally {
+			access.writeLock().unlock();
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public <T, E extends Exception> T read(Reader<T, E> reader) throws E {
+		access.readLock().lock();
+		try {
+			final ReplicaState current = state;
+			if (current == null) {
+				throw new IllegalStateException("The replica has no model until the server can be reached", problem); //$NON-NLS-1$
+			}
+			return reader.read(current);
+		} finally {
+			access.readLock().unlock();
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public ESPrimaryVersionSpec getVersion() {
+		return version.toAPI();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public Instant getLastCurrent() {
+		return lastCurrent;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public boolean isConnected() {
+		return watch.isConnected();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public ESException getProblem() {
+		return problem;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void refresh() throws ESException {
+		checkNotReading();
+		if (closed) {
+			throw new IllegalStateException("The replica is closed"); //$NON-NLS-1$
+		}
+		signingIn.lock();
+		try {
+			refused = null;
+			nextSignIn = System.nanoTime();
+		} finally {
+			signingIn.unlock();
+		}
+		update();
+	}
+
+	private void checkNotReading() {
+		if (access.getReadHoldCount() > 0) {
+			throw new IllegalStateException("Must not be called by a reader"); //$NON-NLS-1$
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public void close() {
+		checkNotReading();
+		synchronized (this) {
+			if (closed) {
+				return;
+			}
+			closed = true;
+			notifyAll();
+		}
+		watch.close();
+		updating.lock();
+		try {
+			if (file != null) {
+				save();
+				file.close();
+			}
+		} catch (final IOException | RuntimeException ex) {
+			// SUPPRESS CHECKSTYLE IllegalCatch: the server has the model
+			WorkspaceUtil.logException("A replica could not be saved", ex); //$NON-NLS-1$
+			file.close();
+		} finally {
+			updating.unlock();
+		}
+		signOut();
+	}
+
+	/* The thread */
+
+	private void run() {
+		long retry = FIRST_RETRY_MS;
+		while (true) {
+			final boolean update;
+			synchronized (this) {
+				try {
+					for (long pause = untilWork(); !closed && pause > 0; pause = untilWork()) {
+						wait(pause);
+					}
+				} catch (final InterruptedException ex) {
+					Thread.currentThread().interrupt();
+					return;
+				}
+				if (closed) {
+					return;
+				}
+				update = isUpdateDue();
+			}
+			try {
+				if (update) {
+					update();
+					retry = FIRST_RETRY_MS;
+				}
+				updating.lock();
+				try {
+					if (untilVerify() <= 0) {
+						verify();
+					}
+					if (untilSave() <= 0) {
+						save();
+					}
+				} finally {
+					updating.unlock();
+				}
+			} catch (final ESException | IOException | RuntimeException ex) {
+				// SUPPRESS CHECKSTYLE IllegalCatch: the replica must go on
+				if (!(ex instanceof ESException) && !closed) {
+					WorkspaceUtil.logException("Updating a replica failed", ex); //$NON-NLS-1$
+				}
+				synchronized (this) {
+					// clients that lost the same server don't all come back at the same moment
+					retryAt = System.nanoTime() + TimeUnit.MILLISECONDS
+						.toNanos(retry / 2 + ThreadLocalRandom.current().nextLong(retry / 2 + 1));
+				}
+				retry = Math.min(LAST_RETRY_MS, 2 * retry);
+			}
+		}
+	}
+
+	private synchronized boolean isUpdateDue() {
+		return isBehind() && updateAt - System.nanoTime() <= 0;
+	}
+
+	private synchronized long untilWork() {
+		long pause = Math.min(untilSave(), untilVerify());
+		if (isBehind()) {
+			pause = Math.min(pause, millisUntil(updateAt));
+		}
+		return Math.max(pause, millisUntil(retryAt));
+	}
+
+	private synchronized boolean isBehind() {
+		return heard != received && !deleted;
+	}
+
+	private static long millisUntil(long time) {
+		// rounded up, so that the time has come after waiting this long
+		return TimeUnit.NANOSECONDS.toMillis(time - System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1) - 1);
+	}
+
+	private synchronized long untilSave() {
+		final ReplicaState current = state;
+		return file == null || current == null || current.isEdited() || version == savedVersion ? LAST_RETRY_MS
+			: millisUntil(savedAt + TimeUnit.MILLISECONDS.toNanos(saveMs));
+	}
+
+	private synchronized long untilVerify() {
+		return deleted || state == null || version == verifiedVersion || !ReplicaFile.isKnown(version.getProjectStateChecksum())
+			? LAST_RETRY_MS
+			: millisUntil(verifiedAt + TimeUnit.MILLISECONDS.toNanos(verifyMs));
+	}
+
+	/* called when the model has to be loaded or brought up to date */
+	private synchronized void hear() {
+		final long due = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(collectMs);
+		if (!isBehind()) {
+			updateAt = due;
+		}
+		// something new, so the server can be reached
+		if (retryAt - due > 0) {
+			retryAt = due;
+		}
+		heard++;
+		notifyAll();
+	}
+
+	private void edited() {
+		WorkspaceUtil.logException("The model of a replica was changed. It is loaded again.", //$NON-NLS-1$
+			new IllegalStateException("A replica is read-only")); //$NON-NLS-1$
+		hear();
+	}
+
+	/* Updating */
+
+	private void update() throws ESException {
+		updating.lock();
+		try {
+			if (deleted) {
+				throw problem;
+			}
+			final long upTo;
+			synchronized (this) {
+				upTo = heard;
+			}
+			final ESReplicaChange change = receive();
+			synchronized (this) {
+				received = Math.max(received, upTo);
+				lastCurrent = Instant.now();
+				if (!deleted) {
+					problem = null;
+				}
+				notifyAll();
+			}
+			if (change != null) {
+				tell(() -> listener.changed(this, change));
+			}
+		} catch (final InvalidProjectIdException ex) {
+			projectDeleted(ex);
+			throw ex;
+		} catch (final ESException ex) {
+			problem = ex;
+			throw ex;
+		} finally {
+			updating.unlock();
+		}
+	}
+
+	/* returns what changed, or null */
+	private ESReplicaChange receive() throws ESException {
+		final PrimaryVersionSpec old = version;
+		final PrimaryVersionSpec head = resolveHead(old);
+		final ReplicaState current = state;
+		if (current == null || current.isEdited() || head.getIdentifier() < old.getIdentifier()
+			|| head.getIdentifier() == old.getIdentifier() && !isSameContent(head, old)) {
+			return reload(head);
+		}
+		if (head.getIdentifier() == old.getIdentifier()) {
+			return null;
+		}
+		final List<AbstractChangePackage> changes;
+		try {
+			changes = call((server, id) -> server.getChanges(id, ModelUtil.clone(projectId), ModelUtil.clone(old),
+				ModelUtil.clone(head)));
+		} catch (final ESHistoryTrimmedException | ESDifferentBaseVersionException | InvalidVersionSpecException ex) {
+			// the way from this version to the newest one isn't known any more
+			return reload(head);
+		}
+		try {
+			return apply(current, changes, head);
+		} finally {
+			for (final AbstractChangePackage changePackage : changes) {
+				if (changePackage instanceof FileBasedChangePackage) {
+					WireFormat.deleteFiles((FileBasedChangePackage) changePackage);
+				}
+			}
+		}
+	}
+
+	private ESReplicaChange apply(ReplicaState current, List<AbstractChangePackage> changes, PrimaryVersionSpec head)
+		throws ESException {
+		access.writeLock().lock();
+		try {
+			final ESReplicaChange change = current.apply(changes, head);
+			version = head;
+			return change;
+		} catch (final RuntimeException ex) {
+			// SUPPRESS CHECKSTYLE IllegalCatch: the model is half changed; readers wait for another one
+			WorkspaceUtil.logException("Changes could not be applied to a replica. It is loaded again.", ex); //$NON-NLS-1$
+			state = null;
+			try {
+				return reload(head);
+			} catch (final ESException failure) {
+				useSavedModel();
+				throw failure;
+			}
+		} finally {
+			access.writeLock().unlock();
+		}
+	}
+
+	private void useSavedModel() {
+		final ReplicaFile.Saved saved = file == null ? null : file.load();
+		if (saved != null) {
+			setState(newState(saved.project(), saved.version()));
+		}
+	}
+
+	private ESReplicaChange reload(PrimaryVersionSpec head) throws ESException {
+		final PrimaryVersionSpec old = version;
+		setState(newState(loadProject(head), head));
+		return ReplicaState.Change.reloaded(old, head);
+	}
+
+	private Project loadProject(PrimaryVersionSpec head) throws ESException {
+		final Project project = call(
+			(server, id) -> server.getProject(id, ModelUtil.clone(projectId), ModelUtil.clone(head)));
+		if (project == null) {
+			throw new ESException("The server returned no project"); //$NON-NLS-1$
+		}
+		return project;
+	}
+
+	private PrimaryVersionSpec resolveHead(PrimaryVersionSpec base) throws ESException {
+		return call((server, id) -> server.resolveVersionSpec(id, ModelUtil.clone(projectId),
+			Versions.createHEAD(base)));
+	}
+
+	private static boolean isSameContent(PrimaryVersionSpec one, PrimaryVersionSpec other) {
+		final long first = one.getProjectStateChecksum();
+		final long second = other.getProjectStateChecksum();
+		return first == second || !ReplicaFile.isKnown(first) || !ReplicaFile.isKnown(second);
+	}
+
+	private void verify() throws ESException {
+		final ReplicaState current = state;
+		final PrimaryVersionSpec verified = version;
+		boolean right;
+		try {
+			// reads only, so others can read meanwhile
+			right = ReplicaFile.hasChecksum(current.getProject(), verified);
+		} catch (final SerializationException ex) {
+			WorkspaceUtil.logException("The checksum of a replica could not be computed", ex); //$NON-NLS-1$
+			right = true;
+		}
+		verifiedAt = System.nanoTime();
+		verifiedVersion = verified;
+		if (!right) {
+			WorkspaceUtil.logWarning(MessageFormat.format(
+				"Version {0} of a replica has a wrong checksum. It is loaded again.", verified.getIdentifier()), null); //$NON-NLS-1$
+			try {
+				final ESReplicaChange change = reload(resolveHead(verified));
+				tell(() -> listener.changed(this, change));
+			} catch (final ESException ex) {
+				// not verified, so that it is tried again
+				verifiedVersion = null;
+				problem = ex;
+				throw ex;
+			}
+		}
+	}
+
+	private void save() throws IOException {
+		final ReplicaState current = state;
+		if (file == null || current == null || version == savedVersion || current.isEdited()) {
+			return;
+		}
+		savedAt = System.nanoTime();
+		file.save(current.getProject(), version);
+		savedVersion = version;
+	}
+
+	private void projectDeleted(ESException reason) {
+		synchronized (this) {
+			if (deleted) {
+				return;
+			}
+			deleted = true;
+			problem = reason;
+			notifyAll();
+		}
+		watch.close();
+		tell(() -> listener.projectDeleted(this));
+	}
+
+	private void tell(Runnable event) {
+		if (listener == null) {
+			return;
+		}
+		updating.lock();
+		try {
+			event.run();
+		} catch (final RuntimeException ex) {
+			// SUPPRESS CHECKSTYLE IllegalCatch: code of the application
+			WorkspaceUtil.logException("A listener of a replica failed", ex); //$NON-NLS-1$
+		} finally {
+			updating.unlock();
+		}
+	}
+
+	/* The session */
+
+	private <T> T call(Call<T> call) throws ESException {
+		final SessionId current = signIn();
+		try {
+			return call.run(connectionManager, current);
+		} catch (final UnknownSessionException | SessionTimedOutException ex) {
+			forget(current);
+			return call.run(connectionManager, signIn());
+		}
+	}
+
+	private void forget(SessionId lost) {
+		signingIn.lock();
+		try {
+			if (session == lost) {
+				session = null;
+			}
+		} finally {
+			signingIn.unlock();
+		}
+	}
+
+	/* so that the server doesn't count it as an active session any more */
+	private void signOut() {
+		final SessionId current = session;
+		if (current == null || problem != null) {
+			return;
+		}
+		try {
+			connectionManager.logout(current);
+		} catch (final ESException ex) {
+			// the session times out
+			return;
+		} finally {
+			forget(current);
+		}
+	}
+
+	private SessionId signIn() throws ESException {
+		signingIn.lock();
+		try {
+			if (session != null) {
+				return session;
+			}
+			if (refused != null && nextSignIn - System.nanoTime() > 0) {
+				throw refused;
+			}
+			// encrypted each time, because the server's certificate can have been replaced
+			session = connectionManager.logIn(user, KeyStoreManager.getInstance().encrypt(password, serverInfo),
+				ModelUtil.clone(serverInfo), Configuration.getVersioningInfo().getClientVersion()).getSessionId();
+			refused = null;
+			signInRetry = FIRST_RETRY_MS;
+			return session;
+		} catch (final AccessControlException ex) {
+			refused = ex;
+			nextSignIn = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REFUSED_RETRY_MS);
+			throw ex;
+		} finally {
+			signingIn.unlock();
+		}
+	}
+
+	/** Connects the watch with this replica. */
+	private final class Watched implements WatchedProject {
+
+		public ConnectionManager getConnectionManager() {
+			return connectionManager;
+		}
+
+		public ProjectId getProjectId() {
+			return ModelUtil.clone(projectId);
+		}
+
+		public PrimaryVersionSpec getBaseVersion() {
+			return version;
+		}
+
+		public SessionId getSession() {
+			signingIn.lock();
+			try {
+				if (session == null && nextSignIn - System.nanoTime() > 0) {
+					return null;
+				}
+				return signIn();
+			} catch (final ESException ex) {
+				problem = ex;
+				if (refused == null) {
+					nextSignIn = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(signInRetry);
+					signInRetry = Math.min(LAST_RETRY_MS, 2 * signInRetry);
+				}
+				return null;
+			} finally {
+				signingIn.unlock();
+			}
+		}
+
+		public void signInAgain(SessionId lost) {
+			forget(lost);
+		}
+
+		@Override
+		public boolean isSame(PrimaryVersionSpec head, PrimaryVersionSpec base) {
+			return head.equals(base) && isSameContent(head, base);
+		}
+
+		public void newVersion(PrimaryVersionSpec newVersion, String author) {
+			hear();
+		}
+
+		@Override
+		public void contact() {
+			synchronized (ReplicaImpl.this) {
+				if (heard == received && !deleted) {
+					lastCurrent = Instant.now();
+					problem = null;
+				}
+			}
+		}
+
+		public void deleted() {
+			projectDeleted(new ESProjectNotFoundException("The project was deleted on the server")); //$NON-NLS-1$
+		}
+	}
+}

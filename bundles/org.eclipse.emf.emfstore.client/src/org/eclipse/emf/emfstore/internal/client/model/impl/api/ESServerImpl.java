@@ -21,19 +21,25 @@ import java.util.concurrent.Callable;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.SubMonitor;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
+import org.eclipse.emf.emfstore.client.ESReplica;
+import org.eclipse.emf.emfstore.client.ESReplicaOptions;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
+import org.eclipse.emf.emfstore.internal.client.model.impl.ReplicaImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommandWithException;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.api.AbstractAPIImpl;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
@@ -375,5 +381,25 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 		}
 
 		return null;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESServer#openReplica(java.lang.String, java.lang.String, java.lang.String,
+	 *      org.eclipse.emf.emfstore.client.ESReplicaOptions, org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	public ESReplica openReplica(String projectId, String name, String password, ESReplicaOptions options,
+		IProgressMonitor monitor) throws ESException {
+		final ServerInfo serverInfo = RunESCommand.runReadOnly(new Callable<ServerInfo>() {
+			public ServerInfo call() throws Exception {
+				return ModelUtil.clone(toInternalAPI());
+			}
+		});
+		final SubMonitor progress = SubMonitor.convert(monitor, 1);
+		final ESReplica replica = new ReplicaImpl(ESWorkspaceProviderImpl.getInstance().getConnectionManager(),
+			serverInfo, projectId, name, password, options);
+		progress.worked(1);
+		return replica;
 	}
 }

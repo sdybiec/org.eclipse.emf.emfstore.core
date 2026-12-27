@@ -1,5 +1,13 @@
 # Change log
 
+## 2.7.0 (2026-12-27)
+
+### Added
+
+- A read-only copy of a project that stays up to date, for applications that only read, such as a web application at another
+  site: `ESServer.openReplica`. It receives only the changes, serves many threads at once, and tells which elements changed. See
+  [A read-only copy that stays up to date](docs/features.md#a-read-only-copy-that-stays-up-to-date).
+
 ## 2.6.0 (2026-12-27)
 
 ### Added
