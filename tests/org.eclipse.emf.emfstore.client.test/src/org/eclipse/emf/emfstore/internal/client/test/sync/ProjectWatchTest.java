@@ -380,6 +380,29 @@ public class ProjectWatchTest extends ESTestWithLoggedInUser {
 		assertTrue(alice().hasLocalChanges());
 	}
 
+	/* the server takes the roles away before it says that the project is gone */
+	@Test
+	public void aDeletionIsReportedAlsoIfItTakesLong() throws Exception {
+		final Heard alice = watch(alice());
+		final ProjectId project = alice().getProjectSpace().getProjectId();
+		ProjectEvents.getInstance().projectDeleting(project);
+		admin().removeParticipant(project, userOf(alice()));
+		Thread.sleep(5 * HEARTBEAT_MS);
+		assertTrue(watches.get(0).isConnected());
+		ProjectEvents.getInstance().projectDeleted(project);
+		assertEquals("deleted", alice.next()); //$NON-NLS-1$
+	}
+
+	@Test
+	public void aProjectThatWasNotDeletedIsCheckedAgain() throws Exception {
+		watch(alice());
+		final ProjectId project = alice().getProjectSpace().getProjectId();
+		ProjectEvents.getInstance().projectDeleting(project);
+		ProjectEvents.getInstance().projectKept(project);
+		admin().removeParticipant(project, userOf(alice()));
+		await("disconnected", () -> !watches.get(0).isConnected()); //$NON-NLS-1$
+	}
+
 	@Test
 	public void closingEndsTheStream() throws Exception {
 		final Heard alice = watch(alice());
