@@ -11,7 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.exceptions;
 
-import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 
 /**
  * Represents a condition where a session is not known.
@@ -19,7 +19,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  * @author koegel
  */
 @SuppressWarnings("serial")
-public class UnknownSessionException extends ESException {
+public class UnknownSessionException extends ESAccessDeniedException {
 
 	/**
 	 * Default constructor.
@@ -41,4 +41,13 @@ public class UnknownSessionException extends ESException {
 		super(message);
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException#isSessionExpired()
+	 */
+	@Override
+	public boolean isSessionExpired() {
+		return true;
+	}
 }

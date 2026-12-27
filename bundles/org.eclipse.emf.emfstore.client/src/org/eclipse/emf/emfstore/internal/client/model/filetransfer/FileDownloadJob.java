@@ -107,7 +107,7 @@ public class FileDownloadJob extends FileTransferJob {
 			FilePartitionerUtil.writeChunk(getFile(), fileChunk);
 			monitor.worked(1);
 			incrementChunkNumber();
-			if (isCanceled()) {
+			if (isCanceled() || monitor.isCanceled()) {
 				status.transferCancelled();
 				return false;
 			}

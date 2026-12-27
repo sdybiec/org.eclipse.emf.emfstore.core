@@ -13,6 +13,7 @@ package org.eclipse.emf.emfstore.internal.server.core.helper;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Set;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
@@ -21,6 +22,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
@@ -214,13 +216,7 @@ public class ResourceHelper {
 		final Resource resource = serverSpace.eResource().getResourceSet().createResource(resourceURI);
 		resource.getContents().add(obj);
 
-		if (resource instanceof XMIResource) {
-			final XMIResource xmiResource = (XMIResource) resource;
-			for (final EObject modelElement : project.getAllModelElements()) {
-				final ModelElementId modelElementId = project.getModelElementId(modelElement);
-				xmiResource.setID(modelElement, modelElementId.getId());
-			}
-		}
+		setIds(resource, project);
 
 		save(obj);
 	}
@@ -240,13 +236,7 @@ public class ResourceHelper {
 	public void saveWithProject(EObject eObject, Project project) throws FatalESException {
 		final Resource resource = eObject.eResource();
 
-		if (resource instanceof XMIResource) {
-			final XMIResource xmiResource = (XMIResource) resource;
-			for (final EObject modelElement : project.getAllModelElements()) {
-				final ModelElementId modelElementId = project.getModelElementId(modelElement);
-				xmiResource.setID(modelElement, modelElementId.getId());
-			}
-		}
+		setIds(resource, project);
 
 		save(eObject);
 	}
@@ -288,5 +278,20 @@ public class ResourceHelper {
 			}
 		}
 
+	}
+
+	private static void setIds(Resource resource, Project project) {
+		if (!(resource instanceof XMIResource)) {
+			return;
+		}
+		final Set<EObject> modelElements = project.getAllModelElements();
+		if (project instanceof IdEObjectCollectionImpl && ((IdEObjectCollectionImpl) project).shareIdsWith(resource)) {
+			return;
+		}
+		final XMIResource xmiResource = (XMIResource) resource;
+		for (final EObject modelElement : modelElements) {
+			final ModelElementId modelElementId = project.getModelElementId(modelElement);
+			xmiResource.setID(modelElement, modelElementId.getId());
+		}
 	}
 }

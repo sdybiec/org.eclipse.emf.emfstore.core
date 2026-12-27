@@ -44,12 +44,33 @@ fails. Run it with more seeds if you touch recording, update, commit or merge.
 The performance workflow measures each push against 1.9.0. [releng/performance](releng/performance/README.md) explains
 how to run the full comparison.
 
+## Keep the API compatible
+
+Packages without `internal` in their name are API. Within a major version, code and extensions that work with a release have
+to work with every later one. Compare your change with the last release:
+
+```bash
+releng/api/check.py
+```
+
+It takes a few minutes, needs a network connection, and also runs for every push. It reports, for example:
+
+| Reported | What to do |
+|---|---|
+| Something was removed or changed | Keep it, mark it `@Deprecated` and add the new one beside it. |
+| A method was added to an interface that applications implement | Give it a default implementation. The check still reports it, since it could clash with a method of another interface: add a filter with a comment to `.settings/.api_filters`. If only EMFStore should implement the interface, it needs `@noimplement`, but adding that later is a break too. |
+| A missing `@since` tag | Add one with the version in development, such as `@since 2.5`. |
+| A bundle wasn't compared | A new bundle has nothing to compare with: set `tycho.apitools.verify.skip` in its POM until it was released. |
+
+The check knows about signatures only. Extension points, settings, stored data, the network protocol, and when observers are
+called have to stay compatible as well, and need tests.
+
+Its warnings list the places where the API still uses internal types. Don't add new ones.
+
 ## Write
 
 - Follow the code around you. Checkstyle runs in the build and fails it.
 - Give each bug fix a test that fails without the fix, and list new test classes in the bundle's `All...Tests` suite.
-- Packages with `internal` in their name are not API. Changes to other packages have to be compatible within a major
-  version; mark additions with `@since`.
 - Data written by an older version must stay readable. `Emfstore1DataTest` opens data of 1.9.0.
 - New files start with the license header of their neighbors.
 - Describe changes that users notice in [CHANGELOG.md](CHANGELOG.md), and features and settings in [docs](docs/README.md).

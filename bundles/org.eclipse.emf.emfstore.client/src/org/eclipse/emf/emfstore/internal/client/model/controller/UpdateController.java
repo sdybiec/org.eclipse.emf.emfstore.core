@@ -19,6 +19,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
@@ -34,14 +35,15 @@ import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictE
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.keys.KeyCheck;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
+import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictDetector;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ModelElementIdToEObjectMappingImpl;
-import org.eclipse.emf.emfstore.internal.server.impl.api.ESConflictSetImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersionSpec;
@@ -276,7 +278,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		if (conflicts.getConflictBuckets().isEmpty()) {
 			return localChanges;
 		}
-		resolve(conflicts);
+		resolve(conflicts, ProjectStates.remote(getProjectSpace().getProject(), localChanges, incomingChanges));
 		return getProjectSpace().mergeResolvedConflicts(conflicts, Lists.newArrayList(localChanges), incomingChanges);
 	}
 
@@ -303,9 +305,11 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 				"Merging by property does not support {0}; merging by operation instead", merge.getUnsupported()); //$NON-NLS-1$
 			return null;
 		}
+		final Supplier<Project> remoteState = ProjectStates.remote(getProjectSpace().getProject(), localChanges,
+			incomingChanges);
 		ChangeConflictSet conflicts = merge.merge(idToEObjectMapping);
 		while (conflicts != null) {
-			resolve(conflicts);
+			resolve(conflicts, remoteState);
 			if (!merge.takeChoices()) {
 				throw new ChangeConflictException(Messages.UpdateController_UnresolvedConflicts, conflicts);
 			}
@@ -314,9 +318,10 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		return merge;
 	}
 
-	private void resolve(ChangeConflictSet conflicts) throws ChangeConflictException {
+	private void resolve(ChangeConflictSet conflicts, Supplier<Project> remoteState) throws ChangeConflictException {
+		conflicts.setRemoteState(remoteState);
 		getProgressMonitor().subTask(Messages.UpdateController_ConflictsDetected);
-		if (!callback.conflictOccurred(new ESConflictSetImpl(conflicts), getProgressMonitor())) {
+		if (!callback.conflictOccurred(conflicts.toAPI(), getProgressMonitor())) {
 			throw new ChangeConflictException(conflicts);
 		}
 	}

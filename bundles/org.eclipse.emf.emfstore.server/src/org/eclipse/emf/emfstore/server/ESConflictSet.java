@@ -14,6 +14,9 @@ package org.eclipse.emf.emfstore.server;
 
 import java.util.Set;
 
+import org.eclipse.emf.emfstore.common.model.ESModelElementId;
+import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
+
 /**
  * <p>
  * Represents conflicting changes on models.
@@ -36,4 +39,17 @@ public interface ESConflictSet {
 	 * @return a set of conflicts
 	 */
 	Set<ESConflict> getConflicts();
+
+	/**
+	 * Returns a copy of the project as it is on the server, without the local changes. Use it to show the remote value
+	 * of a feature that is in conflict: find the element by its id, which is the same as in the local project.
+	 * <p>
+	 * The copy is made by the first call, which takes time and memory for a large project. Make that call while the
+	 * conflicts are being resolved, or before the project changes again.
+	 * </p>
+	 *
+	 * @return the remote state of the project
+	 * @since 2.6
+	 */
+	ESObjectContainer<ESModelElementId> getRemoteState();
 }

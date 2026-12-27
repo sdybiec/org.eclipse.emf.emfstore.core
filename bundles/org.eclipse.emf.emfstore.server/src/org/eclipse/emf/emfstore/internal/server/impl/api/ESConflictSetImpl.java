@@ -13,6 +13,8 @@ package org.eclipse.emf.emfstore.internal.server.impl.api;
 
 import java.util.Set;
 
+import org.eclipse.emf.emfstore.common.model.ESModelElementId;
+import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.api.InternalAPIDelegator;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
@@ -66,5 +68,14 @@ public class ESConflictSetImpl implements ESConflictSet, InternalAPIDelegator<ES
 			.toExternal(toInternalAPI().getConflictBuckets());
 		return conflicts;
 
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.ESConflictSet#getRemoteState()
+	 */
+	public ESObjectContainer<ESModelElementId> getRemoteState() {
+		return toInternalAPI().getRemoteState();
 	}
 }

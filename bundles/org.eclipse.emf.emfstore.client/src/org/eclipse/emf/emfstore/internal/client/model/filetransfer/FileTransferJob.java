@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.internal.client.model.filetransfer;
 import java.io.File;
 
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
@@ -166,6 +167,14 @@ public abstract class FileTransferJob extends Job {
 	protected SessionId getSessionId() {
 		return sessionId;
 	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.core.runtime.jobs.Job#run(org.eclipse.core.runtime.IProgressMonitor)
+	 */
+	@Override
+	protected abstract IStatus run(IProgressMonitor monitor);
 
 	/**
 	 * Whether the user canceled the transfer.

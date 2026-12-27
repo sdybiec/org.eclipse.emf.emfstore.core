@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.internal.client.test;
 import org.eclipse.emf.emfstore.internal.client.test.caching.AllCachingTests;
 import org.eclipse.emf.emfstore.internal.client.test.common.AllCommonTests;
 import org.eclipse.emf.emfstore.internal.client.test.connectionmanager.SessionManagerTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.ApplicationApiTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.ConflictLinkedElementsTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.DuplicateKeyTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.FeatureMapSyncTest;
@@ -58,6 +59,7 @@ import org.junit.runners.Suite;
 	RecordingFailureTest.class,
 	ProjectWatchTest.class,
 	SyncLeaseTest.class,
+	ApplicationApiTest.class,
 	MultipleWorkspacesTest.class,
 	UndoAcrossSyncTest.class,
 	UpdateCommitSyncContractTest.class,

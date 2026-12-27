@@ -11,7 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.exceptions;
 
-import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 
 /**
  * Represents a access control violation. Access to a server resource may not be allowed for current user or user name
@@ -20,7 +20,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  * @author koegel
  */
 @SuppressWarnings("serial")
-public class AccessControlException extends ESException {
+public class AccessControlException extends ESAccessDeniedException {
 
 	/**
 	 * Constructor.

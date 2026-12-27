@@ -16,6 +16,7 @@ import java.util.Date;
 import java.util.List;
 
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
@@ -24,6 +25,7 @@ import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictE
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
+import org.eclipse.emf.emfstore.server.model.ESElementChange;
 import org.eclipse.emf.emfstore.server.model.ESLocalProjectId;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESBranchVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
@@ -280,6 +282,15 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	ESUsersession getUsersession();
 
 	/**
+	 * Sets the session that this project's calls to the server use, for example after the user signed in again. EMFStore
+	 * asks the session provider for one if the project has none.
+	 *
+	 * @param session the session, or <code>null</code> to use none
+	 * @since 2.6
+	 */
+	void setUsersession(ESUsersession session);
+
+	/**
 	 * Returns the base version of the project.
 	 *
 	 * @return the base version of the project
@@ -366,6 +377,49 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * @return {@code true}, if there are any uncommitted changes, {@code false} otherwise
 	 */
 	boolean hasUncommitedChanges();
+
+	/**
+	 * Returns what the local changes that weren't committed yet do to the elements of the model.
+	 *
+	 * @return the changes, in the order they were made
+	 * @since 2.6
+	 */
+	List<ESElementChange> getUncommittedChanges();
+
+	/**
+	 * Returns the number of local operations that weren't committed yet. This is much faster than
+	 * {@link #getUncommittedChanges()}, so use it to find out whether to call that again.
+	 *
+	 * @return the number of operations
+	 * @since 2.6
+	 */
+	int getUncommittedOperationCount();
+
+	/**
+	 * Returns a copy of the project as it was committed, without the local changes. Find an element by its id, which is
+	 * the same as in this project. Each call makes a new copy, which takes time and memory for a large project.
+	 *
+	 * @return the project at its base version
+	 * @since 2.6
+	 */
+	ESObjectContainer<ESModelElementId> getCommittedState();
+
+	/**
+	 * Returns the resource set that holds this project's model, for example to create an editing domain. EMFStore manages
+	 * its resources: don't add, save or unload them.
+	 *
+	 * @return the resource set
+	 * @since 2.6
+	 */
+	ResourceSet getResourceSet();
+
+	/**
+	 * Returns the files that are attached to this project.
+	 *
+	 * @return the attachments
+	 * @since 2.6
+	 */
+	ESAttachments getAttachments();
 
 	/**
 	 * Returns the {@link ESRemoteProject} on a server this local project is associated with.

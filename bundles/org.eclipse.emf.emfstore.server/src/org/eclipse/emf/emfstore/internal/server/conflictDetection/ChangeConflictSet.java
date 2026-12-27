@@ -14,9 +14,14 @@ package org.eclipse.emf.emfstore.internal.server.conflictDetection;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
+import org.eclipse.emf.emfstore.common.model.ESModelElementId;
+import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 import org.eclipse.emf.emfstore.internal.common.api.APIDelegate;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectStateImpl;
 import org.eclipse.emf.emfstore.internal.server.impl.api.ESConflictSetImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
@@ -39,6 +44,8 @@ public class ChangeConflictSet implements APIDelegate<ESConflictSet> {
 	private final Set<AbstractOperation> notInvolvedInConflict;
 	private final List<AbstractChangePackage> leftChanges;
 	private final List<AbstractChangePackage> rightChanges;
+	private Supplier<Project> remoteStateSource;
+	private ESObjectContainer<ESModelElementId> remoteState;
 
 	/**
 	 * Constructor.
@@ -135,5 +142,31 @@ public class ChangeConflictSet implements APIDelegate<ESConflictSet> {
 	 */
 	public List<AbstractChangePackage> getRightChanges() {
 		return rightChanges;
+	}
+
+	/**
+	 * Sets how to make a copy of the project in its remote state.
+	 *
+	 * @param source makes the copy, once it is asked for
+	 */
+	public void setRemoteState(Supplier<Project> source) {
+		remoteStateSource = source;
+		remoteState = null;
+	}
+
+	/**
+	 * Returns a copy of the project in its remote state.
+	 *
+	 * @return the remote state
+	 */
+	public synchronized ESObjectContainer<ESModelElementId> getRemoteState() {
+		if (remoteState == null) {
+			if (remoteStateSource == null) {
+				throw new IllegalStateException("The remote state is not known for these conflicts"); //$NON-NLS-1$
+			}
+			remoteState = new ProjectStateImpl(remoteStateSource.get());
+			remoteStateSource = null;
+		}
+		return remoteState;
 	}
 }

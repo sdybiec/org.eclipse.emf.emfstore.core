@@ -19,17 +19,6 @@ import org.eclipse.osgi.util.NLS;
  */
 public class Messages extends NLS {
 	private static final String BUNDLE_NAME = "org.eclipse.emf.emfstore.internal.server.startup.messages"; //$NON-NLS-1$
-	public static String EmfStoreValidator_ChangeOperation_Has_No_ModelElementId;
-	public static String EmfStoreValidator_CheckingModelElementIds;
-	public static String EmfStoreValidator_CheckingProject;
-	public static String EmfStoreValidator_Errors;
-	public static String EmfStoreValidator_ModelElement_Has_No_ModelElementId;
-	public static String EmfStoreValidator_ProjectGenerationCompare;
-	public static String EmfStoreValidator_ProjectVersionCompareFailed;
-	public static String EmfStoreValidator_ResolvingAllElements;
-	public static String EmfStoreValidator_Validation;
-	public static String EmfStoreValidator_ValidationDuration;
-	public static String EmfStoreValidator_ValidationFailed;
 	public static String ServerHrefMigrator_BackupFailed;
 	public static String ServerHrefMigrator_ErrorDuringBackup;
 	public static String ServerHrefMigrator_ErrorDuringMigration;

@@ -76,14 +76,7 @@ public final class ProjectMerge {
 		check = FullMergeCheck.isEnabled() ? new FullMergeCheck(project) : null;
 		final Project copy = ModelUtil.clone(project);
 		ChangeWatch watch = new ChangeWatch(copy);
-		final ESCloseableIterable<AbstractOperation> reversed = localChanges.reversedOperations();
-		try {
-			for (final AbstractOperation operation : reversed.iterable()) {
-				operation.reverse().apply(copy);
-			}
-		} finally {
-			reversed.close();
-		}
+		ProjectStates.undo(copy, localChanges);
 		versions.readBase(copy, watch.stop());
 		if (check != null) {
 			check.readBase(copy);

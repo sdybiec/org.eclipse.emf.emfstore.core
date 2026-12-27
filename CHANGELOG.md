@@ -1,5 +1,38 @@
 # Change log
 
+## 2.6.0 (2026-12-27)
+
+### Added
+
+- Applications no longer need EMFStore's internal classes for these:
+  - **Conflicts:** `ESConflict.keepLocal` and `keepRemote`, `ESOperation.getElementChanges` and `ESConflictSet.getRemoteState`. See
+    [Conflicts](docs/features.md#conflicts).
+  - **Local changes:** `ESLocalProject.getUncommittedChanges`, `getUncommittedOperationCount` and `getCommittedState`. See
+    [What is not committed yet](docs/features.md#what-is-not-committed-yet).
+  - **Attached files:** `ESLocalProject.getAttachments`. See [Attached files](docs/features.md#attached-files).
+  - **One workspace per user:** `ESWorkspaceProvider.open` and `disposeUnused`. See
+    [Several workspaces in one process](docs/features.md#several-workspaces-in-one-process).
+  - **Failures:** `ESConflictException`, `ESAccessDeniedException`, `ESConnectionException`, `ESProjectNotFoundException` and
+    `ESFileTransferException`. The internal exceptions extend them, so code that catches those still works.
+  - **Others:** `ESWorkspaceProvider.addObserver`, `ESLocalProject.setUsersession` and `getResourceSet`, `ESKeyStoreManager.get` and
+    `ESLogMessage.getDate`.
+
+### Removed
+
+- The settings `emfstore.validation`, `emfstore.validation.level` and `emfstore.validation.exclude`, and the code behind them.
+  Nothing read them, in 1.9.0 either: the server never validated its data when it started. The admin command `check` does that
+  when you want it. See [Checking the data](docs/administration.md#checking-the-data).
+
+### Changed
+
+- Projects need less memory: a project's file no longer keeps a second and third copy of the id map. For small elements that is
+  about 200 of 1,100 bytes per element in a client, and 100 of 580 for a project loaded on a server.
+
+### Fixed
+
+- A server with many projects starts faster and lists them faster. For each file that it loaded, it used to look through all
+  files that were loaded already.
+
 ## 2.5.0 (2026-12-26)
 
 ### Added

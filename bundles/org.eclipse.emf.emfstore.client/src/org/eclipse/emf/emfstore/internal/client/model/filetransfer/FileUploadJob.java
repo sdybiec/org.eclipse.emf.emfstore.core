@@ -90,7 +90,7 @@ public class FileUploadJob extends FileTransferJob {
 					transmitted,
 					getFileInformation().getFileSize()));
 			incrementChunkNumber();
-			if (isCanceled()) {
+			if (isCanceled() || monitor.isCanceled()) {
 				return false;
 			}
 		} while (!fileChunk.isLast());
