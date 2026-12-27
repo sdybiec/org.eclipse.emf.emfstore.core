@@ -19,11 +19,15 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESReplica;
+import org.eclipse.emf.emfstore.client.ESReplicaIndex;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
@@ -43,7 +47,7 @@ import org.junit.rules.TemporaryFolder;
 /**
  * Compares a read-only replica with a checked out project that is updated. Prints the median times in milliseconds as
  * {@code REPLICA} lines. It takes the settings {@code elements}, {@code changes} and {@code repetitions} of
- * {@link ScenarioPerformanceTest}.
+ * {@link ScenarioPerformanceTest}. With {@code emfstore.perf.twoCopies=true}, the replica keeps two copies of the model.
  */
 public class ReplicaPerformanceTest extends ESTestWithServer {
 
@@ -55,7 +59,10 @@ public class ReplicaPerformanceTest extends ESTestWithServer {
 	private final int elements = Integer.getInteger("emfstore.perf.elements", 1000); //$NON-NLS-1$
 	private final int changes = Integer.getInteger("emfstore.perf.changes", 10); //$NON-NLS-1$
 	private final int repetitions = Integer.getInteger("emfstore.perf.repetitions", 3); //$NON-NLS-1$
+	private final boolean twoCopies = Boolean.getBoolean("emfstore.perf.twoCopies"); //$NON-NLS-1$
 	private final Random random = new Random(1);
+	private final ESReplicaIndex<String, TestElement> byName = ESReplicaIndex.of(TestElement.class,
+		TestElement::getName);
 
 	@BeforeClass
 	public static void beforeClass() {
@@ -85,7 +92,7 @@ public class ReplicaPerformanceTest extends ESTestWithServer {
 
 		final File folder = temporary.newFolder();
 		// it hears of a commit, but leaves the update to this test
-		final ESReplicaOptions options = new ESReplicaOptions().setFolder(folder)
+		final ESReplicaOptions options = new ESReplicaOptions().setFolder(folder).setTwoCopies(twoCopies).addIndex(byName)
 			.setCollectMs(TimeUnit.HOURS.toMillis(1));
 		final ESReplica[] replica = new ESReplica[1];
 		final Callable<Void> open = () -> {
@@ -93,10 +100,22 @@ public class ReplicaPerformanceTest extends ESTestWithServer {
 				ServerUtil.superUserPassword(), options, null);
 			return null;
 		};
+		final long heapBefore = usedHeap();
 		print("replica: open, loading everything", time(open)); //$NON-NLS-1$
+		// makes sure that the second copy is there
+		rename(all);
+		author.commit(new NullProgressMonitor());
+		replica[0].refresh();
+		System.out.println(String.format("REPLICA memory: %.1f MB", (usedHeap() - heapBefore) / 1e6)); //$NON-NLS-1$
+		local[0].update(new NullProgressMonitor());
+		final AtomicBoolean done = new AtomicBoolean();
+		final AtomicLong longest = new AtomicLong();
+		final Thread reader = new Thread(() -> readAllTheTime(replica[0], done, longest));
+		reader.start();
 
 		final List<Long> commits = new ArrayList<Long>();
 		final List<Long> refreshes = new ArrayList<Long>();
+		final List<Long> reads = new ArrayList<Long>();
 		final List<Long> updates = new ArrayList<Long>();
 		// the first round warms up
 		for (int round = 0; round <= repetitions; round++) {
@@ -106,17 +125,25 @@ public class ReplicaPerformanceTest extends ESTestWithServer {
 				version[0] = author.commit(new NullProgressMonitor()).getIdentifier();
 				return null;
 			}));
+			longest.set(0);
 			refreshes.add(time(() -> {
 				replica[0].refresh();
 				return null;
 			}));
+			// a reader that waited for the update returns after it
+			Thread.sleep(5);
+			reads.add(longest.get());
 			assertEquals(version[0], replica[0].getVersion().getIdentifier());
 			updates.add(time(() -> {
 				local[0].update(new NullProgressMonitor());
 				return null;
 			}));
 		}
+		done.set(true);
+		reader.join();
 		print("commit", median(commits)); //$NON-NLS-1$
+		print("replica: longest read during an update", median(reads)); //$NON-NLS-1$
+		printLookups(replica[0]);
 		print("replica: update", median(refreshes)); //$NON-NLS-1$
 		print("update of a local project", median(updates)); //$NON-NLS-1$
 
@@ -127,6 +154,49 @@ public class ReplicaPerformanceTest extends ESTestWithServer {
 		System.out.println("REPLICA file size: " + folder.listFiles((dir, name) -> name.endsWith(".bin"))[0].length()); //$NON-NLS-1$ //$NON-NLS-2$
 		print("replica: open from its folder", time(open)); //$NON-NLS-1$
 		replica[0].close();
+	}
+
+	private void readAllTheTime(ESReplica replica, AtomicBoolean done, AtomicLong longest) {
+		while (!done.get()) {
+			final long start = System.nanoTime();
+			replica.read(model -> model.find(byName, "element 1").size()); //$NON-NLS-1$
+			final long nanos = System.nanoTime() - start;
+			longest.accumulateAndGet(nanos, Math::max);
+			LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(100));
+		}
+	}
+
+	private void printLookups(ESReplica replica) {
+		final int lookups = 200;
+		long search = 0;
+		long find = 0;
+		for (int i = 0; i < 2 * lookups; i++) {
+			final String name = "element " + random.nextInt(elements); //$NON-NLS-1$
+			final long start = System.nanoTime();
+			final long one = replica.read(model -> model.getAllModelElements().stream()
+				.filter(element -> element instanceof TestElement && name.equals(((TestElement) element).getName()))
+				.count());
+			final long middle = System.nanoTime();
+			final int other = replica.read(model -> model.find(byName, name).size());
+			final long end = System.nanoTime();
+			assertEquals(one, other);
+			// the first half warms up
+			if (i >= lookups) {
+				search += middle - start;
+				find += end - middle;
+			}
+		}
+		System.out.println(String.format("REPLICA lookup by name: search %.1f us, index %.1f us", //$NON-NLS-1$
+			search / 1e3 / lookups, find / 1e3 / lookups));
+	}
+
+	private static long usedHeap() throws InterruptedException {
+		final Runtime runtime = Runtime.getRuntime();
+		for (int i = 0; i < 3; i++) {
+			System.gc();
+			Thread.sleep(100);
+		}
+		return runtime.totalMemory() - runtime.freeMemory();
 	}
 
 	private List<TestElement> populate(ESLocalProject project) {

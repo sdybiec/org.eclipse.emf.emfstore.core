@@ -71,6 +71,9 @@ user may no longer read the project. On the client, `ProjectWatch` reads the str
 
 `ReplicaImpl` is a [replica](features.md#a-read-only-copy-that-stays-up-to-date). It has no project space: it applies operations
 directly to a `Project` that `ReplicaState` holds. Everything it knows can be loaded again, so it answers every doubt with that.
+`ReplicaIndexes` finds elements by class and by the application's keys, and is brought up to date after each update. With two
+copies, `state` is the one that new readers get and `spare` the other, which lacks the changes in `missing` for a moment. Readers
+lock only the copy that they read, and check afterwards that it is still `state`.
 
 Every call passes `ServerCalls`, which refuses changes in maintenance, counts calls and writes the audit log. `AdminServer` is a
 second Jetty server for the [administration interface](administration.md); `AdminOperations` does the work. `Backups` copies the
@@ -96,7 +99,7 @@ its name should start with `get`; `ServerCalls` takes any other new name for a c
 - Each `ESLocalProject.watch` has a thread that waits for the server. Listeners run on it, or on a short-lived one after a commit,
   update or sync, one at a time and with the project's workspace bound.
 - Each replica has two threads: one waits for the server, the other updates, verifies and saves. Only the thread that holds the
-  `updating` lock changes the model, and it takes the write lock only while it applies changes.
+  `updating` lock changes a copy of the model, and it takes the copy's write lock only while it applies changes.
 - A thread uses the workspace that was bound to it, see [several workspaces](features.md#several-workspaces-in-one-process).
 
 ## Tests that protect this

@@ -1,5 +1,19 @@
 # Change log
 
+## 2.8.0 (not released yet)
+
+### Added
+
+- A read-only copy can keep two copies of the model, so that readers never wait for an update: `ESReplicaOptions.setTwoCopies`. See
+  [Two copies, so that nobody waits](docs/features.md#two-copies-so-that-nobody-waits).
+- A read-only copy finds elements by keys of your own, such as an article number, without searching the model:
+  `ESReplicaIndex` and `ESReplicaModel.find`. See [Finding elements](docs/features.md#finding-elements).
+
+### Improved
+
+- `getAllModelElementsByClass` of a read-only copy no longer searches the whole model.
+- A reader within a reader of a read-only copy sees the same version.
+
 ## 2.7.0 (2026-12-27)
 
 ### Added

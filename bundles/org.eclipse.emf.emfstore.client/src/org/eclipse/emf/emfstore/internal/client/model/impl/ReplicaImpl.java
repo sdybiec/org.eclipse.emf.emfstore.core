@@ -17,10 +17,10 @@ import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import org.eclipse.emf.emfstore.client.ESReplica;
 import org.eclipse.emf.emfstore.client.ESReplicaChange;
+import org.eclipse.emf.emfstore.client.ESReplicaIndex;
 import org.eclipse.emf.emfstore.client.ESReplicaListener;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
@@ -86,12 +86,22 @@ public final class ReplicaImpl implements ESReplica {
 	private final long verifyMs;
 	private final ESReplicaListener listener;
 	private final ReplicaFile file;
+	private final boolean twoCopies;
+	private final List<ESReplicaIndex<?, ?>> indexes;
 
-	private final ReentrantReadWriteLock access = new ReentrantReadWriteLock();
-	/** Held by the only thread that may change {@link #state}. */
+	/** The copy that the current thread reads. */
+	private final ThreadLocal<ReplicaState> reading = new ThreadLocal<ReplicaState>();
+	/** Held by the only thread that may change {@link #state} and what follows it. */
 	private final ReentrantLock updating = new ReentrantLock();
-	/** Null while no usable model exists, which readers only see if loading it again failed. */
+	/** The copy that new readers get. Null while no usable one exists, because loading it again failed. */
 	private volatile ReplicaState state;
+	/**
+	 * The second copy, for the next update. It has the same version as {@link #state}, or lacks {@link #missing}. Null if
+	 * there is none, or none yet.
+	 */
+	private volatile ReplicaState spare;
+	/** The changes that {@link #spare} still lacks, or null. */
+	private List<AbstractChangePackage> missing;
 	private volatile PrimaryVersionSpec version;
 
 	private final ReentrantLock signingIn = new ReentrantLock();
@@ -141,6 +151,8 @@ public final class ReplicaImpl implements ESReplica {
 		saveMs = Math.min(LONGEST_MS, options.getSaveIntervalMs());
 		verifyMs = Math.min(LONGEST_MS, options.getVerifyIntervalMs());
 		listener = options.getListener();
+		twoCopies = options.isTwoCopies();
+		indexes = List.copyOf(options.getIndexes());
 		file = options.getFolder() == null ? null : new ReplicaFile(options.getFolder(), projectId);
 		boolean opened = false;
 		try {
@@ -172,18 +184,13 @@ public final class ReplicaImpl implements ESReplica {
 	}
 
 	private ReplicaState newState(Project project, PrimaryVersionSpec newVersion) {
-		return new ReplicaState(project, newVersion, this::edited);
+		return new ReplicaState(project, newVersion, indexes, this::edited);
 	}
 
 	private void setState(ReplicaState newState) {
-		access.writeLock().lock();
-		try {
-			state = newState;
-			if (newState != null) {
-				version = newState.getInternalVersion();
-			}
-		} finally {
-			access.writeLock().unlock();
+		state = newState;
+		if (newState != null) {
+			version = newState.getInternalVersion();
 		}
 	}
 
@@ -191,15 +198,37 @@ public final class ReplicaImpl implements ESReplica {
 	 * {@inheritDoc}
 	 */
 	public <T, E extends Exception> T read(Reader<T, E> reader) throws E {
-		access.readLock().lock();
+		final ReplicaState outer = reading.get();
+		if (outer != null) {
+			return reader.read(outer);
+		}
+		final ReplicaState current = enter();
+		reading.set(current);
 		try {
+			return reader.read(current);
+		} finally {
+			reading.remove();
+			current.leave();
+		}
+	}
+
+	private ReplicaState enter() {
+		while (true) {
 			final ReplicaState current = state;
 			if (current == null) {
 				throw new IllegalStateException("The replica has no model until the server can be reached", problem); //$NON-NLS-1$
 			}
-			return reader.read(current);
-		} finally {
-			access.readLock().unlock();
+			if (!twoCopies) {
+				current.enter();
+			} else if (!current.tryEnter()) {
+				// replaced just now, so the next attempt gets the new one
+				Thread.onSpinWait();
+				continue;
+			}
+			if (current == state) {
+				return current;
+			}
+			current.leave();
 		}
 	}
 
@@ -250,7 +279,7 @@ public final class ReplicaImpl implements ESReplica {
 	}
 
 	private void checkNotReading() {
-		if (access.getReadHoldCount() > 0) {
+		if (reading.get() != null) {
 			throw new IllegalStateException("Must not be called by a reader"); //$NON-NLS-1$
 		}
 	}
@@ -270,6 +299,7 @@ public final class ReplicaImpl implements ESReplica {
 		watch.close();
 		updating.lock();
 		try {
+			dropSpare();
 			if (file != null) {
 				save();
 				file.close();
@@ -311,6 +341,7 @@ public final class ReplicaImpl implements ESReplica {
 				}
 				updating.lock();
 				try {
+					followWithSpare();
 					if (untilVerify() <= 0) {
 						verify();
 					}
@@ -340,7 +371,7 @@ public final class ReplicaImpl implements ESReplica {
 	}
 
 	private synchronized long untilWork() {
-		long pause = Math.min(untilSave(), untilVerify());
+		long pause = isSpareNeeded() ? 0 : Math.min(untilSave(), untilVerify());
 		if (isBehind()) {
 			pause = Math.min(pause, millisUntil(updateAt));
 		}
@@ -411,6 +442,7 @@ public final class ReplicaImpl implements ESReplica {
 			}
 			if (change != null) {
 				tell(() -> listener.changed(this, change));
+				followWithSpare();
 			}
 		} catch (final InvalidProjectIdException ex) {
 			projectDeleted(ex);
@@ -425,6 +457,7 @@ public final class ReplicaImpl implements ESReplica {
 
 	/* returns what changed, or null */
 	private ESReplicaChange receive() throws ESException {
+		followWithSpare();
 		final PrimaryVersionSpec old = version;
 		final PrimaryVersionSpec head = resolveHead(old);
 		final ReplicaState current = state;
@@ -443,20 +476,100 @@ public final class ReplicaImpl implements ESReplica {
 			// the way from this version to the newest one isn't known any more
 			return reload(head);
 		}
+		if (twoCopies) {
+			return applyToSpare(current, changes, head);
+		}
 		try {
 			return apply(current, changes, head);
 		} finally {
-			for (final AbstractChangePackage changePackage : changes) {
-				if (changePackage instanceof FileBasedChangePackage) {
-					WireFormat.deleteFiles((FileBasedChangePackage) changePackage);
-				}
+			deleteFiles(changes);
+		}
+	}
+
+	private static void deleteFiles(List<AbstractChangePackage> changes) {
+		for (final AbstractChangePackage changePackage : changes) {
+			if (changePackage instanceof FileBasedChangePackage) {
+				WireFormat.deleteFiles((FileBasedChangePackage) changePackage);
 			}
+		}
+	}
+
+	/* Two copies: readers go on with the current one until the other has the new version. */
+	private ESReplicaChange applyToSpare(ReplicaState current, List<AbstractChangePackage> changes,
+		PrimaryVersionSpec head) throws ESException {
+		final ReplicaState next = spare;
+		if (next == null) {
+			// a reader changed the model just now
+			deleteFiles(changes);
+			return reload(head);
+		}
+		final ESReplicaChange change;
+		next.close();
+		try {
+			change = next.apply(changes, head);
+		} catch (final RuntimeException ex) {
+			// SUPPRESS CHECKSTYLE IllegalCatch: only the copy that nobody reads is damaged
+			WorkspaceUtil.logException("Changes could not be applied to a replica. It is loaded again.", ex); //$NON-NLS-1$
+			deleteFiles(changes);
+			spare = null;
+			return reload(head);
+		} finally {
+			next.open();
+		}
+		setState(next);
+		spare = current;
+		missing = changes;
+		return change;
+	}
+
+	/*
+	 * Brings the second copy up to the version of the first, or creates it. Waits for readers that still use it, but
+	 * nobody waits for this.
+	 */
+	private void followWithSpare() {
+		if (missing != null) {
+			final List<AbstractChangePackage> changes = missing;
+			final ReplicaState late = spare;
+			missing = null;
+			late.close();
+			try {
+				late.apply(changes, version);
+			} catch (final RuntimeException ex) {
+				// SUPPRESS CHECKSTYLE IllegalCatch: the other copy is right
+				WorkspaceUtil.logException("The second copy of a replica failed. It is made again.", ex); //$NON-NLS-1$
+				spare = null;
+			} finally {
+				late.open();
+				deleteFiles(changes);
+			}
+		}
+		final ReplicaState current = state;
+		if (isSpareNeeded()) {
+			// reads only, so others can read meanwhile
+			final ReplicaState copy = newState(ModelUtil.clone(current.getProject()), version);
+			// a reader can have changed it meanwhile; it is loaded again then
+			spare = current.isEdited() ? null : copy;
+		}
+	}
+
+	private boolean isSpareNeeded() {
+		final ReplicaState current = state;
+		final ReplicaState other = spare;
+		return twoCopies && !closed && !deleted && current != null && !current.isEdited()
+			&& (other == null || other.isEdited());
+	}
+
+	private void dropSpare() {
+		spare = null;
+		if (missing != null) {
+			deleteFiles(missing);
+			missing = null;
 		}
 	}
 
 	private ESReplicaChange apply(ReplicaState current, List<AbstractChangePackage> changes, PrimaryVersionSpec head)
 		throws ESException {
-		access.writeLock().lock();
+		current.close();
 		try {
 			final ESReplicaChange change = current.apply(changes, head);
 			version = head;
@@ -464,7 +577,6 @@ public final class ReplicaImpl implements ESReplica {
 		} catch (final RuntimeException ex) {
 			// SUPPRESS CHECKSTYLE IllegalCatch: the model is half changed; readers wait for another one
 			WorkspaceUtil.logException("Changes could not be applied to a replica. It is loaded again.", ex); //$NON-NLS-1$
-			state = null;
 			try {
 				return reload(head);
 			} catch (final ESException failure) {
@@ -472,19 +584,19 @@ public final class ReplicaImpl implements ESReplica {
 				throw failure;
 			}
 		} finally {
-			access.writeLock().unlock();
+			current.open();
 		}
 	}
 
 	private void useSavedModel() {
 		final ReplicaFile.Saved saved = file == null ? null : file.load();
-		if (saved != null) {
-			setState(newState(saved.project(), saved.version()));
-		}
+		setState(saved == null ? null : newState(saved.project(), saved.version()));
 	}
 
 	private ESReplicaChange reload(PrimaryVersionSpec head) throws ESException {
 		final PrimaryVersionSpec old = version;
+		// frees the memory before the new model arrives
+		dropSpare();
 		setState(newState(loadProject(head), head));
 		return ReplicaState.Change.reloaded(old, head);
 	}
@@ -516,6 +628,13 @@ public final class ReplicaImpl implements ESReplica {
 		try {
 			// reads only, so others can read meanwhile
 			right = ReplicaFile.hasChecksum(current.getProject(), verified);
+			final ReplicaState other = spare;
+			if (right && other != null && !other.isEdited() && !ReplicaFile.hasChecksum(other.getProject(), verified)) {
+				WorkspaceUtil.logWarning(MessageFormat.format(
+					"The second copy of version {0} of a replica has a wrong checksum. It is made again.", //$NON-NLS-1$
+					verified.getIdentifier()), null);
+				spare = null;
+			}
 		} catch (final SerializationException ex) {
 			WorkspaceUtil.logException("The checksum of a replica could not be computed", ex); //$NON-NLS-1$
 			right = true;

@@ -11,6 +11,10 @@
 package org.eclipse.emf.emfstore.client;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Options for {@link ESServer#openReplica}. Every option has a default, so {@code new ESReplicaOptions()} is a valid
@@ -35,6 +39,8 @@ public final class ESReplicaOptions {
 	private long saveIntervalMs = DEFAULT_SAVE_INTERVAL_MS;
 	private long verifyIntervalMs = DEFAULT_VERIFY_INTERVAL_MS;
 	private ESReplicaListener listener;
+	private boolean twoCopies;
+	private final List<ESReplicaIndex<?, ?>> indexes = new ArrayList<ESReplicaIndex<?, ?>>();
 
 	/**
 	 * @return the folder that the replica saves the model in, or <code>null</code>
@@ -122,6 +128,46 @@ public final class ESReplicaOptions {
 	 */
 	public ESReplicaOptions setListener(ESReplicaListener listener) {
 		this.listener = listener;
+		return this;
+	}
+
+	/**
+	 * @return whether the replica keeps two copies of the model
+	 * @since 2.8
+	 */
+	public boolean isTwoCopies() {
+		return twoCopies;
+	}
+
+	/**
+	 * With two copies of the model, readers never wait for an update: the changes are applied to the copy that nobody
+	 * reads, new readers get that one, and the other copy follows when its last reader has returned. It costs twice the
+	 * memory and applies each change twice.
+	 *
+	 * @param twoCopies whether to keep two copies; <code>false</code> by default
+	 * @return these options
+	 * @since 2.8
+	 */
+	public ESReplicaOptions setTwoCopies(boolean twoCopies) {
+		this.twoCopies = twoCopies;
+		return this;
+	}
+
+	/**
+	 * @return the indexes, which can't be changed here
+	 * @since 2.8
+	 */
+	public List<ESReplicaIndex<?, ?>> getIndexes() {
+		return Collections.unmodifiableList(indexes);
+	}
+
+	/**
+	 * @param index an index to find elements with, see {@link ESReplicaModel#find(ESReplicaIndex, Object)}
+	 * @return these options
+	 * @since 2.8
+	 */
+	public ESReplicaOptions addIndex(ESReplicaIndex<?, ?> index) {
+		indexes.add(Objects.requireNonNull(index));
 		return this;
 	}
 

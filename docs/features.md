@@ -129,7 +129,7 @@ List<String> names = replica.read(model -> model.getAllModelElementsByClass(Prod
 server.
 
 - **Any number of threads can read at once, and each reader sees one version.** The model changes only while nobody reads, so
-  a reader must be quick. Return values or copies, never elements of the model: they change with the next update.
+  a reader must be quick, unless there are [two copies](#two-copies-so-that-nobody-waits). Return values or copies, never elements of the model: they change with the next update.
 - **`change` says what to drop from a cache:** the ids and classes of all elements that were created, changed or deleted. If
   `isReloaded()` is true, drop everything. `model.getVersion()` is the version a reader sees, which fits a cache key or an HTTP
   `ETag`.
@@ -143,6 +143,35 @@ server.
 - **Whatever goes wrong with the model, it loads it again.** That happens if a change can't be applied, if the server was restored
   from a backup or no longer has the history since the replica's version, if your code changed the model by mistake, or if the
   checksum is wrong, which it checks every ten minutes (`setVerifyIntervalMs`).
+
+### Finding elements
+
+`getModelElement(id)` and `getAllModelElementsByClass(Product.class)` don't search the whole model of a replica. For your own keys, add an
+index:
+
+```java
+static final ESReplicaIndex<String, Product> BY_NUMBER = ESReplicaIndex.of(Product.class, Product::getNumber);
+
+options.addIndex(BY_NUMBER);
+
+List<String> names = replica.read(model -> model.find(BY_NUMBER, "4711").stream().map(Product::getName).toList());
+```
+
+- **A key depends only on the element itself:** its attributes and what it refers to. After an update, the replica computes the
+  keys of the changed elements only. It wouldn't notice that a key built from the container's name is wrong now.
+- **Keys needn't be unique,** and an element without a key, or for which your code fails, is left out. With `ofMany`, an element
+  has several keys.
+- **The order of the results isn't defined.** Sort them if a page shows them.
+
+### Two copies, so that nobody waits
+
+With one copy of the model, an update waits until all readers have returned, and new readers wait for the update. One slow
+reader thus holds up everyone. `setTwoCopies(true)` avoids that: an update changes the copy that nobody reads, new readers
+get that one, and the other copy follows once its last reader has returned. If the changes can't be applied, readers go on
+with the old version while the replica loads the model again.
+
+It takes nearly twice the memory, and each change is applied twice. Use it if updates are large, or if some readers take
+long. The [measurements](../releng/performance/README.md#read-only-replicas) help to decide.
 
 A replica holds the whole project, including parts that a web page never shows. It always follows the main branch. It has no local
 changes, undo, history or attached files; use a local project for those. Each replica uses two threads and one connection.
