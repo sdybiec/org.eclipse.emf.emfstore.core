@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -69,6 +71,8 @@ public final class ProjectEvents {
 	private static final String COMMENT = ":\n\n"; //$NON-NLS-1$
 
 	private final List<Stream> streams = new CopyOnWriteArrayList<Stream>();
+	/** The ids of projects that are being deleted. */
+	private final Set<String> deleting = ConcurrentHashMap.newKeySet();
 	private ScheduledExecutorService executor;
 	private AccessControl accessControl;
 
@@ -112,6 +116,7 @@ public final class ProjectEvents {
 			stream.end();
 		}
 		accessControl = null;
+		deleting.clear();
 	}
 
 	/**
@@ -140,6 +145,25 @@ public final class ProjectEvents {
 	}
 
 	/**
+	 * A project is about to be deleted. Its roles go before {@link #projectDeleted} announces it, and until then that must
+	 * not end the streams of those who could read it. Call {@link #projectDeleted} or {@link #projectKept} afterwards.
+	 *
+	 * @param projectId the project
+	 */
+	public void projectDeleting(ProjectId projectId) {
+		deleting.add(projectId.getId());
+	}
+
+	/**
+	 * A project could not be deleted.
+	 *
+	 * @param projectId the project
+	 */
+	public void projectKept(ProjectId projectId) {
+		deleting.remove(projectId.getId());
+	}
+
+	/**
 	 * Announces that a project is gone, and ends its streams. Returns at once.
 	 *
 	 * @param projectId the project
@@ -151,6 +175,10 @@ public final class ProjectEvents {
 			stream.offer(null, event);
 			stream.end();
 		});
+		// after the event, on the thread that checks the streams
+		if (!submit(() -> projectKept(projectId))) {
+			projectKept(projectId);
+		}
 	}
 
 	private void sessionEnded(ESSessionId ended) {
@@ -162,15 +190,22 @@ public final class ProjectEvents {
 		});
 	}
 
-	private synchronized void submit(String projectId, java.util.function.Consumer<Stream> action) {
-		if (executor == null || streams.isEmpty()) {
-			return;
+	private void submit(String projectId, java.util.function.Consumer<Stream> action) {
+		if (!streams.isEmpty()) {
+			submit(() -> forEach(projectId, action));
+		}
+	}
+
+	private synchronized boolean submit(Runnable task) {
+		if (executor == null) {
+			return false;
 		}
 		try {
-			executor.execute(() -> forEach(projectId, action));
+			executor.execute(task);
+			return true;
 		} catch (final RejectedExecutionException ex) {
 			// the server is stopping
-			return;
+			return false;
 		}
 	}
 
@@ -282,7 +317,8 @@ public final class ProjectEvents {
 		}
 
 		boolean checkAccess() {
-			if (mayRead()) {
+			// in this order: a project is marked before its roles go
+			if (mayRead() || deleting.contains(projectId.getId())) {
 				return true;
 			}
 			end();
