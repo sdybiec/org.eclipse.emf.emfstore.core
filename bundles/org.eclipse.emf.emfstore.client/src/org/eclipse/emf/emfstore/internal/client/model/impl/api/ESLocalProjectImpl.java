@@ -24,6 +24,7 @@ import java.util.concurrent.Callable;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.emfstore.client.ESAttachments;
 import org.eclipse.emf.emfstore.client.ESCompositeOperationHandle;
 import org.eclipse.emf.emfstore.client.ESDuplicateKey;
@@ -951,5 +952,14 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 				return null;
 			}
 		});
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getResourceSet()
+	 */
+	public ResourceSet getResourceSet() {
+		return toInternalAPI().getResourceSet();
 	}
 }

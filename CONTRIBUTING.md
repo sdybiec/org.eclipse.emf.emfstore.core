@@ -58,7 +58,7 @@ It takes a few minutes, needs a network connection, and also runs for every push
 | Reported | What to do |
 |---|---|
 | Something was removed or changed | Keep it, mark it `@Deprecated` and add the new one beside it. |
-| A method was added to an interface that applications implement | Give it a default implementation. If only EMFStore should implement the interface, it needs `@noimplement`, but adding that later is a break too. |
+| A method was added to an interface that applications implement | Give it a default implementation. The check still reports it, since it could clash with a method of another interface: add a filter with a comment to `.settings/.api_filters`. If only EMFStore should implement the interface, it needs `@noimplement`, but adding that later is a break too. |
 | A missing `@since` tag | Add one with the version in development, such as `@since 2.5`. |
 | A bundle wasn't compared | A new bundle has nothing to compare with: set `tycho.apitools.verify.skip` in its POM until it was released. |
 

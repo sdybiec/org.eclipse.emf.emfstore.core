@@ -14,7 +14,7 @@
     [Several workspaces in one process](docs/features.md#several-workspaces-in-one-process).
   - **Failures:** `ESConflictException`, `ESAccessDeniedException`, `ESConnectionException`, `ESProjectNotFoundException` and
     `ESFileTransferException`. The internal exceptions extend them, so code that catches those still works.
-  - **Others:** `ESWorkspaceProvider.addObserver`, `ESLocalProject.setUsersession`, `ESKeyStoreManager.get` and
+  - **Others:** `ESWorkspaceProvider.addObserver`, `ESLocalProject.setUsersession` and `getResourceSet`, `ESKeyStoreManager.get` and
     `ESLogMessage.getDate`.
 
 ### Removed

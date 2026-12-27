@@ -16,4 +16,18 @@
             </message_arguments>
         </filter>
     </resource>
+    <resource path="src/org/eclipse/emf/emfstore/server/ESConflict.java" type="org.eclipse.emf.emfstore.server.ESConflict">
+        <filter comment="Only EMFStore implements conflicts, though the interface does not say so" id="404000815">
+            <message_arguments>
+                <message_argument value="org.eclipse.emf.emfstore.server.ESConflict"/>
+                <message_argument value="keepLocal()"/>
+            </message_arguments>
+        </filter>
+        <filter comment="Only EMFStore implements conflicts, though the interface does not say so" id="404000815">
+            <message_arguments>
+                <message_argument value="org.eclipse.emf.emfstore.server.ESConflict"/>
+                <message_argument value="keepRemote()"/>
+            </message_arguments>
+        </filter>
+    </resource>
 </component>

@@ -89,6 +89,7 @@ public class ApplicationApiTest extends ESTestWithTwoClients {
 	@Test
 	public void uncommittedChangesNameElementsAndFeatures() throws ESException {
 		final TestElement a = shared("A"); //$NON-NLS-1$
+		assertSame(a.eResource().getResourceSet(), project().getResourceSet());
 		assertEquals(0, project().getUncommittedOperationCount());
 		assertTrue(project().getUncommittedChanges().isEmpty());
 

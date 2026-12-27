@@ -16,6 +16,7 @@ import java.util.Date;
 import java.util.List;
 
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
@@ -402,6 +403,15 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * @since 2.6
 	 */
 	ESObjectContainer<ESModelElementId> getCommittedState();
+
+	/**
+	 * Returns the resource set that holds this project's model, for example to create an editing domain. EMFStore manages
+	 * its resources: don't add, save or unload them.
+	 *
+	 * @return the resource set
+	 * @since 2.6
+	 */
+	ResourceSet getResourceSet();
 
 	/**
 	 * Returns the files that are attached to this project.

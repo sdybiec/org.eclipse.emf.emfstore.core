@@ -14,13 +14,16 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PARENT = ROOT / "releng/org.eclipse.emf.emfstore.releng.bundles/pom.xml"
+PARENT = ROOT / "releng/emfstore-parent/pom.xml"
+BUNDLES = ROOT / "releng/org.eclipse.emf.emfstore.releng.bundles/pom.xml"
+# not needed to compare anything, and slow
+SKIPPED = "!:org.eclipse.emf.emfstore.p2repository,!:org.eclipse.emf.emfstore.products"
 NAMESPACE = "{http://maven.apache.org/POM/4.0.0}"
 
 
 def modules():
-    for module in ET.parse(PARENT).iter(NAMESPACE + "module"):
-        yield (PARENT.parent / module.text).resolve()
+    for module in ET.parse(BUNDLES).iter(NAMESPACE + "module"):
+        yield (BUNDLES.parent / module.text).resolve()
 
 
 def public_packages(bundle):
@@ -60,8 +63,11 @@ def main():
     bundles = [bundle for bundle in modules() if public_packages(bundle) and not opted_out(bundle)]
     for bundle in bundles:
         report(bundle).unlink(missing_ok=True)
+    selection = [] if any(arg.startswith(("-pl", "--projects")) for arg in sys.argv[1:]) else ["-pl", SKIPPED]
+    # Bundles from an earlier `install` would hide that one is missing here
     maven = subprocess.run([ROOT / "mvnw", "-B", "-fae", "-f", PARENT, "verify", "-Papi-check", "-Dmaven.javadoc.skip",
-                            "-Dcheckstyle.skip", *sys.argv[1:]], cwd=ROOT, check=False)
+                            "-Dcheckstyle.skip", "-DskipTests", "-Dtycho.localArtifacts=ignore", *selection,
+                            *sys.argv[1:]], cwd=ROOT, check=False)
     problems = [f"{bundle.name}: {why}" for bundle in bundles if (why := problem(bundle))]
     if problems:
         print("\nNot compared with the last release:\n  " + "\n  ".join(problems), flush=True)
