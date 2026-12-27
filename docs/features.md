@@ -2,6 +2,7 @@
 
 - [Sync](#sync)
 - [News from the server](#news-from-the-server)
+- [A read-only copy that stays up to date](#a-read-only-copy-that-stays-up-to-date)
 - [A project's history](#a-projects-history)
 - [Conflicts](#conflicts)
 - [What is not committed yet](#what-is-not-committed-yet)
@@ -107,6 +108,44 @@ minutes. That is the fallback for older servers, for servers that turned this of
 
 Close the watch when you no longer need it. Closing the project closes it too. Each watch uses one thread and one connection,
 so one for each open project is enough.
+
+## A read-only copy that stays up to date
+
+An application that only shows a project, such as a web application at another site, can use a *replica* instead of a local
+project. It keeps the newest version in memory and receives only the changes:
+
+```java
+ESReplica replica = server.openReplica(projectId, "site-berlin", password,
+	new ESReplicaOptions()
+		.setFolder(new File("/var/lib/shop/replica"))
+		.setListener((changed, change) -> cache.drop(change)),
+	null);
+
+List<String> names = replica.read(model -> model.getAllModelElementsByClass(Product.class).stream()
+	.map(Product::getName).toList());
+```
+
+`projectId` is `remoteProject.getGlobalProjectId().getId()`. Keep it in your configuration, because looking it up needs the
+server.
+
+- **Any number of threads can read at once, and each reader sees one version.** The model changes only while nobody reads, so
+  a reader must be quick. Return values or copies, never elements of the model: they change with the next update.
+- **`change` says what to drop from a cache:** the ids and classes of all elements that were created, changed or deleted. If
+  `isReloaded()` is true, drop everything. `model.getVersion()` is the version a reader sees, which fits a cache key or an HTTP
+  `ETag`.
+- **It learns of a commit at once** through the [news from the server](#news-from-the-server), waits a second for further commits
+  (`setCollectMs`) and then updates.
+- **It survives an outage.** Readers go on with the last version. `getLastCurrent()` tells when that was known to be the newest,
+  and `getProblem()` why it may not be now. The replica reconnects and catches up by itself.
+- **With a folder, it also starts without the server.** It saves the model every five minutes (`setSaveIntervalMs`) and when it is
+  closed. Without a folder, it loads the whole model at each start. Each replica needs a folder of its own.
+- **It signs in by itself** with the password that it keeps in memory. Give it an account that can only read this project.
+- **Whatever goes wrong with the model, it loads it again.** That happens if a change can't be applied, if the server was restored
+  from a backup or no longer has the history since the replica's version, if your code changed the model by mistake, or if the
+  checksum is wrong, which it checks every ten minutes (`setVerifyIntervalMs`).
+
+A replica holds the whole project, including parts that a web page never shows. It always follows the main branch. It has no local
+changes, undo, history or attached files; use a local project for those. Each replica uses two threads and one connection.
 
 ## A project's history
 

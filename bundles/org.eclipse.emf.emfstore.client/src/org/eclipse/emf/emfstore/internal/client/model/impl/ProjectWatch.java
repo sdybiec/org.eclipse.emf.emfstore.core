@@ -13,6 +13,7 @@ package org.eclipse.emf.emfstore.internal.client.model.impl;
 import java.io.IOException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESProjectWatch;
@@ -28,6 +29,7 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlExceptio
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
@@ -52,9 +54,7 @@ final class ProjectWatch implements ESProjectWatch {
 	/** How often to look whether the user has signed in. That costs no call. */
 	private static final long SESSION_CHECK_MS = 2000;
 
-	private final ProjectSpaceBase projectSpace;
-	private final ESWorkspaceProviderImpl provider;
-	private final ESServerChangeListener listener;
+	private final WatchedProject project;
 	private final long pollInterval;
 	/** Held while the listener is called, so that it hears one thing at a time. */
 	private final Object delivery = new Object();
@@ -63,27 +63,18 @@ final class ProjectWatch implements ESProjectWatch {
 	private boolean connected;
 	private boolean closed;
 	private long lastAsked;
-	/** A session that the server refuses and that could not be replaced. */
-	private String refusedSession;
 	private News news;
-	private PrimaryVersionSpec reported;
 
 	/** A version on the server. */
 	private record News(PrimaryVersionSpec version, String author, PrimaryVersionSpec baseWhenAsked) {
-
-		boolean isNewFor(PrimaryVersionSpec base) {
-			if (version.getIdentifier() > base.getIdentifier()) {
-				return true;
-			}
-			// an older head means that the project was restored from a backup; an event may just be late
-			return base.equals(baseWhenAsked) && !version.equals(base);
-		}
 	}
 
 	ProjectWatch(ProjectSpaceBase projectSpace, ESServerChangeListener listener) {
-		this.projectSpace = projectSpace;
-		this.listener = listener;
-		provider = projectSpace.getWorkspaceProvider();
+		this(new LocalProject(projectSpace, listener));
+	}
+
+	ProjectWatch(WatchedProject project) {
+		this.project = project;
 		pollInterval = Math.max(1, Long.getLong(POLL_PROPERTY, POLL_DEFAULT_MS));
 		lastAsked = System.nanoTime();
 	}
@@ -111,7 +102,7 @@ final class ProjectWatch implements ESProjectWatch {
 			current = stream;
 			notifyAll();
 		}
-		projectSpace.removeWatch(this);
+		project.closed(this);
 		if (current != null) {
 			current.close();
 		}
@@ -136,7 +127,7 @@ final class ProjectWatch implements ESProjectWatch {
 					}
 					pause = jitter(retry);
 				} catch (final UnknownSessionException | SessionTimedOutException ex) {
-					signInAgain(session);
+					project.signInAgain(session);
 					pause = jitter(retry);
 				} catch (final ProjectEventStream.NotOfferedException ex) {
 					pause = pollInterval;
@@ -202,7 +193,7 @@ final class ProjectWatch implements ESProjectWatch {
 			try {
 				ask(session);
 			} catch (final UnknownSessionException | SessionTimedOutException ex) {
-				signInAgain(session);
+				project.signInAgain(session);
 				final SessionId next = getSession();
 				if (next != null) {
 					ask(next);
@@ -217,51 +208,22 @@ final class ProjectWatch implements ESProjectWatch {
 		}
 	}
 
-	/* the session that the user has, or null */
 	private SessionId getSession() {
-		final Usersession usersession = projectSpace.getUsersession();
-		final SessionId session = usersession == null ? null : usersession.getSessionId();
-		return session != null && !session.getId().equals(refusedSession) && projectSpace.getBaseVersion() != null && getConnectionManager().isLoggedIn(session)
-			? session
-			: null;
-	}
-
-	/* one attempt for each lost session, so that a changed password doesn't lock the user out */
-	private void signInAgain(SessionId lost) {
-		final Usersession usersession = projectSpace.getUsersession();
-		if (usersession == null || usersession.getSessionId() == null
-			|| !lost.getId().equals(usersession.getSessionId().getId())) {
-			// somebody has signed in or out meanwhile
-			return;
-		}
-		if (usersession.getUsername() == null || usersession.getPassword() == null) {
-			refusedSession = lost.getId();
-			return;
-		}
-		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(provider);
-		try {
-			usersession.logIn();
-		} catch (final AccessControlException ex) {
-			refusedSession = lost.getId();
-		} catch (final ESException ex) {
-			// the server can't be reached; the next attempt may do better
-			return;
-		} finally {
-			binding.close();
-		}
+		return project.getBaseVersion() == null ? null : project.getSession();
 	}
 
 	private ConnectionManager getConnectionManager() {
-		return provider.getConnectionManager();
+		return project.getConnectionManager();
 	}
 
 	private void ask(SessionId session) throws ESException {
 		lastAsked = System.nanoTime();
-		final PrimaryVersionSpec base = ModelUtil.clone(projectSpace.getBaseVersion());
+		final PrimaryVersionSpec base = ModelUtil.clone(project.getBaseVersion());
 		try {
 			final PrimaryVersionSpec head = getConnectionManager().resolveVersionSpec(session,
-				projectSpace.getProjectId(), Versions.createHEAD(base));
+				project.getProjectId(), Versions.createHEAD(base));
 			learned(new News(head, null, base));
+			project.contact();
 		} catch (final InvalidProjectIdException ex) {
 			deleted();
 		}
@@ -270,7 +232,7 @@ final class ProjectWatch implements ESProjectWatch {
 	/* returns whether the connection lasted */
 	private boolean listen(SessionId session) throws ESException, IOException {
 		boolean lasted = false;
-		final ProjectEventStream opened = getConnectionManager().openEvents(session, projectSpace.getProjectId());
+		final ProjectEventStream opened = getConnectionManager().openEvents(session, project.getProjectId());
 		try {
 			synchronized (this) {
 				if (closed) {
@@ -288,12 +250,13 @@ final class ProjectWatch implements ESProjectWatch {
 				if (event.kind() == ProjectEventStream.Kind.DELETED) {
 					deleted();
 				} else if (event.kind() == ProjectEventStream.Kind.VERSION
-					&& projectSpace.getBaseVersion().getBranch().equals(event.branch())) {
+					&& project.getBaseVersion().getBranch().equals(event.branch())) {
 					learned(new News(Versions.createPRIMARY(event.branch(), event.version()), event.author(), null));
 				}
 				if (isClosed()) {
 					return lasted;
 				}
+				project.contact();
 				askIfDue();
 			}
 			return lasted;
@@ -324,21 +287,27 @@ final class ProjectWatch implements ESProjectWatch {
 	 */
 	void deliver() {
 		synchronized (delivery) {
-			final PrimaryVersionSpec base = projectSpace.getBaseVersion();
+			final PrimaryVersionSpec base = project.getBaseVersion();
 			final News current;
 			synchronized (this) {
-				if (closed || news == null || projectSpace.isServerActionRunning() || base == null) {
+				if (closed || news == null || project.isServerActionRunning() || base == null) {
 					return;
 				}
 				current = news;
 				news = null;
-				if (!current.isNewFor(base) || current.version().equals(reported)) {
-					return;
-				}
-				reported = current.version();
 			}
-			tell(project -> listener.newVersion(project, current.version().toAPI(), current.author()));
+			if (isNewFor(base, current)) {
+				project.newVersion(current.version(), current.author());
+			}
 		}
+	}
+
+	private boolean isNewFor(PrimaryVersionSpec base, News current) {
+		if (current.version().getIdentifier() > base.getIdentifier()) {
+			return true;
+		}
+		// an older head means that the project was restored from a backup; an event may just be late
+		return base.equals(current.baseWhenAsked()) && !project.isSame(current.version(), base);
 	}
 
 	/** The project was committed or updated. Reports what came in meanwhile, on another thread than the caller's. */
@@ -359,19 +328,102 @@ final class ProjectWatch implements ESProjectWatch {
 		}
 		close();
 		synchronized (delivery) {
-			tell(listener::projectDeleted);
+			project.deleted();
 		}
 	}
 
-	private void tell(java.util.function.Consumer<ESLocalProject> event) {
-		final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(provider);
-		try {
-			event.accept(projectSpace.toAPI());
-		} catch (final RuntimeException ex) {
-			// SUPPRESS CHECKSTYLE IllegalCatch: code of the application
-			WorkspaceUtil.logException("A listener for changes on the server failed", ex); //$NON-NLS-1$
-		} finally {
-			binding.close();
+	/** A project of the workspace, which uses the session of the user. */
+	private static final class LocalProject implements WatchedProject {
+
+		private final ProjectSpaceBase projectSpace;
+		private final ESWorkspaceProviderImpl provider;
+		private final ESServerChangeListener listener;
+		/** A session that the server refuses and that could not be replaced. */
+		private String refusedSession;
+		private PrimaryVersionSpec reported;
+
+		LocalProject(ProjectSpaceBase projectSpace, ESServerChangeListener listener) {
+			this.projectSpace = projectSpace;
+			this.listener = listener;
+			provider = projectSpace.getWorkspaceProvider();
+		}
+
+		public ConnectionManager getConnectionManager() {
+			return provider.getConnectionManager();
+		}
+
+		public ProjectId getProjectId() {
+			return projectSpace.getProjectId();
+		}
+
+		public PrimaryVersionSpec getBaseVersion() {
+			return projectSpace.getBaseVersion();
+		}
+
+		public SessionId getSession() {
+			final Usersession usersession = projectSpace.getUsersession();
+			final SessionId session = usersession == null ? null : usersession.getSessionId();
+			return session != null && !session.getId().equals(refusedSession)
+				&& getConnectionManager().isLoggedIn(session) ? session : null;
+		}
+
+		/* one attempt for each lost session, so that a changed password doesn't lock the user out */
+		public void signInAgain(SessionId lost) {
+			final Usersession usersession = projectSpace.getUsersession();
+			if (usersession == null || usersession.getSessionId() == null
+				|| !lost.getId().equals(usersession.getSessionId().getId())) {
+				// somebody has signed in or out meanwhile
+				return;
+			}
+			if (usersession.getUsername() == null || usersession.getPassword() == null) {
+				refusedSession = lost.getId();
+				return;
+			}
+			final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(provider);
+			try {
+				usersession.logIn();
+			} catch (final AccessControlException ex) {
+				refusedSession = lost.getId();
+			} catch (final ESException ex) {
+				// the server can't be reached; the next attempt may do better
+				return;
+			} finally {
+				binding.close();
+			}
+		}
+
+		@Override
+		public boolean isServerActionRunning() {
+			return projectSpace.isServerActionRunning();
+		}
+
+		public void newVersion(PrimaryVersionSpec version, String author) {
+			if (version.equals(reported)) {
+				return;
+			}
+			reported = version;
+			tell(project -> listener.newVersion(project, version.toAPI(), author));
+		}
+
+		public void deleted() {
+			tell(listener::projectDeleted);
+		}
+
+		@Override
+		public void closed(ProjectWatch watch) {
+			projectSpace.removeWatch(watch);
+		}
+
+		private void tell(Consumer<ESLocalProject> event) {
+			final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(provider);
+			try {
+				event.accept(projectSpace.toAPI());
+			} catch (final RuntimeException ex) {
+				// SUPPRESS CHECKSTYLE IllegalCatch: code of the application
+				WorkspaceUtil.logException("A listener for changes on the server failed", ex); //$NON-NLS-1$
+			} finally {
+				binding.close();
+			}
 		}
 	}
 }

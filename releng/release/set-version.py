@@ -61,7 +61,7 @@ def main():
     old = re.search(r"<version>(\d+\.\d+\.\d+)-SNAPSHOT</version>", parent).group(1)
     names = subprocess.run(["git", "ls-files", "*pom.xml", "*MANIFEST.MF", "*feature.xml", "*.product"], cwd=ROOT,
                            check=True, capture_output=True, text=True).stdout.split("\n")
-    released = re.search(rf"^## {re.escape(old)} \(", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.MULTILINE)
+    released = re.search(rf"^## {re.escape(old)} \(\d", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.MULTILINE)
     problems = []
     for name in filter(None, names):
         path = ROOT / name

@@ -83,6 +83,27 @@ heaps of 4 GB. No other program used much of the CPU at the time.
 - There is no user interface and no transactional editing domain.
 - Two versions of the software differ in more than one way. The table doesn't show which change caused which gain.
 
+## Read-only replicas
+
+A [replica](../../docs/features.md#a-read-only-copy-that-stays-up-to-date) has nothing of its own to protect, so its update neither
+computes the checksum nor saves the project. Its cost depends on the changes, not on the size of the project. Medians in
+milliseconds, measured on December 27, 2026 without network delay, for updates with 10 changes:
+
+| | 1,000 elements | 100,000 elements |
+|---|---|---|
+| Update of a local project | 39 | 814 |
+| Update of a replica | 14 | 13 |
+| Checkout of a local project, once | 57 | 1,603 |
+| Opening a replica from the server, once | 318 | 1,298 |
+| Opening a replica from its folder, once | 13 | 966 |
+
+The updates are medians of 20 and 9 rounds after one to warm up. Whatever is measured once includes loading classes, so the
+small numbers say little. Run it with:
+
+```bash
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=ReplicaPerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=100000 -Demfstore.perf.repetitions=9 -Xmx3g"
+```
+
 ## Run it yourself
 
 You need Java 21, Python 3, Git, `xvfb-run`, 3 GB of disk and access to Maven Central and download.eclipse.org.

@@ -22,7 +22,7 @@ import org.eclipse.emf.emfstore.internal.common.model.Project;
 /**
  * A state of a project other than its current one, held in a copy.
  */
-public final class ProjectStateImpl implements ESObjectContainer<ESModelElementId> {
+public class ProjectStateImpl implements ESObjectContainer<ESModelElementId> {
 
 	private final Project copy;
 
