@@ -46,4 +46,11 @@ public interface ESLogMessage {
 	 */
 	Date getClientDate();
 
+	/**
+	 * Returns the date when the server received the changes, by the server's clock.
+	 *
+	 * @return the date, or <code>null</code> if the changes weren't committed
+	 * @since 2.6
+	 */
+	Date getDate();
 }

@@ -45,6 +45,7 @@ import org.eclipse.emf.emfstore.client.provider.ESEditingDomainProvider;
 import org.eclipse.emf.emfstore.client.sessionprovider.ESAbstractSessionProvider;
 import org.eclipse.emf.emfstore.client.util.ESClientURIUtil;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.common.ESObserver;
 import org.eclipse.emf.emfstore.common.ESResourceSetProvider;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionElement;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
@@ -840,6 +841,24 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 		}
 
 		throw new IllegalStateException(Messages.ESWorkspaceProviderImpl_Project_Not_Contained_By_ProjectSpace);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESWorkspaceProvider#addObserver(org.eclipse.emf.emfstore.common.ESObserver)
+	 */
+	public void addObserver(ESObserver observer) {
+		observerBus.register(observer);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESWorkspaceProvider#removeObserver(org.eclipse.emf.emfstore.common.ESObserver)
+	 */
+	public void removeObserver(ESObserver observer) {
+		observerBus.unregister(observer);
 	}
 
 	/**

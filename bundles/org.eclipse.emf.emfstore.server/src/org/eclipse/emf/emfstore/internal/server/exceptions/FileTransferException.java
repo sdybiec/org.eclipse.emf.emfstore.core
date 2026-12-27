@@ -11,14 +11,14 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.exceptions;
 
-import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESFileTransferException;
 
 /**
  * Exception class for file transfers.
  *
  * @author Carl Pfeiffer
  */
-public class FileTransferException extends ESException {
+public class FileTransferException extends ESFileTransferException {
 
 	private static final long serialVersionUID = 1L;
 

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- Applications no longer need EMFStore's internal classes for these:
+  - **Conflicts:** `ESConflict.keepLocal` and `keepRemote`, `ESOperation.getElementChanges` and `ESConflictSet.getRemoteState`. See
+    [Conflicts](docs/features.md#conflicts).
+  - **Local changes:** `ESLocalProject.getUncommittedChanges`, `getUncommittedOperationCount` and `getCommittedState`. See
+    [What is not committed yet](docs/features.md#what-is-not-committed-yet).
+  - **Attached files:** `ESLocalProject.getAttachments`. See [Attached files](docs/features.md#attached-files).
+  - **One workspace per user:** `ESWorkspaceProvider.open` and `disposeUnused`. See
+    [Several workspaces in one process](docs/features.md#several-workspaces-in-one-process).
+  - **Failures:** `ESConflictException`, `ESAccessDeniedException`, `ESConnectionException`, `ESProjectNotFoundException` and
+    `ESFileTransferException`. The internal exceptions extend them, so code that catches those still works.
+  - **Others:** `ESWorkspaceProvider.addObserver`, `ESLocalProject.setUsersession`, `ESKeyStoreManager.get` and
+    `ESLogMessage.getDate`.
+
 ### Removed
 
 - The settings `emfstore.validation`, `emfstore.validation.level` and `emfstore.validation.exclude`, and the code behind them.

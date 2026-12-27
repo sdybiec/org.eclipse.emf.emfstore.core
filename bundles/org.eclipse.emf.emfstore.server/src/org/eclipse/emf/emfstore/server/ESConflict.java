@@ -11,6 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.server;
 
+import java.util.Collections;
 import java.util.Set;
 
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
@@ -71,4 +72,22 @@ public interface ESConflict {
 	 * @param rejectedRemoteOperations a list of rejected remote operations
 	 */
 	void resolveConflict(Set<ESOperation> acceptedLocalOperations, Set<ESOperation> rejectedRemoteOperations);
+
+	/**
+	 * Resolves the conflict in favor of the local changes.
+	 *
+	 * @since 2.6
+	 */
+	default void keepLocal() {
+		resolveConflict(getLocalOperations(), getRemoteOperations());
+	}
+
+	/**
+	 * Resolves the conflict in favor of the remote changes. The local changes are dropped.
+	 *
+	 * @since 2.6
+	 */
+	default void keepRemote() {
+		resolveConflict(Collections.<ESOperation> emptySet(), Collections.<ESOperation> emptySet());
+	}
 }

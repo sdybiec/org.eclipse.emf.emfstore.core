@@ -15,6 +15,7 @@ package org.eclipse.emf.emfstore.client.provider;
 import java.io.InputStream;
 
 import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 
 /**
  * The EMFStore key store manager that is used to managed certificates and their aliases.
@@ -87,4 +88,13 @@ public interface ESKeyStoreManager {
 	 */
 	boolean certificateExists(String alias) throws ESCertificateException;
 
+	/**
+	 * Returns the manager of the certificates that this client trusts.
+	 *
+	 * @return the manager
+	 * @since 2.6
+	 */
+	static ESKeyStoreManager get() {
+		return KeyStoreManager.getInstance();
+	}
 }

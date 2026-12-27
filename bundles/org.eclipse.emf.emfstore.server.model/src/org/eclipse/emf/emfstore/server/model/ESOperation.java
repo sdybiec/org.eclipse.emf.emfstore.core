@@ -12,6 +12,8 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.server.model;
 
+import java.util.List;
+
 /**
  * <p>
  * Represents a change operation on the contents of a project.
@@ -30,4 +32,11 @@ package org.eclipse.emf.emfstore.server.model;
  */
 public interface ESOperation {
 
+	/**
+	 * Returns what this operation does to the elements of the model.
+	 *
+	 * @return the changes, in the order they are made
+	 * @since 2.6
+	 */
+	List<ESElementChange> getElementChanges();
 }

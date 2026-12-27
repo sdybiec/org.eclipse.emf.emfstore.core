@@ -11,7 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.exceptions;
 
-import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESConnectionException;
 
 /**
  * Represents a connection problem.
@@ -19,7 +19,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  * @author koegel
  */
 // MK: move to workspace
-public class ConnectionException extends ESException {
+public class ConnectionException extends ESConnectionException {
 
 	private static final long serialVersionUID = -2839606769454873809L;
 

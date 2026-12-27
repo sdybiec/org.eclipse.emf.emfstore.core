@@ -57,6 +57,7 @@ import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.ECrossReferenceAdapter;
 import org.eclipse.emf.ecore.util.EcoreUtil.UsageCrossReferencer;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.emfstore.client.ESAttachments;
 import org.eclipse.emf.emfstore.client.ESProjectWatch;
 import org.eclipse.emf.emfstore.client.ESServerChangeListener;
 import org.eclipse.emf.emfstore.client.ESUsersession;
@@ -93,11 +94,13 @@ import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictE
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.IllegalProjectSpaceStateException;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.MEUrlResolutionException;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.PropertyNotFoundException;
+import org.eclipse.emf.emfstore.internal.client.model.filetransfer.AttachmentsImpl;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadStatus;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileInformation;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
+import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
@@ -969,6 +972,15 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	}
 
 	/**
+	 * Returns the files that are attached to this project.
+	 *
+	 * @return the attachments
+	 */
+	public ESAttachments getAttachments() {
+		return new AttachmentsImpl(this, fileTransferManager);
+	}
+
+	/**
 	 *
 	 * {@inheritDoc}
 	 *
@@ -1596,6 +1608,8 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 		final ChangeConflictSet conflictSet = new ConflictDetector().calculateConflicts(branchChanges,
 			baseChanges, getProject());
+		conflictSet.setRemoteState(
+			ProjectStates.remote(getProject(), getLocalChangePackage(), Collections.<AbstractChangePackage> emptyList()));
 
 		if (conflictResolver.resolveConflicts(getProject(), conflictSet)) {
 			final AbstractChangePackage copyOfResolvedConflicts = mergeResolvedConflicts(conflictSet, branchChanges,

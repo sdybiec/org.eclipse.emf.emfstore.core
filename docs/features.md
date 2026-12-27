@@ -4,6 +4,8 @@
 - [News from the server](#news-from-the-server)
 - [A project's history](#a-projects-history)
 - [Conflicts](#conflicts)
+- [What is not committed yet](#what-is-not-committed-yet)
+- [Attached files](#attached-files)
 - [Duplicate keys](#duplicate-keys)
 - [Commands that win or lose as a whole](#commands-that-win-or-lose-as-a-whole)
 - [Changing the model while an update runs](#changing-the-model-while-an-update-runs)
@@ -159,18 +161,23 @@ ESUpdateCallback mineWins = new ESUpdateCallback() {
 
 	public boolean conflictOccurred(ESConflictSet conflicts, IProgressMonitor monitor) {
 		for (ESConflict conflict : conflicts.getConflicts()) {
-			conflict.resolveConflict(conflict.getLocalOperations(), conflict.getRemoteOperations());
+			conflict.keepLocal();
 		}
 		return true;
 	}
 };
 ```
 
-To keep their side, pass two empty sets. If you return `false`, the update stops and the project stays as it was.
+`keepRemote()` keeps their side. If you return `false`, the update stops with an `ESConflictException`, and the project stays as
+it was. The exception has the conflicts, so you can ask the user and then update again.
+
+*Since 2.6: `keepLocal()`, `keepRemote()`, `ESConflictException` and `getRemoteState()`. Before, use `resolveConflict`.*
 
 - **A conflict has two outcomes.** If you accept any of its local operations, your side wins; if you accept none, theirs does.
 - **`getLinkedElements()`** returns the ids of all elements a conflict decides. Show them as one choice, and don't work out
   groups from the operations.
+- **To show a conflict**, `ESOperation.getElementChanges()` names the elements and features that each side changed. Read your
+  value from the project and theirs from `conflicts.getRemoteState()`, where the element has the same id.
 - **The callback can be called again** in the same update, with conflicts that only arise from how the first were resolved.
 - **During a sync** the callback runs while others wait, so it should decide without asking a person.
 
@@ -178,6 +185,38 @@ To keep their side, pass two empty sets. If you return `false`, the update stops
 `-Demfstore.merge.order` to `mine-first` for the opposite, or to `report` to get a conflict.
 
 The merge of 1.x is still there: `-Demfstore.merge=operations`.
+
+## What is not committed yet
+
+*Since 2.6.* `ESLocalProject.getUncommittedChanges()` tells what the local changes do to each element, for example to mark new and
+changed elements in a tree:
+
+```java
+for (ESElementChange change : project.getUncommittedChanges()) {
+	mark(change.getElementId(), change.getKind()); // CREATED, DELETED or CHANGED
+}
+```
+
+- `getFeatureName()` is the feature that changed.
+- `getCause()` is set if the change only follows from creating or deleting another element, as for the elements inside it.
+- `getUncommittedOperationCount()` is fast. Compare it to find out whether to read the changes again.
+- `getCommittedState()` returns a copy of the project without the local changes, to show the values from before.
+
+The operations in a project's history describe themselves in the same way.
+
+## Attached files
+
+*Since 2.6.* Files that belong to a project, but not into its model, can be attached to it. The model refers to a file by an id
+that you choose, such as the hash of its content:
+
+```java
+ESAttachments attachments = project.getAttachments();
+attachments.add(id, file);          // copies the file
+attachments.upload(monitor);        // sends it, before the commit that refers to it
+File copy = attachments.getFile(id, monitor); // from the local copy, or from the server
+```
+
+A commit also sends attached files, but only logs a failure. `upload` throws an exception, so you can stop before the commit.
 
 ## Duplicate keys
 
@@ -392,25 +431,28 @@ project.removeUserRole(session, "bob", monitor);
 
 ## Several workspaces in one process
 
-A server application such as a web app needs one client workspace per user. The classes for this are in an `internal`
-package, so they may still change between versions:
+A server application such as a web app needs one client workspace per user:
 
 ```java
-ESWorkspaceProviderImpl workspace = ESWorkspaceProviderImpl.getInstance(userName).retain(); // at login
+ESWorkspaceHandle workspace = ESWorkspaceProvider.open(userName); // at login
 
-try (ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(workspace)) {                // for each request
+try (ESWorkspaceScope scope = workspace.bind()) {                 // for each request
 	ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects();
 }
 
-workspace.release();                                                                        // at logout
+workspace.close();                                                // at logout
 ```
+
+*Since 2.6. Before, this needed internal classes, which still work.*
+
 
 - Each named workspace has its own folder, editing domain and command stack.
 - `ESWorkspaceProvider.INSTANCE` returns the workspace bound to the current thread. Threads don't inherit it; bind it again in
   a thread you start.
 - Start the process with `-Dorg.eclipse.emf.emfstore.client.multipleWorkspaces=true`. A thread without a workspace then gets an error.
   Otherwise it would use the default workspace, which could show one user another user's data.
-- `WorkspaceLocator.disposeUnused(idleMillis)` closes workspaces that nobody has retained. Call it now and then.
+- `ESWorkspaceProvider.disposeUnused(idleMillis)` removes workspaces from memory that no session has open. Call it now and
+  then.
 - Let only one thread at a time change a workspace, or use a transactional editing domain.
 
 ## Slow networks and troubleshooting
@@ -429,6 +471,11 @@ Requests are compressed and streamed, and a client reuses its connection.
 | `ESForeignChangeException` | Other code changed the model during an update. The update was undone. | Fix the listener it names, see [above](#changing-the-model-while-an-update-runs). |
 | `ESRecordingFailedException` | A command made a change that can't be recorded. If `isRolledBack()`, nothing was changed. | Fix the command. If it wasn't rolled back, see the next row. |
 | `ESUnrecordedChangesException` | The project has changes that were never recorded, so it can't be synced any more. | Check the project out again. Changes since the last commit are lost. |
+| `ESConflictException` | The update callback left a conflict open. The project was not changed. | Decide the [conflicts](#conflicts) and update again. |
+| `ESAccessDeniedException` | The server refused the call. | If `isSessionExpired()`, sign in again. Otherwise the user lacks the right, or the password is wrong. |
+| `ESConnectionException` | The server can't be reached. | Try again later. |
+| `ESProjectNotFoundException` | The server has no such project. | It was deleted. Keep or delete the local copy. |
+| `ESFileTransferException` | An [attached file](#attached-files) can't be stored, sent or received. | The message says why. |
 | `ESLockTimeoutException` | Others were syncing the whole time. | Try again later. Nothing is lost. |
 | `ESLockExpiredException`, `ESNotLockOwnerException` | The client lost its lease, for example after a pause of the computer. | `sync()` tries again itself. |
 | `ESDifferentBaseVersionException` | Client and server have different versions of the model. Nothing was stored. | [Upgrade the other one too](#upgrading-models-with-cambium). |

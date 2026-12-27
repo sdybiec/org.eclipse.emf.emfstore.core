@@ -11,7 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.exceptions;
 
-import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESProjectNotFoundException;
 
 /**
  * Represents a condition where a project id is invalid.
@@ -19,7 +19,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
  * @author koegel
  */
 @SuppressWarnings("serial")
-public class InvalidProjectIdException extends ESException {
+public class InvalidProjectIdException extends ESProjectNotFoundException {
 
 	/**
 	 * Default constructor.
