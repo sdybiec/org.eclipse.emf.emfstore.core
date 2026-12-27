@@ -400,6 +400,16 @@ So the command deletes nothing that somebody still needs, and says so under `hel
 `--force` ignores both. To trim regularly, run it as a cron job after the backup. After trimming, EMFStore 2.0 can no longer open
 the server's data.
 
+### Many projects
+
+A server can hold thousands of projects of which only some are in use:
+
+- The content of projects and changes is loaded when somebody asks for it. Java drops it again when it needs the memory, so it is
+  normal that the server grows up to the limit you set with `-Xmx`.
+- What the server always keeps in memory is small: about 20 KB for a project with 20 versions, and more with more versions.
+- Leave enough memory for the projects that are in use at the same time. With less, the server still works, but loads them more
+  often.
+
 ### Versions that 2.0.0 damaged
 
 A 2.0.0 server stored what clients with the default settings committed as links that are empty after a restart. Commits of

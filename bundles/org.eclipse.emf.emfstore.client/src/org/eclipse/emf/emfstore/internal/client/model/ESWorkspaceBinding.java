@@ -10,12 +10,14 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model;
 
+import org.eclipse.emf.emfstore.client.ESWorkspaceScope;
+
 /**
  * A workspace bound to a thread for a scope, returned by
  * {@link ESWorkspaceProviderImpl#bind(ESWorkspaceProviderImpl)}. Closing it restores the thread's previous binding;
  * closing it again does nothing.
  */
-public interface ESWorkspaceBinding extends AutoCloseable {
+public interface ESWorkspaceBinding extends ESWorkspaceScope {
 
 	/**
 	 * Restores the thread's previous binding.

@@ -11,6 +11,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.exceptions;
 
+import org.eclipse.emf.emfstore.client.exceptions.ESConflictException;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
 
 /**
@@ -19,7 +20,7 @@ import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflict
  * @author koegel
  */
 @SuppressWarnings("serial")
-public class ChangeConflictException extends WorkspaceException {
+public class ChangeConflictException extends ESConflictException {
 
 	private final ChangeConflictSet changeConflict;
 
@@ -43,7 +44,7 @@ public class ChangeConflictException extends WorkspaceException {
 	 *            conflict
 	 */
 	public ChangeConflictException(String message, ChangeConflictSet conflictSet) {
-		super(message);
+		super(message, conflictSet.toAPI());
 		changeConflict = conflictSet;
 	}
 

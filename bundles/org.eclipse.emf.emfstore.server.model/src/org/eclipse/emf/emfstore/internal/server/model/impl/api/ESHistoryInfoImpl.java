@@ -69,7 +69,7 @@ public class ESHistoryInfoImpl extends AbstractAPIImpl<ESHistoryInfo, HistoryInf
 	 * @see org.eclipse.emf.emfstore.server.model.ESHistoryInfo#getPreviousSpec()
 	 */
 	public ESPrimaryVersionSpec getPreviousSpec() {
-		return toInternalAPI().getPreviousSpec().toAPI();
+		return toInternalAPI().getPreviousSpec() == null ? null : toInternalAPI().getPreviousSpec().toAPI();
 	}
 
 	/**
@@ -99,7 +99,7 @@ public class ESHistoryInfoImpl extends AbstractAPIImpl<ESHistoryInfo, HistoryInf
 	 * @see org.eclipse.emf.emfstore.server.model.ESHistoryInfo#getLogMessage()
 	 */
 	public ESLogMessage getLogMessage() {
-		return toInternalAPI().getLogMessage().toAPI();
+		return toInternalAPI().getLogMessage() == null ? null : toInternalAPI().getLogMessage().toAPI();
 	}
 
 	/**

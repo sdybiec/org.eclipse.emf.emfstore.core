@@ -57,6 +57,7 @@ import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.ECrossReferenceAdapter;
 import org.eclipse.emf.ecore.util.EcoreUtil.UsageCrossReferencer;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.emfstore.client.ESAttachments;
 import org.eclipse.emf.emfstore.client.ESProjectWatch;
 import org.eclipse.emf.emfstore.client.ESServerChangeListener;
 import org.eclipse.emf.emfstore.client.ESUsersession;
@@ -93,11 +94,13 @@ import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictE
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.IllegalProjectSpaceStateException;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.MEUrlResolutionException;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.PropertyNotFoundException;
+import org.eclipse.emf.emfstore.internal.client.model.filetransfer.AttachmentsImpl;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadStatus;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileInformation;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
+import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoExemptWriter;
 import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
@@ -111,6 +114,7 @@ import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdentifiableElementImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
@@ -968,6 +972,15 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	}
 
 	/**
+	 * Returns the files that are attached to this project.
+	 *
+	 * @return the attachments
+	 */
+	public ESAttachments getAttachments() {
+		return new AttachmentsImpl(this, fileTransferManager);
+	}
+
+	/**
 	 *
 	 * {@inheritDoc}
 	 *
@@ -1374,8 +1387,11 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		resources.add(resource);
 		setResourceCount(getResourceCount() + 1);
 
-		for (final EObject modelElement : getProject().getAllModelElements()) {
-			((XMIResource) resource).setID(modelElement, getProject().getModelElementId(modelElement).getId());
+		final Set<EObject> modelElements = getProject().getAllModelElements();
+		if (!((IdEObjectCollectionImpl) getProject()).shareIdsWith(resource)) {
+			for (final EObject modelElement : modelElements) {
+				((XMIResource) resource).setID(modelElement, getProject().getModelElementId(modelElement).getId());
+			}
 		}
 
 		final Resource localChangePackageResource = resourceSet.createResource(operationsURI);
@@ -1592,6 +1608,8 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 		final ChangeConflictSet conflictSet = new ConflictDetector().calculateConflicts(branchChanges,
 			baseChanges, getProject());
+		conflictSet.setRemoteState(
+			ProjectStates.remote(getProject(), getLocalChangePackage(), Collections.<AbstractChangePackage> emptyList()));
 
 		if (conflictResolver.resolveConflicts(getProject(), conflictSet)) {
 			final AbstractChangePackage copyOfResolvedConflicts = mergeResolvedConflicts(conflictSet, branchChanges,

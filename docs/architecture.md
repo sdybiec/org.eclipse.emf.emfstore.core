@@ -39,6 +39,10 @@ Every element holds its own id in a `ModelElementIdAdapter`. In 1.9.0 the ids we
 in step, and they were a frequent source of damage. The one map left finds an element by its id. It can be rebuilt from the elements at any time and is
 checked against them.
 
+A resource that contains a project uses the project's ids through `SharedResourceIds`, instead of EMF's own two maps.
+`Resource.setID` therefore has no effect on elements of the project. While a resource is loading, EMF's maps are in use, until
+the project has taken the ids over.
+
 Ids are saved as `xmi:id`. 1.x didn't save them for elements in feature maps. `ModelUtil.deriveUnsavedId` derives those from the
 container's id and the position, so that every client and the server arrive at the same one.
 

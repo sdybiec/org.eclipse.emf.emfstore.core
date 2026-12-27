@@ -11,10 +11,6 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.storage;
 
-import java.util.LinkedHashMap;
-
-import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.emfstore.common.ESResourceSetProvider;
@@ -38,7 +34,8 @@ public class ServerXMIResourceSetProvider implements ESResourceSetProvider {
 		final ResourceSetImpl resourceSet = new ResourceSetImpl();
 		resourceSet.setResourceFactoryRegistry(new ResourceFactoryRegistry());
 		resourceSet.setURIConverter(new XMIServerURIConverter());
-		resourceSet.setURIResourceMap(new LinkedHashMap<URI, Resource>());
+		// By default EMF compares a new URI with the one of every resource. A server with many projects has thousands.
+		new ResourceSetImpl.MappedResourceLocator(resourceSet);
 		resourceSet.getLoadOptions().putAll(ModelUtil.getResourceLoadOptions());
 		return resourceSet;
 	}

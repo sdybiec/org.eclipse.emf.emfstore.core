@@ -65,4 +65,12 @@ public class ESLogMessageImpl extends AbstractAPIImpl<ESLogMessage, LogMessage> 
 		return toInternalAPI().getMessage();
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.model.ESLogMessage#getDate()
+	 */
+	public Date getDate() {
+		return toInternalAPI().getDate();
+	}
 }

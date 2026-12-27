@@ -28,7 +28,8 @@ Nothing is public before step 4.
    release's text.
 3. Merge that into `master` and wait for the workflow *Build*.
 4. Start the workflow: *Actions > Release > Run workflow* on `master`, with *publish* ticked.
-5. Set the next version, and start a new section in the change log.
+5. Once the release is on the p2 site, set the next version, and start a new section in the change log. `set-version.py` also
+   makes the new release the one that the [API check](../CONTRIBUTING.md#keep-the-api-compatible) compares with.
 
 Without *publish*, the workflow is a rehearsal on any branch: it does steps 2 and 3 and uploads the files it would have
 published. If the job `site`, `image` or `check` fails, correct the cause and choose *Re-run failed jobs*. The GitHub release is

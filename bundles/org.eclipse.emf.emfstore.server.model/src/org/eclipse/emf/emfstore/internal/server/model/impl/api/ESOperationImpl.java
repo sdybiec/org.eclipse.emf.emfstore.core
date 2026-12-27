@@ -11,8 +11,12 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.model.impl.api;
 
+import java.util.Collections;
+import java.util.List;
+
 import org.eclipse.emf.emfstore.internal.common.api.AbstractAPIImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.server.model.ESElementChange;
 import org.eclipse.emf.emfstore.server.model.ESOperation;
 
 /**
@@ -30,4 +34,12 @@ public class ESOperationImpl extends AbstractAPIImpl<ESOperation, AbstractOperat
 		super(internalType);
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.model.ESOperation#getElementChanges()
+	 */
+	public List<ESElementChange> getElementChanges() {
+		return ESElementChangeImpl.of(Collections.singleton(toInternalAPI()));
+	}
 }

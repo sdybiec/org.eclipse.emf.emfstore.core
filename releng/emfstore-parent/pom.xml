@@ -5,7 +5,7 @@
 
 	<groupId>org.eclipse.emf.emfstore</groupId>
 	<artifactId>emfstore-parent</artifactId>
-	<version>2.5.0-SNAPSHOT</version>
+	<version>2.6.0-SNAPSHOT</version>
 	<packaging>pom</packaging>
 
 	<properties>
@@ -17,14 +17,16 @@
 		<checkstyle-version>14.5.0</checkstyle-version>
 		<jacoco-version>0.8.14</jacoco-version>
 		<javadoc-version>2.10.4</javadoc-version>
-		<javadoc-title>EMFStore 2.5.0 API</javadoc-title>
-		<emfstore-version>2.5.0-SNAPSHOT</emfstore-version>
+		<javadoc-title>EMFStore 2.6.0 API</javadoc-title>
+		<emfstore-version>2.6.0-SNAPSHOT</emfstore-version>
 		<jarsigner-version>1.1.4</jarsigner-version>
 		<!-- Properties to enable jacoco code coverage analysis with sonar -->
 		<sonar.core.codeCoveragePlugin>jacoco</sonar.core.codeCoveragePlugin>
 		<sonar.dynamicAnalysis>reuseReports</sonar.dynamicAnalysis>
 		<sonar.jacoco.reportPath>../../tests/coverage/jacoco.exec</sonar.jacoco.reportPath>
 		<skip-performance>true</skip-performance>
+		<!-- The release that the public API has to stay compatible with -->
+		<emfstore-api-baseline>2.5.0</emfstore-api-baseline>
 	</properties>
 
 	<profiles>
@@ -76,6 +78,53 @@
 						<configuration>
 							<executionEnvironment>JavaSE-1.7</executionEnvironment>
 						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<profile>
+			<!-- Compares the public API with the last release -->
+			<id>api-check</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.eclipse.tycho</groupId>
+						<artifactId>tycho-apitools-plugin</artifactId>
+						<version>${tycho-version}</version>
+						<configuration>
+							<baselines>
+								<repository>
+									<id>emfstore-api-baseline</id>
+									<url>https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/${emfstore-api-baseline}/</url>
+								</repository>
+								<!-- What that release needs, as in emfstore.target -->
+								<repository>
+									<url>https://download.eclipse.org/releases/2026-09/</url>
+								</repository>
+								<repository>
+									<url>https://download.eclipse.org/edapt/releases/15x/150/</url>
+								</repository>
+								<repository>
+									<url>https://download.eclipse.org/technology/swtbot/releases/latest/</url>
+								</repository>
+							</baselines>
+							<!-- Without the baseline, nothing would be compared -->
+							<failOnResolutionError>true</failOnResolutionError>
+						</configuration>
+						<executions>
+							<execution>
+								<id>api-description</id>
+								<goals>
+									<goal>generate</goal>
+								</goals>
+							</execution>
+							<execution>
+								<id>api-check</id>
+								<goals>
+									<goal>verify</goal>
+								</goals>
+							</execution>
+						</executions>
 					</plugin>
 				</plugins>
 			</build>

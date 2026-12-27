@@ -28,4 +28,13 @@ public class SessionTimedOutException extends AccessControlException {
 		super(message);
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException#isSessionExpired()
+	 */
+	@Override
+	public boolean isSessionExpired() {
+		return true;
+	}
 }

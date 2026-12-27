@@ -725,6 +725,19 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		}
 
 		cachesInitialized = true;
+		shareIdsWith(eResource());
+	}
+
+	/**
+	 * Makes a resource that contains this collection use the collection's ids, which it needs for saving, instead of
+	 * maps of its own.
+	 *
+	 * @param resource the resource, may be {@code null}
+	 * @return whether the resource uses the ids; if not, they have to be set on it one by one
+	 */
+	public boolean shareIdsWith(Resource resource) {
+		return resource != null && resource == eResource() && isCacheInitialized()
+			&& SharedResourceIds.share(resource, this);
 	}
 
 	/**
@@ -806,6 +819,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 		for (final Map.Entry<EObject, String> entry : eObjectToIdMap.entrySet()) {
 			ModelElementIdAdapter.setId(entry.getKey(), entry.getValue());
 		}
+		shareIdsWith(eResource());
 	}
 
 	/**

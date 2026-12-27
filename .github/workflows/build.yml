@@ -72,6 +72,31 @@ jobs:
             releng/org.eclipse.emf.emfstore.products/target/products/*.tar.gz
           if-no-files-found: ignore
 
+  api-check:
+    # Fails if the public API is no longer compatible with the last release.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Cache the Maven distribution used by the wrapper
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
+      - name: Download Maven, retrying network failures
+        run: for i in 1 2 3 4; do ./mvnw -B -v && break; sleep $((i * 15)); done
+
+      - name: Compare the public API with the last release
+        run: releng/api/check.py
+
   test-variants:
     # TED, in-memory and file-based test runs, in parallel with the plain build.
     # A failure here fails the workflow.

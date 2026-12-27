@@ -15,6 +15,7 @@ package org.eclipse.emf.emfstore.internal.client.model.impl.api;
 import static org.eclipse.emf.emfstore.internal.common.APIUtil.copy;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
@@ -23,6 +24,8 @@ import java.util.concurrent.Callable;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.emfstore.client.ESAttachments;
 import org.eclipse.emf.emfstore.client.ESCompositeOperationHandle;
 import org.eclipse.emf.emfstore.client.ESDuplicateKey;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
@@ -38,6 +41,7 @@ import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
+import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 import org.eclipse.emf.emfstore.internal.client.model.controller.SyncController;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
@@ -47,26 +51,33 @@ import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictE
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.keys.KeyCheck;
 import org.eclipse.emf.emfstore.internal.client.model.impl.WorkspaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.api.AbstractAPIImpl;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ESModelElementIdImpl;
+import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectStateImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectInfo;
+import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESElementChangeImpl;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESLocalProjectIdImpl;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.versionspec.ESBranchVersionSpecImpl;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.versionspec.ESPrimaryVersionSpecImpl;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.versionspec.ESTagVersionSpecImpl;
 import org.eclipse.emf.emfstore.internal.server.model.impl.api.versionspec.ESVersionSpecImpl;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.TagVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersionSpec;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.ESBranchInfo;
+import org.eclipse.emf.emfstore.server.model.ESElementChange;
 import org.eclipse.emf.emfstore.server.model.ESGlobalProjectId;
 import org.eclipse.emf.emfstore.server.model.ESHistoryInfo;
 import org.eclipse.emf.emfstore.server.model.ESLocalProjectId;
@@ -870,4 +881,85 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 		});
 	}
 
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getUncommittedChanges()
+	 */
+	public List<ESElementChange> getUncommittedChanges() {
+		return RunESCommand.runReadOnly(new Callable<List<ESElementChange>>() {
+			public List<ESElementChange> call() throws Exception {
+				final AbstractChangePackage changes = toInternalAPI().getLocalChangePackage();
+				if (changes == null) {
+					return Collections.emptyList();
+				}
+				final ESCloseableIterable<AbstractOperation> operations = changes.operations();
+				try {
+					return ESElementChangeImpl.of(operations.iterable());
+				} finally {
+					operations.close();
+				}
+			}
+		});
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getUncommittedOperationCount()
+	 */
+	public int getUncommittedOperationCount() {
+		return RunESCommand.runReadOnly(new Callable<Integer>() {
+			public Integer call() throws Exception {
+				final AbstractChangePackage changes = toInternalAPI().getLocalChangePackage();
+				return changes == null ? 0 : changes.size();
+			}
+		});
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getCommittedState()
+	 */
+	public ESObjectContainer<ESModelElementId> getCommittedState() {
+		return RunESCommand.runReadOnly(new Callable<ESObjectContainer<ESModelElementId>>() {
+			public ESObjectContainer<ESModelElementId> call() throws Exception {
+				return new ProjectStateImpl(
+					ProjectStates.copyBase(toInternalAPI().getProject(), toInternalAPI().getLocalChangePackage()));
+			}
+		});
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getAttachments()
+	 */
+	public ESAttachments getAttachments() {
+		return ((ProjectSpaceBase) toInternalAPI()).getAttachments();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#setUsersession(org.eclipse.emf.emfstore.client.ESUsersession)
+	 */
+	public void setUsersession(final ESUsersession session) {
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() throws Exception {
+				toInternalAPI().setUsersession(session == null ? null : ((ESUsersessionImpl) session).toInternalAPI());
+				return null;
+			}
+		});
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getResourceSet()
+	 */
+	public ResourceSet getResourceSet() {
+		return toInternalAPI().getResourceSet();
+	}
 }

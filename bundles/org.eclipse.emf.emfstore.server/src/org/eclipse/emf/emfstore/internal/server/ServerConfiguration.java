@@ -436,11 +436,6 @@ public final class ServerConfiguration {
 	public static final String SSL_CIPHERS = "emfstore.ssl.ciphers"; //$NON-NLS-1$
 
 	/**
-	 * Property to validate server on start up.
-	 */
-	public static final String VALIDATION_PROJECT_EXCLUDE_DEFAULT = ""; //$NON-NLS-1$
-
-	/**
 	 * Property for loading startup listeners from extension point.
 	 */
 	public static final String LOAD_STARTUP_LISTENER = "emfstore.startup.loadlistener"; //$NON-NLS-1$
