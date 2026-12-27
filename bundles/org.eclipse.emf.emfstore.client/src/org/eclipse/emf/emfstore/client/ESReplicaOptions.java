@@ -159,7 +159,7 @@ public final class ESReplicaOptions {
 
 	/**
 	 * @return what tells which packages the application can read, or <code>null</code> if it reads every model
-	 * @since 2.8
+	 * @since 2.9
 	 */
 	public Predicate<? super EPackage> getAcceptedPackages() {
 		return acceptedPackages;
@@ -180,7 +180,7 @@ public final class ESReplicaOptions {
 	 *            package that an element of the model belongs to, except Ecore, by any thread. <code>null</code>, the
 	 *            default, to accept every package.
 	 * @return these options
-	 * @since 2.8
+	 * @since 2.9
 	 */
 	public ESReplicaOptions setAcceptedPackages(Predicate<? super EPackage> acceptedPackages) {
 		this.acceptedPackages = acceptedPackages;

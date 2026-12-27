@@ -18,7 +18,7 @@ import java.util.TreeSet;
  * The model on the server uses a metamodel that the application doesn't accept, for example because the project was
  * upgraded to a newer version of its metamodel.
  *
- * @since 2.8
+ * @since 2.9
  */
 public class ESPackageNotAcceptedException extends ESException {
 
