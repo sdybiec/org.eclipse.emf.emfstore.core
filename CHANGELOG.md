@@ -1,6 +1,6 @@
 # Change log
 
-## 2.7.0 (not released yet)
+## 2.7.0 (2026-12-27)
 
 ### Added
 
