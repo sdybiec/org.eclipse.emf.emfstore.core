@@ -15,6 +15,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
+
+import org.eclipse.emf.ecore.EPackage;
 
 /**
  * Options for {@link ESServer#openReplica}. Every option has a default, so {@code new ESReplicaOptions()} is a valid
@@ -40,6 +43,7 @@ public final class ESReplicaOptions {
 	private long verifyIntervalMs = DEFAULT_VERIFY_INTERVAL_MS;
 	private ESReplicaListener listener;
 	private boolean twoCopies;
+	private Predicate<? super EPackage> acceptedPackages;
 	private final List<ESReplicaIndex<?, ?>> indexes = new ArrayList<ESReplicaIndex<?, ?>>();
 
 	/**
@@ -150,6 +154,36 @@ public final class ESReplicaOptions {
 	 */
 	public ESReplicaOptions setTwoCopies(boolean twoCopies) {
 		this.twoCopies = twoCopies;
+		return this;
+	}
+
+	/**
+	 * @return what tells which packages the application can read, or <code>null</code> if it reads every model
+	 * @since 2.8
+	 */
+	public Predicate<? super EPackage> getAcceptedPackages() {
+		return acceptedPackages;
+	}
+
+	/**
+	 * Tells which versions of its metamodel the application can read. When the project on the server is upgraded to
+	 * another one, readers go on with the version they have, and {@link ESReplica#getProblem()} is an
+	 * {@link org.eclipse.emf.emfstore.server.exceptions.ESPackageNotAcceptedException}. Without this option, readers get
+	 * the upgraded model. {@link ESServer#openReplica} fails with the same exception, and doesn't use a saved model with
+	 * such a package.
+	 * <p>
+	 * After it refused a model, the replica looks again every 15 minutes and at each {@link ESReplica#refresh()}, because
+	 * it has to load the whole model for that.
+	 * </p>
+	 *
+	 * @param acceptedPackages returns whether the application can read elements of a package. It is called with each
+	 *            package that an element of the model belongs to, except Ecore, by any thread. <code>null</code>, the
+	 *            default, to accept every package.
+	 * @return these options
+	 * @since 2.8
+	 */
+	public ESReplicaOptions setAcceptedPackages(Predicate<? super EPackage> acceptedPackages) {
+		this.acceptedPackages = acceptedPackages;
 		return this;
 	}
 

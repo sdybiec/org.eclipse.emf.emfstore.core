@@ -10,6 +10,9 @@
   `ESReplicaIndex` and `ESReplicaModel.find`. See [Finding elements](docs/features.md#finding-elements).
 - A cache for what an application computes from a read-only copy, such as pages. It knows after each update which results are
   still right: `ESReplica.createViewCache`. See [Keeping finished views](docs/features.md#keeping-finished-views).
+- An application can tell a read-only copy which versions of its metamodel it reads: `ESReplicaOptions.setAcceptedPackages`. When
+  the project on the server is upgraded, the copy then keeps its last version instead of the upgraded one. See
+  [When the metamodel changes](docs/features.md#when-the-metamodel-changes).
 
 ### Improved
 
@@ -18,6 +21,8 @@
 
 ### Fixed
 
+- `ESReplica.getProblem` also tells when a read-only copy can't read the model it receives, for example because the application
+  doesn't have its metamodel. `ESServer.openReplica` and `ESReplica.refresh` throw an `ESException` then.
 - When only a value in a map changed, `ESReplicaChange` named the entry of the map, but not the element that has the map.
 
 ## 2.7.0 (2026-12-27)

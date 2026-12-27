@@ -144,6 +144,23 @@ server.
   from a backup or no longer has the history since the replica's version, if your code changed the model by mistake, or if the
   checksum is wrong, which it checks every ten minutes (`setVerifyIntervalMs`).
 
+### When the metamodel changes
+
+When an administrator [upgrades the project](#upgrading-models-with-cambium), a replica loads the upgraded model, and readers
+get elements of the new version. An application that can't read those tells the replica which packages it accepts:
+
+```java
+new ESReplicaOptions().setAcceptedPackages(ePackage -> ShopPackage.eNS_URI.equals(ePackage.getNsURI()))
+```
+
+Readers then go on with the last version before the upgrade, and `getProblem()` is an `ESPackageNotAcceptedException` with the
+namespace URIs that were not accepted. `openReplica` fails with the same exception, and doesn't use a saved model with such a
+package. So update the application soon after the server: until then it shows old data.
+
+- The replica looks again every 15 minutes, because it has to load the whole model for that. `refresh()` looks at once.
+- It notices an upgrade by the model's checksum, or else when a commit creates an element of the new version. The first version of a
+  project has no checksum, so an upgrade before the first commit is noticed at that commit.
+
 ### Finding elements
 
 `getModelElement(id)` and `getAllModelElementsByClass(Product.class)` don't search the whole model of a replica. For your own keys, add an
