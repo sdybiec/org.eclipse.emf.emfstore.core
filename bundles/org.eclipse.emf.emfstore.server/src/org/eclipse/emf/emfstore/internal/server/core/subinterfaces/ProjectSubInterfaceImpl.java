@@ -337,7 +337,19 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 					return;
 				}
 				final String entry = keep ? prepareTrash(trash, project, !deleteFiles) : null;
-				unlist(project, projectId, trash, entry);
+				ProjectEvents.getInstance().projectDeleting(projectId);
+				boolean unlisted = false;
+				try {
+					unlist(project, projectId, trash, entry);
+					unlisted = true;
+				} finally {
+					// from here on the project is gone, whatever becomes of its files
+					if (unlisted) {
+						ProjectEvents.getInstance().projectDeleted(projectId);
+					} else {
+						ProjectEvents.getInstance().projectKept(projectId);
+					}
+				}
 				if (keep) {
 					fillTrash(trash, entry);
 				} else {
@@ -352,7 +364,6 @@ public class ProjectSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		if (!keep) {
 			getSubInterface(FileTransferSubInterfaceImpl.class).projectDeleted(projectId, deleteFiles);
 		}
-		ProjectEvents.getInstance().projectDeleted(projectId);
 	}
 
 	private static String prepareTrash(Trash trash, ProjectHistory project, boolean attachmentsStay)
