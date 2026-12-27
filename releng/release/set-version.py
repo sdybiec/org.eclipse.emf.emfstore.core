@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Sets the version of every POM, bundle, feature and product: set-version.py NEW, for example 2.0.1.
 
-Prints the files it changed. It replaces the version of the parent POM wherever an EMFStore artifact has it. It fails if
+Prints the files it changed. If the change log has a dated section for the old version, that is the last release, and
+releng/api/check.py compares the public API with it from now on. It replaces the version of the parent POM wherever an EMFStore artifact has it. It fails if
 a dependency between EMFStore bundles would then exclude the new version."""
 import pathlib
 import re
@@ -60,12 +61,15 @@ def main():
     old = re.search(r"<version>(\d+\.\d+\.\d+)-SNAPSHOT</version>", parent).group(1)
     names = subprocess.run(["git", "ls-files", "*pom.xml", "*MANIFEST.MF", "*feature.xml", "*.product"], cwd=ROOT,
                            check=True, capture_output=True, text=True).stdout.split("\n")
+    released = re.search(rf"^## {re.escape(old)} \(", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.MULTILINE)
     problems = []
     for name in filter(None, names):
         path = ROOT / name
         text = path.read_bytes().decode("utf-8")
         changed = text.replace(f"{old}-SNAPSHOT", f"{new}-SNAPSHOT").replace(f"{old}.qualifier", f"{new}.qualifier")
         changed = changed.replace(f"<javadoc-title>EMFStore {old} ", f"<javadoc-title>EMFStore {new} ")
+        if released and old != new:
+            changed = re.sub(r"(<emfstore-api-baseline>)[^<]*", rf"\g<1>{old}", changed)
         if name.endswith("feature.xml"):
             changed = re.sub(rf'(<import (?:plugin|feature)="org\.eclipse\.emf\.emfstore[^"]*" version="){re.escape(old)}"',
                              rf'\g<1>{new}"', changed)
