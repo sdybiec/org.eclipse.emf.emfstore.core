@@ -35,6 +35,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -50,6 +51,7 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.client.ESReplica;
 import org.eclipse.emf.emfstore.client.ESReplicaChange;
+import org.eclipse.emf.emfstore.client.ESReplicaIndex;
 import org.eclipse.emf.emfstore.client.ESReplicaListener;
 import org.eclipse.emf.emfstore.client.ESReplicaModel;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
@@ -91,6 +93,10 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 	private static final int COMMITS = 40;
 	private static final int EDITS = 8;
 	private static final int READERS = 8;
+	private static final ESReplicaIndex<String, TestElement> BY_NAME = ESReplicaIndex.of(TestElement.class,
+		TestElement::getName);
+	private static final ESReplicaIndex<String, TestElement> BY_STRING = ESReplicaIndex.ofMany(TestElement.class,
+		TestElement::getStrings);
 
 	@Rule
 	public final TemporaryFolder temporary = new TemporaryFolder();
@@ -275,6 +281,18 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 	/** Random edits: the replica has the same content as the server, and tells about every element that changed. */
 	@Test
 	public void hasTheSameContentAndReportsAllChanges() throws Exception {
+		followRandomEdits();
+	}
+
+	/** Each update uses the other copy, so this checks both. */
+	@Test
+	public void bothCopiesHaveTheSameContentAndReportAllChanges() throws Exception {
+		options.setTwoCopies(true);
+		followRandomEdits();
+	}
+
+	private void followRandomEdits() throws Exception {
+		options.addIndex(BY_NAME).addIndex(BY_STRING);
 		// after each update
 		options.setVerifyIntervalMs(0);
 		final ESReplica replica = open();
@@ -297,6 +315,7 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 			assertFalse(change.isReloaded());
 			final Map<ESModelElementId, String> after = contentOf(replica);
 			assertEquals(contentOf(bob()), after);
+			replica.read(ReplicaTest::assertIndexes);
 			final Set<ESModelElementId> changed = new HashSet<ESModelElementId>(before.keySet());
 			changed.addAll(after.keySet());
 			for (final ESModelElementId id : new ArrayList<ESModelElementId>(changed)) {
@@ -311,7 +330,35 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		assertEquals("a wrong checksum would load the model again", 0, heard.changes.size()); //$NON-NLS-1$
 	}
 
-	private static void edit(TestClient client, Random random) {
+	/* compares what the indexes find with a search of the whole model */
+	private static Void assertIndexes(ESReplicaModel model) {
+		final Set<EObject> all = model.getAllModelElements();
+		final Set<TestElement> expected = new HashSet<TestElement>();
+		final Map<String, Set<TestElement>> byName = new HashMap<String, Set<TestElement>>();
+		final Map<String, Set<TestElement>> byString = new HashMap<String, Set<TestElement>>();
+		for (final EObject element : all) {
+			if (element instanceof final TestElement test) {
+				expected.add(test);
+				byName.computeIfAbsent(test.getName(), key -> new HashSet<TestElement>()).add(test);
+				for (final String string : test.getStrings()) {
+					byString.computeIfAbsent(string, key -> new HashSet<TestElement>()).add(test);
+				}
+			}
+		}
+		assertEquals(expected, model.getAllModelElementsByClass(TestElement.class));
+		assertEquals(all, model.getAllModelElementsByClass(EObject.class));
+		byName.remove(null);
+		byName.forEach((key, elements) -> assertEquals(elements,
+			new HashSet<TestElement>(model.find(BY_NAME, key))));
+		for (int i = 0; i < EDITS; i++) {
+			final String key = "value" + i; //$NON-NLS-1$
+			assertEquals(byString.getOrDefault(key, Collections.emptySet()),
+				new HashSet<TestElement>(model.find(BY_STRING, key)));
+		}
+		return null;
+	}
+
+	static void edit(TestClient client, Random random) {
 		final List<TestElement> all = new ArrayList<TestElement>(
 			client.getProject().getAllModelElementsByClass(TestElement.class));
 		final int choice = random.nextInt(9);
@@ -387,6 +434,17 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 	/** Every commit gives all elements the same name, so a reader that sees two names sees two versions. */
 	@Test
 	public void readersAlwaysSeeOneWholeVersion() throws Exception {
+		readDuringUpdates();
+	}
+
+	@Test
+	public void readersOfTwoCopiesAlwaysSeeOneWholeVersion() throws Exception {
+		options.setTwoCopies(true);
+		readDuringUpdates();
+	}
+
+	private void readDuringUpdates() throws Exception {
+		options.addIndex(BY_NAME);
 		final List<TestElement> elements = new ArrayList<TestElement>();
 		for (int i = 0; i < COMMITS; i++) {
 			final TestElement element = bob().addElement("version 0"); //$NON-NLS-1$
@@ -440,8 +498,100 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		for (final TestElement element : model.getAllModelElementsByClass(TestElement.class)) {
 			seen.add(element.getName());
 			seen.add(element.getStringToStringMap().get("version")); //$NON-NLS-1$
+			assertTrue(model.find(BY_NAME, element.getName()).contains(element));
 		}
 		return seen;
+	}
+
+	/** With one copy, the second reader would wait for the first one. */
+	@Test
+	public void withTwoCopiesNobodyWaitsForASlowReader() throws Exception {
+		options.setTwoCopies(true);
+		commit("first"); //$NON-NLS-1$
+		final ESReplica replica = open();
+		await("connected", replica::isConnected); //$NON-NLS-1$
+		final CountDownLatch reading = new CountDownLatch(1);
+		final CountDownLatch goOn = new CountDownLatch(1);
+		final ExecutorService slow = Executors.newSingleThreadExecutor();
+		final int third;
+		try {
+			final Future<Set<String>> seen = slow.submit(() -> replica.<Set<String>, Exception> read(model -> {
+				reading.countDown();
+				assertTrue(goOn.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+				// a reader within a reader sees the same version
+				return names(replica);
+			}));
+			assertTrue(reading.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+			final int second = commit("second"); //$NON-NLS-1$
+			assertEquals(second, heard.next().getVersion().getIdentifier());
+			assertEquals(2, names(replica).size());
+			third = commit("third"); //$NON-NLS-1$
+			assertFalse(seen.isDone());
+			goOn.countDown();
+			assertEquals(Collections.singleton("first"), seen.get()); //$NON-NLS-1$
+		} finally {
+			goOn.countDown();
+			slow.shutdown();
+		}
+		assertEquals(third, heard.next().getVersion().getIdentifier());
+		assertEquals(3, names(replica).size());
+	}
+
+	@Test
+	public void withTwoCopiesChangesThatFailLeaveTheOldVersion() throws Exception {
+		options.setTwoCopies(true);
+		commit("first"); //$NON-NLS-1$
+		final ESReplica replica = openWithFaults();
+		final int before = replica.getVersion().getIdentifier();
+		faults.unreachableAfterBrokenChanges = true;
+		faults.brokenChanges = true;
+		final int version = commit("second"); //$NON-NLS-1$
+		await("the server is lost", () -> faults.unreachable && replica.getProblem() != null); //$NON-NLS-1$
+		assertEquals(Collections.singleton("first"), names(replica)); //$NON-NLS-1$
+		assertEquals(before, replica.getVersion().getIdentifier());
+		faults.brokenChanges = false;
+		faults.unreachable = false;
+		awaitVersion(replica, version);
+		assertEquals(2, names(replica).size());
+	}
+
+	@Test
+	public void withTwoCopiesAnEditIsUndoneToo() throws Exception {
+		options.setTwoCopies(true);
+		commit("right"); //$NON-NLS-1$
+		final ESReplica replica = open();
+		await("connected", replica::isConnected); //$NON-NLS-1$
+		for (int i = 0; i < 2; i++) {
+			replica.read(model -> {
+				model.getAllModelElementsByClass(TestElement.class).iterator().next().setName("wrong"); //$NON-NLS-1$
+				return null;
+			});
+			assertTrue(heard.next().isReloaded());
+			assertEquals(Collections.singleton("right"), names(replica)); //$NON-NLS-1$
+			commit("right"); //$NON-NLS-1$
+			assertFalse(heard.next().isReloaded());
+			assertEquals(Collections.singleton("right"), names(replica)); //$NON-NLS-1$
+		}
+	}
+
+	@Test
+	public void anIndexThatFailsLeavesTheElementOut() throws Exception {
+		final ESReplicaIndex<Integer, TestElement> byLength = ESReplicaIndex.of(TestElement.class,
+			element -> element.getName().length());
+		options.addIndex(byLength);
+		commit("four"); //$NON-NLS-1$
+		final ESReplica replica = open();
+		await("connected", replica::isConnected); //$NON-NLS-1$
+		commit(null);
+		assertFalse(heard.next().isReloaded());
+		assertEquals(2, names(replica).size());
+		assertEquals(Integer.valueOf(1), replica.read(model -> model.find(byLength, "four".length()).size())); //$NON-NLS-1$
+		try {
+			replica.read(model -> model.find(BY_NAME, "four")); //$NON-NLS-1$
+			fail("the replica has no such index"); //$NON-NLS-1$
+		} catch (final IllegalArgumentException expected) {
+			assertNull(replica.getProblem());
+		}
 	}
 
 	@Test

@@ -97,11 +97,39 @@ milliseconds, measured on December 27, 2026 without network delay, for updates w
 | Opening a replica from the server, once | 318 | 1,298 |
 | Opening a replica from its folder, once | 13 | 966 |
 
-The updates are medians of 20 and 9 rounds after one to warm up. Whatever is measured once includes loading classes, so the
+A replica can keep [two copies](../../docs/features.md#two-copies-so-that-nobody-waits) of the model, so that readers don't wait for
+an update. With 100,000 elements, one index and one thread that reads all the time, medians of 5 rounds:
+
+| | One copy | Two copies |
+|---|---|---|
+| Longest read during an update with 10 changes | 0.3 ms | less than 0.05 ms |
+| Longest read during an update with 5,000 changes | 28 ms | less than 0.05 ms |
+| Update with 10 changes, all copies | 16 ms | 15 ms |
+| Update with 5,000 changes, all copies | 96 ms | 127 ms |
+| Memory that stays in use | 137 to 143 MB | 234 to 239 MB |
+
+That is for readers that take microseconds. With one copy, a slow reader holds up all others for as long as it takes. Finding an
+element by its name took 0.02 ms with an index, and 8 to 25 ms by searching the model.
+
+The [view cache](../../docs/features.md#keeping-finished-views) pays off for views that look at many elements. With 100,000
+elements and one thread:
+
+| | Computed | From the cache |
+|---|---|---|
+| Page about one element and its ten neighbors, found with an index | 2.8 µs | 0.1 µs |
+| First 100 names with a certain ending, sorted | 54 ms | 0.1 µs |
+
+With four threads on four cores, a cached view took 1 to 2 µs per call and thread. Other tests used the machine at the same time,
+so take these numbers as rough.
+
+Without a collect time, a view showed a commit about half a second before the author's client had finished that commit, because
+the server announces a version as soon as it is stored (median of 5 rounds, no network delay).
+
+The updates in the first table are medians of 20 and 9 rounds after one to warm up. Whatever is measured once includes loading classes, so the
 small numbers say little. Run it with:
 
 ```bash
-./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=ReplicaPerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=100000 -Demfstore.perf.repetitions=9 -Xmx3g"
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=ReplicaPerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=100000 -Demfstore.perf.repetitions=9 -Demfstore.perf.twoCopies=true -Xmx3g"
 ```
 
 ## Run it yourself

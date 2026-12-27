@@ -10,6 +10,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.model.impl;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.stream.Collectors;
 
 import org.eclipse.emf.common.notify.Notification;
@@ -30,6 +32,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.client.ESReplicaChange;
+import org.eclipse.emf.emfstore.client.ESReplicaIndex;
 import org.eclipse.emf.emfstore.client.ESReplicaModel;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
@@ -46,16 +49,21 @@ import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
 /**
- * One loaded model of a replica with its version. It is only changed by {@link #apply}, while nobody reads.
+ * One copy of the model of a replica, with its version and its indexes. It is only changed by {@link #apply}, while
+ * nobody reads this copy.
  */
 final class ReplicaState extends ProjectStateImpl implements ESReplicaModel {
 
+	private final ReentrantReadWriteLock access = new ReentrantReadWriteLock();
 	private final Project project;
+	private final ReplicaIndexes indexes;
 	private final Runnable editListener;
 	private final Collector collector = new Collector();
 	/** The references of each class that hold a map. */
 	private final Map<EClass, List<EReference>> mapReferences = new HashMap<EClass, List<EReference>>();
 	private volatile PrimaryVersionSpec version;
+	/** See {@link ReplicaChanges}. */
+	private volatile long stateNumber;
 	/** Another thread than this one must not change the model. */
 	private volatile Thread applying;
 	private volatile boolean edited;
@@ -63,24 +71,66 @@ final class ReplicaState extends ProjectStateImpl implements ESReplicaModel {
 	/**
 	 * @param project the model
 	 * @param version its version
+	 * @param indexes the application's indexes
 	 * @param editListener called when something else than {@link #apply} has changed the model for the first time
 	 */
-	ReplicaState(Project project, PrimaryVersionSpec version, Runnable editListener) {
+	ReplicaState(Project project, PrimaryVersionSpec version, Collection<ESReplicaIndex<?, ?>> indexes,
+		Runnable editListener) {
 		super(project);
 		this.project = project;
 		this.version = version;
+		this.indexes = new ReplicaIndexes(indexes);
 		this.editListener = editListener;
 		// done lazily otherwise, by whichever readers come first
 		project.initMapping();
 		final TreeIterator<EObject> contents = project.eAllContents();
 		while (contents.hasNext()) {
-			prepareMaps(contents.next());
+			final EObject element = contents.next();
+			prepareMaps(element);
+			if (project.contains(element)) {
+				this.indexes.put(element);
+			}
 		}
 		project.addIdEObjectCollectionChangeObserver(collector);
 	}
 
+	/** Lets the current thread read this copy, once nobody changes it. */
+	void enter() {
+		access.readLock().lock();
+	}
+
+	/** @return whether the current thread can read this copy; <code>false</code> if it is being changed */
+	boolean tryEnter() {
+		return access.readLock().tryLock();
+	}
+
+	/** Ends what {@link #enter} or {@link #tryEnter} began. */
+	void leave() {
+		access.readLock().unlock();
+	}
+
+	/** Waits until nobody reads this copy, and keeps readers out. */
+	void close() {
+		access.writeLock().lock();
+	}
+
+	/** Lets readers in again. */
+	void open() {
+		access.writeLock().unlock();
+	}
+
 	Project getProject() {
 		return project;
+	}
+
+	/** @return which state of the model this is, see {@link ReplicaChanges} */
+	long getState() {
+		return stateNumber;
+	}
+
+	/** Has to be called before readers see this state. */
+	void setState(long number) {
+		stateNumber = number;
 	}
 
 	PrimaryVersionSpec getInternalVersion() {
@@ -102,13 +152,39 @@ final class ReplicaState extends ProjectStateImpl implements ESReplicaModel {
 		return ECollections.unmodifiableEList(super.getModelElements());
 	}
 
+	/**
+	 * {@inheritDoc}
+	 */
+	@Override
+	public <T extends EObject> Set<T> getAllModelElementsByClass(Class<T> modelElementClass) {
+		return indexes.getInstances(modelElementClass);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	@Override
+	public <T extends EObject> Set<T> getAllModelElementsByClass(Class<T> modelElementClass,
+		Boolean includeSubclasses) {
+		return includeSubclasses ? indexes.getInstances(modelElementClass)
+			: super.getAllModelElementsByClass(modelElementClass, false);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public <K, E extends EObject> List<E> find(ESReplicaIndex<K, E> index, K key) {
+		return indexes.find(index, key);
+	}
+
 	/** @return whether something else than {@link #apply} changed the model, which nobody may do */
 	boolean isEdited() {
 		return edited;
 	}
 
 	/**
-	 * Applies the changes that lead to another version. If this fails, the model is unusable.
+	 * Applies the changes that lead to another version, between {@link #close} and {@link #open}. If this fails, this copy
+	 * is unusable.
 	 *
 	 * @param changes the changes, in order
 	 * @param target the version they lead to
@@ -130,7 +206,12 @@ final class ReplicaState extends ProjectStateImpl implements ESReplicaModel {
 			}
 			project.clearAllocatedCaches();
 			for (final EObject element : collector.elements) {
-				prepareMaps(element);
+				if (project.contains(element)) {
+					prepareMaps(element);
+					indexes.put(element);
+				} else {
+					indexes.remove(element);
+				}
 			}
 			final ESReplicaChange change = new Change(version, target, false, collector.ids, collector.types);
 			version = target;
@@ -225,6 +306,11 @@ final class ReplicaState extends ProjectStateImpl implements ESReplicaModel {
 				ids.add(id);
 			}
 			types.add(element.eClass());
+			// for an application, the entry of a map is part of the element with the map
+			if (Map.Entry.class.getName().equals(element.eClass().getInstanceClassName())
+				&& element.eContainer() != null) {
+				touched(element.eContainer());
+			}
 		}
 	}
 
