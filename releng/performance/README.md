@@ -111,6 +111,20 @@ an update. With 100,000 elements, one index and one thread that reads all the ti
 That is for readers that take microseconds. With one copy, a slow reader holds up all others for as long as it takes. Finding an
 element by its name took 0.02 ms with an index, and 8 to 25 ms by searching the model.
 
+The [view cache](../../docs/features.md#keeping-finished-views) pays off for views that look at many elements. With 100,000
+elements and one thread:
+
+| | Computed | From the cache |
+|---|---|---|
+| Page about one element and its ten neighbors, found with an index | 2.8 µs | 0.1 µs |
+| First 100 names with a certain ending, sorted | 54 ms | 0.1 µs |
+
+With four threads on four cores, a cached view took 1 to 2 µs per call and thread. Other tests used the machine at the same time,
+so take these numbers as rough.
+
+Without a collect time, a view showed a commit about half a second before the author's client had finished that commit, because
+the server announces a version as soon as it is stored (median of 5 rounds, no network delay).
+
 The updates in the first table are medians of 20 and 9 rounds after one to warm up. Whatever is measured once includes loading classes, so the
 small numbers say little. Run it with:
 

@@ -18,17 +18,26 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESReplica;
 import org.eclipse.emf.emfstore.client.ESReplicaIndex;
+import org.eclipse.emf.emfstore.client.ESReplicaModel;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
+import org.eclipse.emf.emfstore.client.ESReplicaView;
+import org.eclipse.emf.emfstore.client.ESReplicaViewCache;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
@@ -144,6 +153,7 @@ public class ReplicaPerformanceTest extends ESTestWithServer {
 		print("commit", median(commits)); //$NON-NLS-1$
 		print("replica: longest read during an update", median(reads)); //$NON-NLS-1$
 		printLookups(replica[0]);
+		printViews(replica[0]);
 		print("replica: update", median(refreshes)); //$NON-NLS-1$
 		print("update of a local project", median(updates)); //$NON-NLS-1$
 
@@ -154,6 +164,115 @@ public class ReplicaPerformanceTest extends ESTestWithServer {
 		System.out.println("REPLICA file size: " + folder.listFiles((dir, name) -> name.endsWith(".bin"))[0].length()); //$NON-NLS-1$ //$NON-NLS-2$
 		print("replica: open from its folder", time(open)); //$NON-NLS-1$
 		replica[0].close();
+		options.setCollectMs(0);
+		open.call();
+		printTimeUntilVisible(author, all, replica[0]);
+		replica[0].close();
+	}
+
+	/* a page about one element, its container and its children */
+	private String page(ESReplicaModel model, String name) {
+		final StringBuilder page = new StringBuilder();
+		for (final TestElement element : model.find(byName, name)) {
+			page.append("<h1>").append(element.getName()).append("</h1><ul>"); //$NON-NLS-1$ //$NON-NLS-2$
+			final EObject container = element.eContainer();
+			final List<TestElement> related = container instanceof TestElement
+				? ((TestElement) container).getContainedElements()
+				: element.getContainedElements();
+			for (final TestElement other : related) {
+				page.append("<li>").append(other.getName()).append(" refers to ") //$NON-NLS-1$ //$NON-NLS-2$
+					.append(other.getReference() == null ? "nothing" : other.getReference().getName()).append("</li>"); //$NON-NLS-1$ //$NON-NLS-2$
+			}
+			page.append("</ul>"); //$NON-NLS-1$
+		}
+		return page.toString();
+	}
+
+	/* what a search page needs: all elements of a kind, sorted */
+	private String list(ESReplicaModel model, String filter) {
+		return model.getAllModelElementsByClass(TestElement.class).stream().map(TestElement::getName)
+			.filter(name -> name.endsWith(filter)).sorted().limit(100).collect(Collectors.joining("\n")); //$NON-NLS-1$
+	}
+
+	private void printViews(ESReplica replica) throws Exception {
+		final ESReplicaView<String, String> page = ESReplicaView.<String, String> of("page", this::page) //$NON-NLS-1$
+			.dependingOn(TestElement.class);
+		final ESReplicaView<String, String> list = ESReplicaView.<String, String> of("list", this::list) //$NON-NLS-1$
+			.dependingOn(TestElement.class);
+		final ESReplicaViewCache cache = replica.createViewCache(100000000L);
+		printView("page", name -> replica.read(model -> page(model, name)), name -> cache.get(page, name), "element ", 20000); //$NON-NLS-1$ //$NON-NLS-2$
+		printView("list", name -> replica.read(model -> list(model, name)), name -> cache.get(list, name), "", 30); //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	private static void printView(String what, Function<String, String> computed, Function<String, String> cached,
+		String prefix, int calls) throws Exception {
+		final int names = 10;
+		for (int i = 0; i < names; i++) {
+			assertEquals(computed.apply(prefix + i), cached.apply(prefix + i));
+		}
+		for (final int threads : new int[] { 1, Runtime.getRuntime().availableProcessors() }) {
+			final double first = micros(computed, prefix, calls, threads);
+			final double second = micros(cached, prefix, 200000, threads);
+			System.out.println(String.format("REPLICA %s with %d threads: computed %.2f us, cached %.2f us", what, threads, //$NON-NLS-1$
+				first, second));
+		}
+	}
+
+	private static double micros(Function<String, String> view, String prefix, int calls, int threads) throws Exception {
+		final Callable<Void> all = () -> {
+			for (int i = 0; i < calls; i++) {
+				view.apply(prefix + i % 10);
+			}
+			return null;
+		};
+		final ExecutorService executor = Executors.newFixedThreadPool(threads);
+		try {
+			long nanos = 0;
+			// the first round warms up
+			for (int round = 0; round < 2; round++) {
+				nanos = time(() -> {
+					for (final Future<Void> result : executor.invokeAll(Collections.nCopies(threads, all))) {
+						result.get();
+					}
+					return null;
+				});
+			}
+			return nanos / 1e3 / calls;
+		} finally {
+			executor.shutdown();
+		}
+	}
+
+	private void printTimeUntilVisible(ESLocalProject author, List<TestElement> all, ESReplica replica) throws Exception {
+		final ESReplicaView<String, String> page = ESReplicaView.<String, String> of("page", this::page) //$NON-NLS-1$
+			.dependingOn(TestElement.class);
+		final ESReplicaViewCache cache = replica.createViewCache(100000000L);
+		while (!replica.isConnected()) {
+			Thread.sleep(1);
+		}
+		final List<Long> visible = new ArrayList<Long>();
+		for (int round = 0; round <= repetitions; round++) {
+			rename(all);
+			final String name = "visible " + round; //$NON-NLS-1$
+			RunESCommand.run(() -> {
+				all.get(0).setName(name);
+				return null;
+			});
+			final AtomicLong seen = new AtomicLong();
+			final Thread reader = new Thread(() -> {
+				while (cache.get(page, name).isEmpty()) {
+					LockSupport.parkNanos(TimeUnit.MICROSECONDS.toNanos(100));
+				}
+				seen.set(System.nanoTime());
+			});
+			reader.start();
+			author.commit(new NullProgressMonitor());
+			final long committed = System.nanoTime();
+			reader.join();
+			visible.add(seen.get() - committed);
+		}
+		// negative if the server announced the version before the author's client had finished
+		print("time from the end of a commit until a view shows it", median(visible)); //$NON-NLS-1$
 	}
 
 	private void readAllTheTime(ESReplica replica, AtomicBoolean done, AtomicLong longest) {

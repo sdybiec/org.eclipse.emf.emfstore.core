@@ -23,6 +23,7 @@ import org.eclipse.emf.emfstore.client.ESReplicaChange;
 import org.eclipse.emf.emfstore.client.ESReplicaIndex;
 import org.eclipse.emf.emfstore.client.ESReplicaListener;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
+import org.eclipse.emf.emfstore.client.ESReplicaViewCache;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
@@ -103,6 +104,8 @@ public final class ReplicaImpl implements ESReplica {
 	/** The changes that {@link #spare} still lacks, or null. */
 	private List<AbstractChangePackage> missing;
 	private volatile PrimaryVersionSpec version;
+	/** Told of each change before readers can see it. */
+	private final ReplicaChanges changes = new ReplicaChanges();
 
 	private final ReentrantLock signingIn = new ReentrantLock();
 	private volatile SessionId session;
@@ -169,10 +172,10 @@ public final class ReplicaImpl implements ESReplica {
 		final ReplicaFile.Saved saved = file == null ? null : file.load();
 		if (saved == null) {
 			final PrimaryVersionSpec head = resolveHead(Versions.createPRIMARY(0));
-			setState(newState(loadProject(head), head));
+			setLoaded(newState(loadProject(head), head));
 			lastCurrent = Instant.now();
 		} else {
-			setState(newState(saved.project(), saved.version()));
+			setLoaded(newState(saved.project(), saved.version()));
 			savedVersion = saved.version();
 			verifiedVersion = saved.version();
 		}
@@ -185,6 +188,15 @@ public final class ReplicaImpl implements ESReplica {
 
 	private ReplicaState newState(Project project, PrimaryVersionSpec newVersion) {
 		return new ReplicaState(project, newVersion, indexes, this::edited);
+	}
+
+	/* lets readers see a model that was loaded */
+	private void setLoaded(ReplicaState loaded) {
+		final long number = changes.replaced();
+		if (loaded != null) {
+			loaded.setState(number);
+		}
+		setState(loaded);
 	}
 
 	private void setState(ReplicaState newState) {
@@ -230,6 +242,18 @@ public final class ReplicaImpl implements ESReplica {
 			}
 			current.leave();
 		}
+	}
+
+	/** @return the copy that the current thread reads, or null */
+	ReplicaState getReading() {
+		return reading.get();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public ESReplicaViewCache createViewCache(long maxBytes) {
+		return new ReplicaViewCache(this, changes, maxBytes);
 	}
 
 	/**
@@ -468,26 +492,26 @@ public final class ReplicaImpl implements ESReplica {
 		if (head.getIdentifier() == old.getIdentifier()) {
 			return null;
 		}
-		final List<AbstractChangePackage> changes;
+		final List<AbstractChangePackage> newChanges;
 		try {
-			changes = call((server, id) -> server.getChanges(id, ModelUtil.clone(projectId), ModelUtil.clone(old),
+			newChanges = call((server, id) -> server.getChanges(id, ModelUtil.clone(projectId), ModelUtil.clone(old),
 				ModelUtil.clone(head)));
 		} catch (final ESHistoryTrimmedException | ESDifferentBaseVersionException | InvalidVersionSpecException ex) {
 			// the way from this version to the newest one isn't known any more
 			return reload(head);
 		}
 		if (twoCopies) {
-			return applyToSpare(current, changes, head);
+			return applyToSpare(current, newChanges, head);
 		}
 		try {
-			return apply(current, changes, head);
+			return apply(current, newChanges, head);
 		} finally {
-			deleteFiles(changes);
+			deleteFiles(newChanges);
 		}
 	}
 
-	private static void deleteFiles(List<AbstractChangePackage> changes) {
-		for (final AbstractChangePackage changePackage : changes) {
+	private static void deleteFiles(List<AbstractChangePackage> changePackages) {
+		for (final AbstractChangePackage changePackage : changePackages) {
 			if (changePackage instanceof FileBasedChangePackage) {
 				WireFormat.deleteFiles((FileBasedChangePackage) changePackage);
 			}
@@ -495,30 +519,31 @@ public final class ReplicaImpl implements ESReplica {
 	}
 
 	/* Two copies: readers go on with the current one until the other has the new version. */
-	private ESReplicaChange applyToSpare(ReplicaState current, List<AbstractChangePackage> changes,
+	private ESReplicaChange applyToSpare(ReplicaState current, List<AbstractChangePackage> newChanges,
 		PrimaryVersionSpec head) throws ESException {
 		final ReplicaState next = spare;
 		if (next == null) {
 			// a reader changed the model just now
-			deleteFiles(changes);
+			deleteFiles(newChanges);
 			return reload(head);
 		}
 		final ESReplicaChange change;
 		next.close();
 		try {
-			change = next.apply(changes, head);
+			change = next.apply(newChanges, head);
 		} catch (final RuntimeException ex) {
 			// SUPPRESS CHECKSTYLE IllegalCatch: only the copy that nobody reads is damaged
 			WorkspaceUtil.logException("Changes could not be applied to a replica. It is loaded again.", ex); //$NON-NLS-1$
-			deleteFiles(changes);
+			deleteFiles(newChanges);
 			spare = null;
 			return reload(head);
 		} finally {
 			next.open();
 		}
+		next.setState(changes.changed(change.getChangedTypes()));
 		setState(next);
 		spare = current;
-		missing = changes;
+		missing = newChanges;
 		return change;
 	}
 
@@ -528,25 +553,27 @@ public final class ReplicaImpl implements ESReplica {
 	 */
 	private void followWithSpare() {
 		if (missing != null) {
-			final List<AbstractChangePackage> changes = missing;
+			final List<AbstractChangePackage> newChanges = missing;
 			final ReplicaState late = spare;
 			missing = null;
 			late.close();
 			try {
-				late.apply(changes, version);
+				late.apply(newChanges, version);
+				late.setState(state.getState());
 			} catch (final RuntimeException ex) {
 				// SUPPRESS CHECKSTYLE IllegalCatch: the other copy is right
 				WorkspaceUtil.logException("The second copy of a replica failed. It is made again.", ex); //$NON-NLS-1$
 				spare = null;
 			} finally {
 				late.open();
-				deleteFiles(changes);
+				deleteFiles(newChanges);
 			}
 		}
 		final ReplicaState current = state;
 		if (isSpareNeeded()) {
 			// reads only, so others can read meanwhile
 			final ReplicaState copy = newState(ModelUtil.clone(current.getProject()), version);
+			copy.setState(current.getState());
 			// a reader can have changed it meanwhile; it is loaded again then
 			spare = current.isEdited() ? null : copy;
 		}
@@ -567,11 +594,12 @@ public final class ReplicaImpl implements ESReplica {
 		}
 	}
 
-	private ESReplicaChange apply(ReplicaState current, List<AbstractChangePackage> changes, PrimaryVersionSpec head)
+	private ESReplicaChange apply(ReplicaState current, List<AbstractChangePackage> newChanges, PrimaryVersionSpec head)
 		throws ESException {
 		current.close();
 		try {
-			final ESReplicaChange change = current.apply(changes, head);
+			final ESReplicaChange change = current.apply(newChanges, head);
+			current.setState(changes.changed(change.getChangedTypes()));
 			version = head;
 			return change;
 		} catch (final RuntimeException ex) {
@@ -590,14 +618,14 @@ public final class ReplicaImpl implements ESReplica {
 
 	private void useSavedModel() {
 		final ReplicaFile.Saved saved = file == null ? null : file.load();
-		setState(saved == null ? null : newState(saved.project(), saved.version()));
+		setLoaded(saved == null ? null : newState(saved.project(), saved.version()));
 	}
 
 	private ESReplicaChange reload(PrimaryVersionSpec head) throws ESException {
 		final PrimaryVersionSpec old = version;
 		// frees the memory before the new model arrives
 		dropSpare();
-		setState(newState(loadProject(head), head));
+		setLoaded(newState(loadProject(head), head));
 		return ReplicaState.Change.reloaded(old, head);
 	}
 

@@ -62,6 +62,8 @@ final class ReplicaState extends ProjectStateImpl implements ESReplicaModel {
 	/** The references of each class that hold a map. */
 	private final Map<EClass, List<EReference>> mapReferences = new HashMap<EClass, List<EReference>>();
 	private volatile PrimaryVersionSpec version;
+	/** See {@link ReplicaChanges}. */
+	private volatile long stateNumber;
 	/** Another thread than this one must not change the model. */
 	private volatile Thread applying;
 	private volatile boolean edited;
@@ -119,6 +121,16 @@ final class ReplicaState extends ProjectStateImpl implements ESReplicaModel {
 
 	Project getProject() {
 		return project;
+	}
+
+	/** @return which state of the model this is, see {@link ReplicaChanges} */
+	long getState() {
+		return stateNumber;
+	}
+
+	/** Has to be called before readers see this state. */
+	void setState(long number) {
+		stateNumber = number;
 	}
 
 	PrimaryVersionSpec getInternalVersion() {
@@ -294,6 +306,11 @@ final class ReplicaState extends ProjectStateImpl implements ESReplicaModel {
 				ids.add(id);
 			}
 			types.add(element.eClass());
+			// for an application, the entry of a map is part of the element with the map
+			if (Map.Entry.class.getName().equals(element.eClass().getInstanceClassName())
+				&& element.eContainer() != null) {
+				touched(element.eContainer());
+			}
 		}
 	}
 

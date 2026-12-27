@@ -104,6 +104,16 @@ public interface ESReplica extends AutoCloseable {
 	void refresh() throws ESException;
 
 	/**
+	 * Creates a cache for results that are computed from the model, such as pages of a web application. A replica can have
+	 * several.
+	 *
+	 * @param maxBytes how much memory the results may take, in bytes, approximately
+	 * @return an empty cache
+	 * @since 2.8
+	 */
+	ESReplicaViewCache createViewCache(long maxBytes);
+
+	/**
 	 * Stops following the server, and saves the model if the replica has a folder. The model can still be read. Must not
 	 * be called by a reader.
 	 */

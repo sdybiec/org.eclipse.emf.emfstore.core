@@ -73,7 +73,10 @@ user may no longer read the project. On the client, `ProjectWatch` reads the str
 directly to a `Project` that `ReplicaState` holds. Everything it knows can be loaded again, so it answers every doubt with that.
 `ReplicaIndexes` finds elements by class and by the application's keys, and is brought up to date after each update. With two
 copies, `state` is the one that new readers get and `spare` the other, which lacks the changes in `missing` for a moment. Readers
-lock only the copy that they read, and check afterwards that it is still `state`.
+lock only the copy that they read, and check afterwards that it is still `state`. `ReplicaViewCache` never waits for that lock to
+return a cached result. `ReplicaChanges` tells it in which state of the model each class changed last, and is updated before
+readers see that state. So nothing has to be removed from the cache after an update, and a slow reader that stores a result late
+does no harm.
 
 Every call passes `ServerCalls`, which refuses changes in maintenance, counts calls and writes the audit log. `AdminServer` is a
 second Jetty server for the [administration interface](administration.md); `AdminOperations` does the work. `Backups` copies the

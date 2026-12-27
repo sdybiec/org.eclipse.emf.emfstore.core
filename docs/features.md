@@ -173,6 +173,37 @@ with the old version while the replica loads the model again.
 It takes nearly twice the memory, and each change is applied twice. Use it if updates are large, or if some readers take
 long. The [measurements](../releng/performance/README.md#read-only-replicas) help to decide.
 
+### Keeping finished views
+
+A web application shows the same pages to many readers. `createViewCache` keeps the results until the model changes:
+
+```java
+static final ESReplicaView<String, String> PRODUCT_PAGE = ESReplicaView
+    .<String, String>of("product page", (model, number) -> render(model.find(BY_NUMBER, number)))
+    .dependingOn(Product.class, Category.class);
+
+ESReplicaViewCache views = replica.createViewCache(200_000_000); // bytes
+
+String page = views.get(PRODUCT_PAGE, "4711");
+```
+
+- **A result is never older than what a reader can see.** The cache knows which version of the model each result was computed
+  from, and checks on each request whether an element of the view's classes changed since.
+- **Name all classes that the view reads,** also of elements that it reaches through references and containers. If one is
+  missing, readers get old results. The cache refuses a view that asks the model itself for another class, but can't see what
+  happens on the way through references. `setCheckResults(true)` finds such mistakes in your tests: it computes each view
+  again and compares. Without `dependingOn`, a view is computed again after every new version, which is always right.
+- **The parameter contains all else that the result depends on,** such as the reader's role and language. Otherwise, one
+  reader gets what another one may see.
+- **Results are shared,** so don't change them, and don't return elements of the model.
+- **If many readers ask for the same view at once, it is computed once,** and the others wait for it. A cached result is
+  returned even during an update.
+- **Memory:** when the limit is reached, the results that weren't used for the longest time go first. The size of strings and
+  byte arrays is known. For other results, tell it with `withSize`.
+
+Measure before you add a cache. With an index, a simple page takes only microseconds to compute. A cache pays off for views
+that search or sort many elements.
+
 A replica holds the whole project, including parts that a web page never shows. It always follows the main branch. It has no local
 changes, undo, history or attached files; use a local project for those. Each replica uses two threads and one connection.
 

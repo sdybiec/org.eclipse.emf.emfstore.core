@@ -358,7 +358,7 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		return null;
 	}
 
-	private static void edit(TestClient client, Random random) {
+	static void edit(TestClient client, Random random) {
 		final List<TestElement> all = new ArrayList<TestElement>(
 			client.getProject().getAllModelElementsByClass(TestElement.class));
 		final int choice = random.nextInt(9);

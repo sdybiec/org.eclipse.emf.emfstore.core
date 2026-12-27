@@ -8,11 +8,17 @@
   [Two copies, so that nobody waits](docs/features.md#two-copies-so-that-nobody-waits).
 - A read-only copy finds elements by keys of your own, such as an article number, without searching the model:
   `ESReplicaIndex` and `ESReplicaModel.find`. See [Finding elements](docs/features.md#finding-elements).
+- A cache for what an application computes from a read-only copy, such as pages. It knows after each update which results are
+  still right: `ESReplica.createViewCache`. See [Keeping finished views](docs/features.md#keeping-finished-views).
 
 ### Improved
 
 - `getAllModelElementsByClass` of a read-only copy no longer searches the whole model.
 - A reader within a reader of a read-only copy sees the same version.
+
+### Fixed
+
+- When only a value in a map changed, `ESReplicaChange` named the entry of the map, but not the element that has the map.
 
 ## 2.7.0 (2026-12-27)
 
