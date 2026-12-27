@@ -18,6 +18,8 @@ PARENT = ROOT / "releng/emfstore-parent/pom.xml"
 BUNDLES = ROOT / "releng/org.eclipse.emf.emfstore.releng.bundles/pom.xml"
 # not needed to compare anything, and slow
 SKIPPED = "!:org.eclipse.emf.emfstore.p2repository,!:org.eclipse.emf.emfstore.products"
+# the scenarios and the variants have switches of their own
+NO_TESTS = ["-DskipTests", "-Dskip-scenarios=true", "-Demfstore.tests.variants.skip=true"]
 NAMESPACE = "{http://maven.apache.org/POM/4.0.0}"
 
 
@@ -66,7 +68,7 @@ def main():
     selection = [] if any(arg.startswith(("-pl", "--projects")) for arg in sys.argv[1:]) else ["-pl", SKIPPED]
     # Bundles from an earlier `install` would hide that one is missing here
     maven = subprocess.run([ROOT / "mvnw", "-B", "-fae", "-f", PARENT, "verify", "-Papi-check", "-Dmaven.javadoc.skip",
-                            "-Dcheckstyle.skip", "-DskipTests", "-Dtycho.localArtifacts=ignore", *selection,
+                            "-Dcheckstyle.skip", *NO_TESTS, "-Dtycho.localArtifacts=ignore", *selection,
                             *sys.argv[1:]], cwd=ROOT, check=False)
     problems = [f"{bundle.name}: {why}" for bundle in bundles if (why := problem(bundle))]
     if problems:
