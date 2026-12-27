@@ -14,6 +14,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -46,8 +47,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.client.ESReplica;
 import org.eclipse.emf.emfstore.client.ESReplicaChange;
@@ -74,6 +78,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Crea
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
+import org.eclipse.emf.emfstore.server.exceptions.ESPackageNotAcceptedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESProjectNotFoundException;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
@@ -134,6 +139,7 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 			new TreeMap<String, AtomicInteger>());
 		private volatile ESException trimmed;
 		private volatile boolean unreachable;
+		private volatile boolean unreadableProject;
 		private volatile boolean brokenChanges;
 		private volatile boolean unreachableAfterBrokenChanges;
 		private volatile PrimaryVersionSpec head;
@@ -142,6 +148,9 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 			calls.computeIfAbsent(method.getName(), name -> new AtomicInteger()).incrementAndGet();
 			if (unreachable && !"isLoggedIn".equals(method.getName())) { //$NON-NLS-1$
 				throw new ConnectionException("unreachable"); //$NON-NLS-1$
+			}
+			if (unreadableProject && "getProject".equals(method.getName())) { //$NON-NLS-1$
+				throw new IllegalStateException("unknown package"); //$NON-NLS-1$
 			}
 			if ("getChanges".equals(method.getName())) { //$NON-NLS-1$
 				if (trimmed != null) {
@@ -688,6 +697,192 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		} catch (final UnsupportedOperationException expected) {
 			assertEquals(1, names(replica).size());
 		}
+	}
+
+	/** The package of an element that Bob adds, in place of another version of the metamodel. */
+	private static EPackage otherPackage() {
+		final EClass eClass = EcoreFactory.eINSTANCE.createEClass();
+		eClass.setName("Other"); //$NON-NLS-1$
+		final EPackage other = EcoreFactory.eINSTANCE.createEPackage();
+		other.setName("other"); //$NON-NLS-1$
+		other.setNsPrefix("other"); //$NON-NLS-1$
+		other.setNsURI("http://www.eclipse.org/emf/emfstore/test/replica/other"); //$NON-NLS-1$
+		other.getEClassifiers().add(eClass);
+		return other;
+	}
+
+	/* calls the test while Bob's project has an element of the other package, at the given version */
+	private void withOtherPackage(ThrowingConsumer test) throws Exception {
+		final EPackage other = otherPackage();
+		EPackage.Registry.INSTANCE.put(other.getNsURI(), other);
+		try {
+			test.accept(other);
+		} finally {
+			EPackage.Registry.INSTANCE.remove(other.getNsURI());
+		}
+	}
+
+	/** A test with the other package. */
+	@FunctionalInterface
+	private interface ThrowingConsumer {
+		void accept(EPackage other) throws Exception;
+	}
+
+	private int commitElementOf(EPackage other) throws ESException {
+		bob().edit(() -> {
+			bob().getProject().getModelElements().add(EcoreUtil.create((EClass) other.getEClassifiers().get(0)));
+			return null;
+		});
+		return bob().commit().getIdentifier();
+	}
+
+	private void deleteElementsOf(EPackage other) {
+		bob().edit(() -> {
+			for (final EObject element : new ArrayList<EObject>(bob().getProject().getModelElements())) {
+				if (element.eClass().getEPackage() == other) {
+					EcoreUtil.delete(element, true);
+				}
+			}
+			return null;
+		});
+	}
+
+	private static void assertNotAccepted(EPackage other, ESException problem) {
+		assertTrue(String.valueOf(problem), problem instanceof ESPackageNotAcceptedException);
+		assertEquals(Collections.singleton(other.getNsURI()), ((ESPackageNotAcceptedException) problem).getNsURIs());
+	}
+
+	@Test
+	public void keepsItsVersionIfAPackageIsNotAccepted() throws Exception {
+		keepsItsVersion();
+	}
+
+	@Test
+	public void twoCopiesKeepTheirVersionIfAPackageIsNotAccepted() throws Exception {
+		options.setTwoCopies(true);
+		keepsItsVersion();
+	}
+
+	/** As after an upgrade on the server: the changes since the replica's version are of no use. */
+	@Test
+	public void keepsItsVersionIfTheReloadedModelIsNotAccepted() throws Exception {
+		faults.trimmed = new ESHistoryTrimmedException("trimmed"); //$NON-NLS-1$
+		keepsItsVersion();
+	}
+
+	private void keepsItsVersion() throws Exception {
+		withOtherPackage(other -> {
+			options.setAcceptedPackages(ePackage -> ePackage != other);
+			commit("first"); //$NON-NLS-1$
+			final ESReplica replica = openWithFaults();
+			await("connected", replica::isConnected); //$NON-NLS-1$
+			final int before = replica.getVersion().getIdentifier();
+
+			commitElementOf(other);
+			commit("second"); //$NON-NLS-1$
+			await("the problem is known", () -> replica.getProblem() != null); //$NON-NLS-1$
+			assertNotAccepted(other, replica.getProblem());
+			assertEquals(Collections.singleton("first"), names(replica)); //$NON-NLS-1$
+			assertEquals(before, replica.getVersion().getIdentifier());
+			assertEquals(0, heard.changes.size());
+
+			// it tries again, but doesn't load the whole model each time
+			final int loaded = faults.count("getProject"); //$NON-NLS-1$
+			final int asked = faults.count("resolveVersionSpec"); //$NON-NLS-1$
+			await("another attempt", () -> faults.count("resolveVersionSpec") > asked + 1); //$NON-NLS-1$ //$NON-NLS-2$
+			assertEquals(loaded, faults.count("getProject")); //$NON-NLS-1$
+			assertNotAccepted(other, replica.getProblem());
+
+			deleteElementsOf(other);
+			final int version = bob().commit().getIdentifier();
+			replica.refresh();
+			assertEquals(version, replica.getVersion().getIdentifier());
+			assertNull(replica.getProblem());
+			assertEquals(2, names(replica).size());
+		});
+	}
+
+	@Test
+	public void doesNotOpenIfAPackageIsNotAccepted() throws Exception {
+		withOtherPackage(other -> {
+			commitElementOf(other);
+			options.setFolder(temporary.getRoot());
+			open().close();
+			options.setAcceptedPackages(ePackage -> ePackage != other);
+			final ESPackageNotAcceptedException ex = assertThrows(ESPackageNotAcceptedException.class, this::open);
+			assertNotAccepted(other, ex);
+
+			// the folder can be used again, and the model that was saved in it isn't
+			deleteElementsOf(other);
+			final int version = bob().commit().getIdentifier();
+			assertEquals(version, open().getVersion().getIdentifier());
+		});
+	}
+
+	/** The first version has no checksum, so the server can't tell whether the changes fit. */
+	@Test
+	public void loadsTheModelAfterTheFirstVersionIfItChecksPackages() throws Exception {
+		options.setAcceptedPackages(ePackage -> true);
+		final ESReplica replica = open();
+		assertEquals(0, replica.getVersion().getIdentifier());
+		await("connected", replica::isConnected); //$NON-NLS-1$
+		commit("first"); //$NON-NLS-1$
+		assertTrue(heard.next().isReloaded());
+		commit("second"); //$NON-NLS-1$
+		assertFalse(heard.next().isReloaded());
+	}
+
+	/** News from the server that nothing changed don't make a replica current that could not get what is there. */
+	@Test
+	public void aFailedRefreshStaysAProblem() throws Exception {
+		commit("first"); //$NON-NLS-1$
+		final ESReplica replica = openWithFaults();
+		await("connected", replica::isConnected); //$NON-NLS-1$
+		// the same version with other content, as after an upgrade
+		final PrimaryVersionSpec upgraded = ModelUtil.clone(bob().getProjectSpace().getBaseVersion());
+		upgraded.setProjectStateChecksum(upgraded.getProjectStateChecksum() + 1);
+		faults.head = upgraded;
+		faults.unreadableProject = true;
+		assertThrows(ESException.class, replica::refresh);
+		final Instant before = replica.getLastCurrent();
+		Thread.sleep(3 * HEARTBEAT_MS);
+		assertNotNull(replica.getProblem());
+		assertEquals(before, replica.getLastCurrent());
+		faults.head = null;
+		faults.unreadableProject = false;
+		await("no problem", () -> replica.getProblem() == null); //$NON-NLS-1$
+	}
+
+	@Test
+	public void signsOutAlthoughAPackageIsNotAccepted() throws Exception {
+		withOtherPackage(other -> {
+			options.setAcceptedPackages(ePackage -> ePackage != other);
+			commit("first"); //$NON-NLS-1$
+			final ESReplica replica = openWithFaults();
+			await("connected", replica::isConnected); //$NON-NLS-1$
+			commitElementOf(other);
+			await("the problem is known", () -> replica.getProblem() != null); //$NON-NLS-1$
+			replica.close();
+			assertEquals(1, faults.count("logout")); //$NON-NLS-1$
+		});
+	}
+
+	/** For example because the application doesn't have the metamodel. */
+	@Test
+	public void aModelThatCannotBeReadIsAProblem() throws Exception {
+		commit("first"); //$NON-NLS-1$
+		final ESReplica replica = openWithFaults();
+		await("connected", replica::isConnected); //$NON-NLS-1$
+		faults.trimmed = new ESHistoryTrimmedException("trimmed"); //$NON-NLS-1$
+		faults.unreadableProject = true;
+		final int version = commit("second"); //$NON-NLS-1$
+		await("the problem is known", () -> replica.getProblem() != null); //$NON-NLS-1$
+		assertTrue(replica.getProblem().getCause() instanceof IllegalStateException);
+		assertEquals(Collections.singleton("first"), names(replica)); //$NON-NLS-1$
+		assertThrows(ESException.class, this::openWithFaults);
+		faults.unreadableProject = false;
+		awaitVersion(replica, version);
+		assertNull(replica.getProblem());
 	}
 
 	@Test
