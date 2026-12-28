@@ -186,8 +186,8 @@ public class ReadOnlyProxyTest extends AbstractHttpSyncTest {
 		assertNull(replica.getProblem());
 
 		replica.close();
-		// nginx writes a call into its log when it has ended
-		await("the end of the events", () -> passed().contains("GET events")); //$NON-NLS-1$ //$NON-NLS-2$
+		// the replica logs out in the background, and nginx writes a call into its log when it has ended
+		await("the end of the events and the logout", () -> passed().containsAll(Set.of("GET events", "POST logout"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 		assertEquals("the list in the configuration is as short as it can be", allowed(), passed()); //$NON-NLS-1$
 		assertEquals(Set.of(), refused());
 	}
