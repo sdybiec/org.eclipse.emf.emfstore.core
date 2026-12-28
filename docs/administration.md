@@ -16,6 +16,7 @@ monitoring use it, and so does a view in Eclipse. By default only programs on th
 - [The audit log](#the-audit-log)
 - [As a service](#as-a-service)
 - [In a container](#in-a-container)
+- [A read-only proxy](#a-read-only-proxy)
 - [The interface itself](#the-interface-itself)
 
 ## Turning it on
@@ -570,6 +571,50 @@ secrets:
 
 A server in maintenance isn't ready. If the platform stops sending it traffic then, clients can't read either. Leave the
 readiness check out if they should.
+
+## A read-only proxy
+
+Another site can follow projects with [read-only copies](features.md#a-read-only-copy-that-stays-up-to-date) without reaching the
+server itself. An ordinary web proxy between them lets only the calls through that a copy needs. Whatever rights an account
+has, nothing can be changed through it.
+
+[`nginx-read-only.conf`](../releng/proxy/nginx-read-only.conf) is such a configuration for nginx. A test runs it with a real
+server and a read-only copy.
+
+1. Create an account for each site with the role `reader` in the projects that it shows, and in no others: it can read all of
+   a project, its history included.
+2. Give the proxy a certificate and key of its own, for the name that the site connects to. Copy the server's
+   `emfstoreServer.crt` to the proxy, but never `emfstoreServer.keystore`.
+3. Copy the configuration to `/etc/nginx/conf.d/`, and replace what is marked with `CHANGE`: names, addresses, files, and the
+   machines that may connect. Check it with `nginx -t`.
+4. In the firewall, let the proxy reach only the server's port 8080, and the site only the proxy.
+5. In the application at the site, trust both certificates, the server's as the default one. The proxy ends the encrypted
+   connection, but the client encrypts the password for the server, so that the proxy never sees it:
+
+   ```java
+   keyStoreManager.addCertificate("emfstore", serverCertificate);
+   keyStoreManager.addCertificate("proxy", proxyCertificate);
+   keyStoreManager.setDefaultCertificate("emfstore");
+
+   ESServer server = ESServer.FACTORY.createServer("main site", "emfstore-read.example.com", 443, "emfstore");
+   ```
+
+   With only the proxy's certificate, or with its alias in `createServer`, every login is refused.
+
+These calls pass, all below `/emfstore/v1/EmfStore/`. Any other proxy that can choose by method and path will do as well:
+
+| Method | Path |
+|---|---|
+| `POST` | `logIn`, `logout`, `resolveVersionSpec`, `getChanges`, `getProject` |
+| `GET` | `events`, which must be passed on at once and may stay quiet for 20 seconds |
+
+- **It also slows down guessing of passwords:** after 20 logins at once, an address gets one more every two seconds.
+- **The proxy sees the data and the sessions,** so protect it like the server. A session that somebody takes from it has the
+  rights of its account, and the server's own port accepts it too.
+- **When you replace the [server's certificate](#the-servers-certificate),** put the next one into the proxy's copy of
+  `emfstoreServer.crt` as well, below the current one, and reload nginx before the switch. The site needs it too if you
+  delete the old keys: behind a proxy, a client doesn't learn by itself to use the next certificate for passwords.
+- **Local projects don't work through it,** only read-only copies.
 
 ## The interface itself
 

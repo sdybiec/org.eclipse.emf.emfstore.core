@@ -20,6 +20,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
+import java.net.ProtocolException;
 import java.net.URL;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
@@ -227,7 +228,7 @@ public class HttpClientManager {
 				if (refusal != null) {
 					throw refusal;
 				}
-				throw ex;
+				throw ex.getCause() instanceof ProtocolException ? refusedUpload(connection, ex) : ex;
 			}
 			return readResponse(connection, answered);
 		} finally {
@@ -337,6 +338,20 @@ public class HttpClientManager {
 		}
 	}
 
+	/* Java only says that the "server rejected operation" if something else than "go on" answers a large call */
+	private static ConnectionException refusedUpload(HttpURLConnection connection, ConnectionException failure) {
+		try {
+			return new ConnectionException(describe(connection), failure);
+		} catch (final IOException ex) {
+			return failure;
+		}
+	}
+
+	private static String describe(HttpURLConnection connection) throws IOException {
+		return ConnectionManager.REMOTE + "HTTP " + connection.getResponseCode() + ' ' //$NON-NLS-1$
+			+ connection.getResponseMessage() + errorDetail(connection);
+	}
+
 	private static String errorDetail(HttpURLConnection connection) {
 		final InputStream error = connection.getErrorStream();
 		if (error == null) {
@@ -416,8 +431,7 @@ public class HttpClientManager {
 				}
 			}
 			if (status != HttpURLConnection.HTTP_OK) {
-				throw new ConnectionException(ConnectionManager.REMOTE + "HTTP " + status + ' ' //$NON-NLS-1$
-					+ connection.getResponseMessage() + errorDetail(connection));
+				throw new ConnectionException(describe(connection));
 			}
 			final InputStream raw = new BufferedInputStream(connection.getInputStream(), CHUNK_SIZE);
 			InputStream body = raw;

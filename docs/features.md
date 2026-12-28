@@ -224,6 +224,9 @@ that search or sort many elements.
 A replica holds the whole project, including parts that a web page never shows. It always follows the main branch. It has no local
 changes, undo, history or attached files; use a local project for those. Each replica uses two threads and one connection.
 
+If the application runs at a site that must not reach the server, put a
+[read-only proxy](administration.md#a-read-only-proxy) in between.
+
 ## A project's history
 
 The view *History Browser* in Eclipse lists the versions of a project, newest first, with who committed them, when, and what

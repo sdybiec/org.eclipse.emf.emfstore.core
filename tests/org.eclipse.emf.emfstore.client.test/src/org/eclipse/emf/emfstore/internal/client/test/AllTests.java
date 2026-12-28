@@ -32,6 +32,7 @@ import org.eclipse.emf.emfstore.internal.client.test.torture.SlotMergeRandomTest
 import org.eclipse.emf.emfstore.internal.client.test.torture.TortureTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ServerCallsWithoutWriteLockTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ProjectWatchTest;
+import org.eclipse.emf.emfstore.internal.client.test.sync.ReadOnlyProxyTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ReplicaTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ReplicaViewCacheTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.SyncLeaseTest;
@@ -60,6 +61,7 @@ import org.junit.runners.Suite;
 	ForeignChangeGuardTest.class,
 	RecordingFailureTest.class,
 	ProjectWatchTest.class,
+	ReadOnlyProxyTest.class,
 	ReplicaTest.class,
 	ReplicaViewCacheTest.class,
 	SyncLeaseTest.class,
