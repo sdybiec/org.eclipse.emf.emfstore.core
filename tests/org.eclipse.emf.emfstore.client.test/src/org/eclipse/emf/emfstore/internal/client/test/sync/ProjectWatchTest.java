@@ -16,6 +16,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +40,7 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.LoginService.ActiveSession;
+import org.eclipse.emf.emfstore.internal.server.connection.http.HttpConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.http.ProjectEvents;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
@@ -54,6 +56,8 @@ public class ProjectWatchTest extends AbstractHttpSyncTest {
 	/** Long enough for an event that must not come. An event takes a few milliseconds. */
 	private static final int QUIET_MS = 700;
 	private static final int STOP_MS = 3000;
+	/** A watch that lost its connection tries again within this time. */
+	private static final int FIRST_RETRY_MS = 1500;
 	/** More than the server has threads. */
 	private static final int MANY_STREAMS = 210;
 
@@ -320,6 +324,40 @@ public class ProjectWatchTest extends AbstractHttpSyncTest {
 		final String news = alice.next();
 		assertTrue(news, news != null && news.startsWith(version + " by ")); //$NON-NLS-1$
 		await("connected again", watches.get(0)::isConnected); //$NON-NLS-1$
+	}
+
+	/** A client that connects just then must not take the server for one without events, and wait for minutes. */
+	@Test
+	public void aStoppingServerDoesNotSayThatItHasNoEvents() throws Exception {
+		watch(alice());
+		final Method stopEvents = ProjectEvents.class.getDeclaredMethod("stop"); //$NON-NLS-1$
+		stopEvents.setAccessible(true);
+		try {
+			stopEvents.invoke(ProjectEvents.getInstance());
+			assertEquals("HTTP 503", refusal()); //$NON-NLS-1$
+			// the web server still runs then, for the administration
+			new HttpConnectionHandler().stop();
+			assertEquals("HTTP 503", refusal()); //$NON-NLS-1$
+			// the watch has lost its stream, and tries again meanwhile
+			await("disconnected", () -> !watches.get(0).isConnected()); //$NON-NLS-1$
+			Thread.sleep(FIRST_RETRY_MS);
+		} finally {
+			ServerUtil.stopServer();
+			start();
+			// the session ended with the old server
+			getSuperUsersession().refresh();
+		}
+		await("connected again", watches.get(0)::isConnected); //$NON-NLS-1$
+	}
+
+	private String refusal() throws Exception {
+		try {
+			ESWorkspaceProviderImpl.getInstance().getConnectionManager()
+				.openEvents(sessionOf(alice()), alice().getProjectSpace().getProjectId()).close();
+			return "none"; //$NON-NLS-1$
+		} catch (final IOException expected) {
+			return expected.getMessage();
+		}
 	}
 
 	/** An open stream holds no thread, and the server limits how many there are. */

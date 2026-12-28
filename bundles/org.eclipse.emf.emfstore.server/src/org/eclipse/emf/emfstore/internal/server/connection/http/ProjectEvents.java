@@ -237,7 +237,11 @@ public final class ProjectEvents {
 			access = accessControl;
 		}
 		final int maximum = ServerConfiguration.getMaxEventStreams();
-		if (access == null || maximum == 0) {
+		if (access == null) {
+			refuseWhileStopping(request, response, callback);
+			return;
+		}
+		if (maximum == 0) {
 			Response.writeError(request, response, callback, HttpStatus.NOT_FOUND_404, "No events"); //$NON-NLS-1$
 			return;
 		}
@@ -274,6 +278,18 @@ public final class ProjectEvents {
 		// a common proxy collects answers otherwise
 		response.getHeaders().put("X-Accel-Buffering", "no"); //$NON-NLS-1$ //$NON-NLS-2$
 		stream.beat();
+	}
+
+	/**
+	 * Answers a request for a stream while the server stops or starts. Not with 404: a client takes that for a server
+	 * without events, and then asks only every few minutes.
+	 *
+	 * @param request the request
+	 * @param response its response
+	 * @param callback ends the request
+	 */
+	static void refuseWhileStopping(Request request, Response response, Callback callback) {
+		Response.writeError(request, response, callback, HttpStatus.SERVICE_UNAVAILABLE_503, "The server is stopping"); //$NON-NLS-1$
 	}
 
 	private static String encode(String text) {
