@@ -13,11 +13,20 @@ package org.eclipse.emf.emfstore.internal.client.model.impl;
 import java.io.IOException;
 import java.text.MessageFormat;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.emfstore.client.ESReplica;
 import org.eclipse.emf.emfstore.client.ESReplicaChange;
 import org.eclipse.emf.emfstore.client.ESReplicaIndex;
@@ -45,9 +54,13 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangeP
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
+import org.eclipse.emf.emfstore.server.exceptions.ESPackageNotAcceptedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESProjectNotFoundException;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
@@ -68,6 +81,8 @@ public final class ReplicaImpl implements ESReplica {
 	private static final long LAST_RETRY_MS = TimeUnit.MINUTES.toMillis(1);
 	/** How long to wait after the server refused the password, so that the account isn't locked. */
 	private static final long REFUSED_RETRY_MS = TimeUnit.MINUTES.toMillis(15);
+	/** How long to wait after the model on the server was not accepted, because looking again loads all of it. */
+	private static final long NOT_ACCEPTED_RETRY_MS = TimeUnit.MINUTES.toMillis(15);
 	/** Longer times mean the same. This keeps sums with them from overflowing. */
 	private static final long LONGEST_MS = TimeUnit.DAYS.toMillis(3650);
 
@@ -89,6 +104,8 @@ public final class ReplicaImpl implements ESReplica {
 	private final ReplicaFile file;
 	private final boolean twoCopies;
 	private final List<ESReplicaIndex<?, ?>> indexes;
+	/** Null if every package is accepted. */
+	private final Predicate<? super EPackage> acceptedPackages;
 
 	/** The copy that the current thread reads. */
 	private final ThreadLocal<ReplicaState> reading = new ThreadLocal<ReplicaState>();
@@ -112,6 +129,10 @@ public final class ReplicaImpl implements ESReplica {
 	private ESException refused;
 	private long nextSignIn = System.nanoTime();
 	private long signInRetry = FIRST_RETRY_MS;
+
+	/** Why the model on the server was not used, or null. */
+	private ESPackageNotAcceptedException notAccepted;
+	private long nextLoad;
 
 	private ProjectWatch watch;
 	private volatile boolean closed;
@@ -156,6 +177,7 @@ public final class ReplicaImpl implements ESReplica {
 		listener = options.getListener();
 		twoCopies = options.isTwoCopies();
 		indexes = List.copyOf(options.getIndexes());
+		acceptedPackages = options.getAcceptedPackages();
 		file = options.getFolder() == null ? null : new ReplicaFile(options.getFolder(), projectId);
 		boolean opened = false;
 		try {
@@ -169,10 +191,10 @@ public final class ReplicaImpl implements ESReplica {
 	}
 
 	private void open() throws ESException {
-		final ReplicaFile.Saved saved = file == null ? null : file.load();
+		final ReplicaFile.Saved saved = loadSaved();
 		if (saved == null) {
 			final PrimaryVersionSpec head = resolveHead(Versions.createPRIMARY(0));
-			setLoaded(newState(loadProject(head), head));
+			setLoaded(load(head));
 			lastCurrent = Instant.now();
 		} else {
 			setLoaded(newState(saved.project(), saved.version()));
@@ -299,7 +321,13 @@ public final class ReplicaImpl implements ESReplica {
 		} finally {
 			signingIn.unlock();
 		}
-		update();
+		updating.lock();
+		try {
+			notAccepted = null;
+			update();
+		} finally {
+			updating.unlock();
+		}
 	}
 
 	private void checkNotReading() {
@@ -456,6 +484,7 @@ public final class ReplicaImpl implements ESReplica {
 				upTo = heard;
 			}
 			final ESReplicaChange change = receive();
+			notAccepted = null;
 			synchronized (this) {
 				received = Math.max(received, upTo);
 				lastCurrent = Instant.now();
@@ -472,11 +501,29 @@ public final class ReplicaImpl implements ESReplica {
 			projectDeleted(ex);
 			throw ex;
 		} catch (final ESException ex) {
-			problem = ex;
+			outOfDate(ex);
 			throw ex;
+		} catch (final RuntimeException ex) {
+			// SUPPRESS CHECKSTYLE IllegalCatch: whatever it is, the replica is out of date because of it
+			final ESException failure = failed(ex);
+			outOfDate(failure);
+			throw failure;
 		} finally {
 			updating.unlock();
 		}
+	}
+
+	/* The next sign of life from the server must not make the replica current, so there has to be something to receive. */
+	private synchronized void outOfDate(ESException reason) {
+		problem = reason;
+		if (!isBehind()) {
+			hear();
+		}
+	}
+
+	private static ESException failed(RuntimeException ex) {
+		WorkspaceUtil.logException("Updating a replica failed", ex); //$NON-NLS-1$
+		return new ESException(MessageFormat.format("Updating the replica failed: {0}", ex.getMessage()), ex); //$NON-NLS-1$
 	}
 
 	/* returns what changed, or null */
@@ -489,6 +536,10 @@ public final class ReplicaImpl implements ESReplica {
 			|| head.getIdentifier() == old.getIdentifier() && !isSameContent(head, old)) {
 			return reload(head);
 		}
+		if (acceptedPackages != null && old.getIdentifier() == 0 && head.getIdentifier() > 0) {
+			// the first version has no checksum, so the server can't tell that the project was upgraded since
+			return reload(head);
+		}
 		if (head.getIdentifier() == old.getIdentifier()) {
 			return null;
 		}
@@ -498,6 +549,11 @@ public final class ReplicaImpl implements ESReplica {
 				ModelUtil.clone(head)));
 		} catch (final ESHistoryTrimmedException | ESDifferentBaseVersionException | InvalidVersionSpecException ex) {
 			// the way from this version to the newest one isn't known any more
+			return reload(head);
+		}
+		if (!isAccepted(newChanges)) {
+			deleteFiles(newChanges);
+			// the newest version can be without such elements again
 			return reload(head);
 		}
 		if (twoCopies) {
@@ -617,16 +673,88 @@ public final class ReplicaImpl implements ESReplica {
 	}
 
 	private void useSavedModel() {
-		final ReplicaFile.Saved saved = file == null ? null : file.load();
+		final ReplicaFile.Saved saved = loadSaved();
 		setLoaded(saved == null ? null : newState(saved.project(), saved.version()));
 	}
 
 	private ESReplicaChange reload(PrimaryVersionSpec head) throws ESException {
+		if (notAccepted != null && nextLoad - System.nanoTime() > 0) {
+			throw notAccepted;
+		}
 		final PrimaryVersionSpec old = version;
 		// frees the memory before the new model arrives
 		dropSpare();
-		setLoaded(newState(loadProject(head), head));
+		setLoaded(load(head));
 		return ReplicaState.Change.reloaded(old, head);
+	}
+
+	/* The model that the server has now, if the application can read it. The caller lets readers see it. */
+	private ReplicaState load(PrimaryVersionSpec head) throws ESException {
+		try {
+			final Project project = loadProject(head);
+			final Set<String> others = findNotAccepted(project.eAllContents());
+			if (others.isEmpty()) {
+				notAccepted = null;
+				return newState(project, head);
+			}
+			notAccepted = new ESPackageNotAcceptedException(MessageFormat.format(
+				"Version {0} of the project uses a metamodel that this application doesn''t accept: {1}", //$NON-NLS-1$
+				String.valueOf(head.getIdentifier()), String.join(", ", others)), others); //$NON-NLS-1$
+			nextLoad = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NOT_ACCEPTED_RETRY_MS);
+			throw notAccepted;
+		} catch (final RuntimeException ex) {
+			// SUPPRESS CHECKSTYLE IllegalCatch: for example because the application doesn't have the metamodel
+			throw failed(ex);
+		}
+	}
+
+	private ReplicaFile.Saved loadSaved() {
+		final ReplicaFile.Saved saved = file == null ? null : file.load();
+		return saved == null || !findNotAccepted(saved.project().eAllContents()).isEmpty() ? null : saved;
+	}
+
+	private Set<String> findNotAccepted(Iterator<EObject> elements) {
+		final Set<String> others = new TreeSet<String>();
+		if (acceptedPackages == null) {
+			return others;
+		}
+		final Set<EPackage> seen = new HashSet<EPackage>();
+		seen.add(EcorePackage.eINSTANCE);
+		while (elements.hasNext()) {
+			final EPackage ePackage = elements.next().eClass().getEPackage();
+			if (seen.add(ePackage) && !acceptedPackages.test(ePackage)) {
+				others.add(ePackage.getNsURI());
+			}
+		}
+		return others;
+	}
+
+	/* whether all elements that the changes create are of accepted packages */
+	private boolean isAccepted(List<AbstractChangePackage> newChanges) {
+		if (acceptedPackages == null) {
+			return true;
+		}
+		for (final AbstractChangePackage changePackage : newChanges) {
+			final ESCloseableIterable<AbstractOperation> operations = changePackage.operations();
+			try {
+				for (final AbstractOperation operation : operations.iterable()) {
+					for (final AbstractOperation leaf : operation.getLeafOperations()) {
+						if (leaf instanceof final CreateDeleteOperation create && create.getModelElement() != null
+							&& !isAccepted(create.getModelElement())) {
+							return false;
+						}
+					}
+				}
+			} finally {
+				operations.close();
+			}
+		}
+		return true;
+	}
+
+	private boolean isAccepted(EObject tree) {
+		return findNotAccepted(Collections.singleton(tree).iterator()).isEmpty()
+			&& findNotAccepted(tree.eAllContents()).isEmpty();
 	}
 
 	private Project loadProject(PrimaryVersionSpec head) throws ESException {
@@ -678,7 +806,7 @@ public final class ReplicaImpl implements ESReplica {
 			} catch (final ESException ex) {
 				// not verified, so that it is tried again
 				verifiedVersion = null;
-				problem = ex;
+				outOfDate(ex);
 				throw ex;
 			}
 		}
@@ -748,7 +876,8 @@ public final class ReplicaImpl implements ESReplica {
 	/* so that the server doesn't count it as an active session any more */
 	private void signOut() {
 		final SessionId current = session;
-		if (current == null || problem != null) {
+		final ESException reason = problem;
+		if (current == null || reason != null && !(reason instanceof ESPackageNotAcceptedException)) {
 			return;
 		}
 		try {

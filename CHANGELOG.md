@@ -1,6 +1,18 @@
 # Change log
 
-## 2.8.1 (not released yet)
+## 2.9.0 (2026-12-27)
+
+### Added
+
+- An application can tell a read-only copy which versions of its metamodel it reads: `ESReplicaOptions.setAcceptedPackages`. When
+  the project on the server is upgraded, the copy then keeps its last version instead of the upgraded one. See
+  [When the metamodel changes](docs/features.md#when-the-metamodel-changes).
+
+### Fixed
+
+- `ESReplica.getProblem` also tells when a read-only copy can't read the model it receives, for example because the application
+  doesn't have its metamodel. `ESServer.openReplica` and `ESReplica.refresh` throw an `ESException` then.
+  A failed refresh stays a problem until an update succeeds.
 
 ## 2.8.0 (2026-12-27)
 
