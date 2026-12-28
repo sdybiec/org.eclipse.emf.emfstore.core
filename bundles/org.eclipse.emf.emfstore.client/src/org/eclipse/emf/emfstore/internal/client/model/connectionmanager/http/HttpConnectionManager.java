@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.util.List;
 
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AbstractConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
@@ -23,6 +24,7 @@ import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.common.model.EMFStoreProperty;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpConnectionHandler;
+import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
@@ -65,8 +67,18 @@ public class HttpConnectionManager extends AbstractConnectionManager<HttpClientM
 		ClientVersionInfo clientVersionInfo) throws ESException {
 		final HttpClientManager clientManager = createClientManager(HttpConnectionHandler.NAME_IN_PATH);
 		clientManager.initConnection(serverInfo);
-		final AuthenticationInformation authenticationInformation = clientManager.callWithResult("logIn", //$NON-NLS-1$
-			AuthenticationInformation.class, username, password, clientVersionInfo);
+		final AuthenticationInformation authenticationInformation;
+		try {
+			authenticationInformation = clientManager.callWithResult("logIn", //$NON-NLS-1$
+				AuthenticationInformation.class, username, password, clientVersionInfo);
+		} catch (final AccessControlException ex) {
+			if (ex.getClass() != AccessControlException.class) {
+				// for example an outdated client, which another password doesn't help
+				throw ex;
+			}
+			// The server has one exception for a wrong password and for a missing right. Here it can only be the first.
+			throw new ESLoginFailedException(ex.getMessage(), ex);
+		}
 		addConnectionProxy(authenticationInformation.getSessionId(), clientManager);
 		return authenticationInformation;
 	}

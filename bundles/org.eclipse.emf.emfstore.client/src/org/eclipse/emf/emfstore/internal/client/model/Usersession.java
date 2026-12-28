@@ -267,7 +267,8 @@ public interface Usersession extends EObject, APIDelegate<ESUsersessionImpl> {
 	/**
 	 * <!-- begin-user-doc --> Log in.
 	 *
-	 * @throws AccessControlException if login fails.
+	 * @throws org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException if the server refuses the user name or password
+	 * @throws AccessControlException if the server refuses the client for another reason
 	 * @throws ESException if anything else fails. <!-- end-user-doc -->
 	 * @model
 	 * @generated NOT

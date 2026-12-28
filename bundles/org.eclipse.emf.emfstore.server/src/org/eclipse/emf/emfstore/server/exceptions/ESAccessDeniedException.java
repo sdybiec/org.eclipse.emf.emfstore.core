@@ -11,8 +11,8 @@
 package org.eclipse.emf.emfstore.server.exceptions;
 
 /**
- * The server refused a call: the user name or password is wrong, the user may not do this, or the session ended, see
- * {@link #isSessionExpired()}.
+ * The server refused a call: the user may not do this, or the session ended, see {@link #isSessionExpired()}. If the user
+ * name or password is wrong, clients throw the subclass {@code ESLoginFailedException}, since 2.10.
  *
  * @since 2.6
  */

@@ -25,7 +25,6 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.Connecti
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ProjectEventStream;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
@@ -33,6 +32,7 @@ import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
@@ -382,7 +382,7 @@ final class ProjectWatch implements ESProjectWatch {
 			final ESWorkspaceBinding binding = ESWorkspaceProviderImpl.bind(provider);
 			try {
 				usersession.logIn();
-			} catch (final AccessControlException ex) {
+			} catch (final ESAccessDeniedException ex) {
 				refusedSession = lost.getId();
 			} catch (final ESException ex) {
 				// the server can't be reached; the next attempt may do better
