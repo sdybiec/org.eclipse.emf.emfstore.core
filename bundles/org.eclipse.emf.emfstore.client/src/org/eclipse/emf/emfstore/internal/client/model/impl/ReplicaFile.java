@@ -105,8 +105,9 @@ final class ReplicaFile implements AutoCloseable {
 		if (!file.isFile()) {
 			return null;
 		}
-		try (DataInputStream in = new DataInputStream(
-			new BufferedInputStream(new GZIPInputStream(new FileInputStream(file))))) {
+		// the file by itself, because GZIPInputStream throws, and closes nothing, if it isn't compressed
+		try (FileInputStream bytes = new FileInputStream(file);
+			DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(bytes)))) {
 			if (!FORMAT.equals(in.readUTF()) || !projectId.equals(in.readUTF())) {
 				return null;
 			}

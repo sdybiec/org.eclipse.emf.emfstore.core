@@ -1,5 +1,14 @@
 # Change log
 
+## Unreleased
+
+### Fixed
+
+- A watch or a read-only copy that connects while the server is stopping comes back soon after the server starts again. It could
+  wait 5 minutes (`emfstore.watch.pollInterval`), because the stopping server said that it offers no news.
+- A read-only copy whose saved file is no copy at all no longer leaves that file open. On Windows it could then not save its
+  model again until the garbage collector had run.
+
 ## 2.9.0 (2026-12-27)
 
 ### Added

@@ -19,6 +19,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -652,6 +653,38 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		final ESReplica replica = open();
 		assertEquals(Collections.singleton("first"), names(replica)); //$NON-NLS-1$
 		assertNotNull("loaded from the server", replica.getLastCurrent()); //$NON-NLS-1$
+	}
+
+	/** Windows can neither replace nor delete a file that is open. */
+	@Test
+	public void aFileThatIsNoReplicaIsNotLeftOpen() throws Exception {
+		options.setFolder(temporary.getRoot());
+		commit("first"); //$NON-NLS-1$
+		final File file = new File(temporary.getRoot(), "replica.bin"); //$NON-NLS-1$
+		Files.write(file.toPath(), new byte[] { 1, 2, 3 });
+		open().close();
+		assertEquals(Collections.emptyList(), openFiles(file.getName()));
+		Files.delete(file.toPath());
+	}
+
+	/** @return the open files of this process with that name, where the system lists them */
+	private static List<String> openFiles(String name) {
+		final List<String> open = new ArrayList<String>();
+		final File[] descriptors = new File("/proc/self/fd").listFiles(); //$NON-NLS-1$
+		if (descriptors != null) {
+			for (final File descriptor : descriptors) {
+				try {
+					// also names a file that has been replaced since
+					final String target = Files.readSymbolicLink(descriptor.toPath()).toString();
+					if (target.contains(name)) {
+						open.add(target);
+					}
+				} catch (final IOException closedMeanwhile) {
+					continue;
+				}
+			}
+		}
+		return open;
 	}
 
 	@Test

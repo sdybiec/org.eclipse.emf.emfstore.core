@@ -336,7 +336,7 @@ public final class HttpWebServer {
 		private void openEvents(Request request, Response response, Callback callback) {
 			final HttpEndpoint endpoint = endpoints.get(HttpConnectionHandler.NAME_IN_PATH);
 			if (endpoint == null) {
-				Response.writeError(request, response, callback, HttpStatus.NOT_FOUND_404);
+				ProjectEvents.refuseWhileStopping(request, response, callback);
 				return;
 			}
 			final SessionId sessionId;
