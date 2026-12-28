@@ -59,6 +59,8 @@ import org.eclipse.emf.emfstore.client.ESReplicaIndex;
 import org.eclipse.emf.emfstore.client.ESReplicaListener;
 import org.eclipse.emf.emfstore.client.ESReplicaModel;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
+import org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException;
+import org.eclipse.emf.emfstore.client.exceptions.ESReplicaFolderException;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Roles;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
@@ -76,6 +78,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionS
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.OperationsFactory;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESPackageNotAcceptedException;
@@ -671,14 +674,37 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 	public void twoReplicasDoNotShareAFolder() throws Exception {
 		options.setFolder(temporary.getRoot());
 		final ESReplica first = open();
-		try {
-			open();
-			fail("the folder is in use"); //$NON-NLS-1$
-		} catch (final ESException expected) {
-			assertTrue(expected.getMessage(), expected.getMessage().startsWith("Another replica")); //$NON-NLS-1$
-		}
+		final ESReplicaFolderException inUse = assertThrows(ESReplicaFolderException.class, this::open);
+		assertTrue(inUse.getMessage(), inUse.getMessage().startsWith("Another replica")); //$NON-NLS-1$
+		assertTrue(inUse.isInUse());
+		assertEquals(temporary.getRoot(), inUse.getFolder());
 		first.close();
 		open();
+	}
+
+	@Test
+	public void aFolderThatCannotBeUsedIsNamed() throws Exception {
+		final File file = temporary.newFile();
+		for (final File folder : new File[] { file, new File(file, "inside a file"), new File("not\0allowed") }) { //$NON-NLS-1$ //$NON-NLS-2$
+			options.setFolder(folder);
+			final ESReplicaFolderException unusable = assertThrows(ESReplicaFolderException.class, this::open);
+			assertFalse(unusable.isInUse());
+			assertEquals(folder, unusable.getFolder());
+			assertNotNull(unusable.getCause());
+		}
+	}
+
+	@Test
+	public void aRefusedLoginIsToldFromAMissingRight() throws Exception {
+		final ESLoginFailedException wrongPassword = assertThrows(ESLoginFailedException.class,
+			() -> getServer().openReplica(projectId(), "alice", "wrong", options, null)); //$NON-NLS-1$ //$NON-NLS-2$
+		assertFalse(wrongPassword.isSessionExpired());
+		assertThrows(ESLoginFailedException.class, () -> getServer().login("alice", "wrong")); //$NON-NLS-1$ //$NON-NLS-2$
+
+		admin().removeParticipant(bob().getProjectSpace().getProjectId(), userOf(alice()));
+		final ESAccessDeniedException noRight = assertThrows(ESAccessDeniedException.class, this::open);
+		assertFalse(noRight.toString(), noRight instanceof ESLoginFailedException);
+		assertFalse(noRight.isSessionExpired());
 	}
 
 	@Test
@@ -1046,6 +1072,7 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		await("refused", () -> replica.getProblem() != null); //$NON-NLS-1$
 		Thread.sleep(3 * QUIET_MS);
 		assertEquals(before + 1, faults.count("logIn")); //$NON-NLS-1$
+		assertTrue(String.valueOf(replica.getProblem()), replica.getProblem() instanceof ESLoginFailedException);
 		assertEquals(0, names(replica).size());
 
 		admin().changeUser(userOf(alice()), "alice", PASSWORD); //$NON-NLS-1$

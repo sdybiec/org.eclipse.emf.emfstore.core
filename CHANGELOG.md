@@ -1,6 +1,13 @@
 # Change log
 
-## 2.9.1 (not released yet)
+## 2.10.0 (not released yet)
+
+### Added
+
+- `ESLoginFailedException` tells a refused user name or password from a missing right. Both were an `ESAccessDeniedException`
+  before, and the new exception is a subclass of it, so code that catches that still works. Code that catches the internal `AccessControlException` when it
+  signs in has to be changed. Older servers can stay.
+- `ESReplicaFolderException` says that a read-only copy can't use its folder, and whether another copy uses it.
 
 ## 2.9.0 (2026-12-27)
 

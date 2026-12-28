@@ -14,7 +14,7 @@ package org.eclipse.emf.emfstore.internal.client.common;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
@@ -69,7 +69,7 @@ public abstract class UnknownEMFStoreWorkloadCommand<T> {
 	}
 
 	private static void log(Exception e) {
-		if (e instanceof AccessControlException) {
+		if (e instanceof ESAccessDeniedException) {
 			WorkspaceUtil.log(e.getMessage(), IStatus.WARNING);
 		} else {
 			WorkspaceUtil.logException(e.getMessage(), e);

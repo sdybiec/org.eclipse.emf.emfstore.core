@@ -588,7 +588,9 @@ Requests are compressed and streamed, and a client reuses its connection.
 | `ESRecordingFailedException` | A command made a change that can't be recorded. If `isRolledBack()`, nothing was changed. | Fix the command. If it wasn't rolled back, see the next row. |
 | `ESUnrecordedChangesException` | The project has changes that were never recorded, so it can't be synced any more. | Check the project out again. Changes since the last commit are lost. |
 | `ESConflictException` | The update callback left a conflict open. The project was not changed. | Decide the [conflicts](#conflicts) and update again. |
-| `ESAccessDeniedException` | The server refused the call. | If `isSessionExpired()`, sign in again. Otherwise the user lacks the right, or the password is wrong. |
+| `ESLoginFailedException` | Signing in failed: a wrong user name or password, too many wrong ones, or a disabled account. | Read the message, and ask for the password again. |
+| `ESAccessDeniedException`, but not the one above | The server refused the call. | If `isSessionExpired()`, sign in again. Otherwise the user lacks the right, or the client is too old for the server, which the message says. |
+| `ESReplicaFolderException` | A [read-only copy](#a-read-only-copy-that-stays-up-to-date) can't use its folder. | If `isInUse()`, give each copy a folder of its own. Otherwise the folder can't be created or written to. |
 | `ESConnectionException` | The server can't be reached. | Try again later. |
 | `ESProjectNotFoundException` | The server has no such project. | It was deleted. Keep or delete the local copy. |
 | `ESFileTransferException` | An [attached file](#attached-files) can't be stored, sent or received. | The message says why. |

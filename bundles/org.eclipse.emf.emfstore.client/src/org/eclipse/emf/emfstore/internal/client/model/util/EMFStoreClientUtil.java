@@ -25,9 +25,9 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.WorkspaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchVersionSpec;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
@@ -154,7 +154,7 @@ public final class EMFStoreClientUtil {
 		usersession.setPassword(password);
 		try {
 			usersession.logIn();
-		} catch (final AccessControlException e) {
+		} catch (final ESAccessDeniedException e) {
 			return false;
 		}
 		return true;

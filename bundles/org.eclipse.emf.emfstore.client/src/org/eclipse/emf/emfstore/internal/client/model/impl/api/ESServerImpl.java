@@ -40,7 +40,6 @@ import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommandWithEx
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.api.AbstractAPIImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectInfo;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
@@ -248,8 +247,6 @@ public class ESServerImpl extends AbstractAPIImpl<ESServerImpl, ServerInfo> impl
 				workspace.toInternalAPI().getUsersessions().add(usersession);
 				try {
 					usersession.logIn();
-				} catch (final AccessControlException e) {
-					setException(e);
 				} catch (final ESException e) {
 					setException(e);
 				}
