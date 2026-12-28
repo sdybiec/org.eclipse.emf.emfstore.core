@@ -51,6 +51,7 @@ import org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Roles;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
@@ -225,7 +226,10 @@ public class ReadOnlyProxyTest extends AbstractHttpSyncTest {
 		final int before = bob().getProjectSpace().getBaseVersion().getIdentifier();
 		final ESLocalProject copy = getLocalProject().getRemoteProject().checkout("copy", writer, //$NON-NLS-1$
 			new NullProgressMonitor());
-		copy.getModelElements().add(Create.testElement("not allowed")); //$NON-NLS-1$
+		RunESCommand.run(() -> {
+			copy.getModelElements().add(Create.testElement("not allowed")); //$NON-NLS-1$
+			return null;
+		});
 		final ESException refusedCommit = assertThrows(ESException.class,
 			() -> copy.commit(new NullProgressMonitor()));
 		assertTrue(refusedCommit.toString(), refusedCommit.getMessage().contains("403")); //$NON-NLS-1$
