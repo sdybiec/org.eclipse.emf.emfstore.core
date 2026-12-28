@@ -20,6 +20,7 @@ import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
+import org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
@@ -29,7 +30,6 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.client.ui.common.RunInUI;
 import org.eclipse.emf.emfstore.internal.client.ui.dialogs.AbstractLoginDialog;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.widgets.Display;
@@ -96,13 +96,13 @@ public class LoginDialogController implements ILoginDialogController {
 		});
 
 		if (userInput != Window.OK) {
-			throw new AccessControlException(Messages.LoginDialogController_LoginFailed);
+			throw new ESLoginFailedException(Messages.LoginDialogController_LoginFailed);
 		}
 
 		final Usersession session = dialog.getSelectedUsersession();
 
 		if (session == null) {
-			throw new AccessControlException(Messages.LoginDialogController_LoginFailed);
+			throw new ESLoginFailedException(Messages.LoginDialogController_LoginFailed);
 		}
 
 		final String password = dialog.getPassword();

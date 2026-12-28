@@ -23,6 +23,7 @@ import org.eclipse.emf.ecore.impl.ENotificationImpl;
 import org.eclipse.emf.ecore.impl.EObjectImpl;
 import org.eclipse.emf.ecore.util.EObjectContainmentEList;
 import org.eclipse.emf.ecore.util.InternalEList;
+import org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException;
 import org.eclipse.emf.emfstore.client.observer.ESLoginObserver;
 import org.eclipse.emf.emfstore.client.observer.ESLogoutObserver;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
@@ -581,7 +582,7 @@ public class UsersessionImpl extends EObjectImpl implements Usersession {
 		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.of(this).getConnectionManager();
 		// sanity checks
 		if (getUsername() == null || getPassword() == null) {
-			throw new AccessControlException(Messages.UsersessionImpl_Username_Or_Password_not_Set);
+			throw new ESLoginFailedException(Messages.UsersessionImpl_Username_Or_Password_not_Set);
 		}
 		final ServerInfo serverInfo = getServerInfo();
 		if (serverInfo == null) {

@@ -42,7 +42,6 @@ import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
@@ -57,6 +56,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
@@ -905,7 +905,7 @@ public final class ReplicaImpl implements ESReplica {
 			refused = null;
 			signInRetry = FIRST_RETRY_MS;
 			return session;
-		} catch (final AccessControlException ex) {
+		} catch (final ESAccessDeniedException ex) {
 			refused = ex;
 			nextSignIn = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REFUSED_RETRY_MS);
 			throw ex;

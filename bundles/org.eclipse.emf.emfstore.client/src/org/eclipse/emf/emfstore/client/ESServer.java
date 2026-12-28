@@ -169,6 +169,8 @@ public interface ESServer {
 	 *            the cleartext password of the user
 	 *
 	 * @return a logged in {@link ESUsersession}
+	 * @throws org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException if the server refuses the user name or
+	 *             password (since 2.10; before, only the more general {@code ESAccessDeniedException})
 	 * @throws ESException in case an error occurs while creating and logging in the session for the given user
 	 */
 	ESUsersession login(String name, String password) throws ESException;
@@ -193,7 +195,11 @@ public interface ESServer {
 	 * @param monitor
 	 *            a monitor to show the progress, or <code>null</code>
 	 * @return the open replica
-	 * @throws ESException if the model can't be loaded, or another replica uses the folder
+	 * @throws org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException if the server refuses the user name or
+	 *             password (since 2.10)
+	 * @throws org.eclipse.emf.emfstore.client.exceptions.ESReplicaFolderException if the folder can't be used, or another
+	 *             replica uses it (since 2.10)
+	 * @throws ESException if the model can't be loaded
 	 * @since 2.7
 	 */
 	ESReplica openReplica(String projectId, String name, String password, ESReplicaOptions options,

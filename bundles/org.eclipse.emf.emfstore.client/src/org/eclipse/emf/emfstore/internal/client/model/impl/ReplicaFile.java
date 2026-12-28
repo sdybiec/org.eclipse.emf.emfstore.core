@@ -22,6 +22,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -29,6 +30,7 @@ import java.text.MessageFormat;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
+import org.eclipse.emf.emfstore.client.exceptions.ESReplicaFolderException;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
@@ -60,9 +62,9 @@ final class ReplicaFile implements AutoCloseable {
 	/**
 	 * @param folder the folder
 	 * @param projectId the id of the project
-	 * @throws ESException if the folder can't be used, or another replica uses it
+	 * @throws ESReplicaFolderException if the folder can't be used, or another replica uses it
 	 */
-	ReplicaFile(File folder, String projectId) throws ESException {
+	ReplicaFile(File folder, String projectId) throws ESReplicaFolderException {
 		this.folder = folder;
 		this.projectId = projectId;
 		FileChannel channel = null;
@@ -76,13 +78,15 @@ final class ReplicaFile implements AutoCloseable {
 			locked = lock != null;
 		} catch (final OverlappingFileLockException ex) {
 			locked = false;
-		} catch (final IOException ex) {
+		} catch (final IOException | InvalidPathException ex) {
 			closeQuietly(channel);
-			throw new ESException(MessageFormat.format("The folder {0} for a replica can''t be used", folder), ex); //$NON-NLS-1$
+			throw new ESReplicaFolderException(
+				MessageFormat.format("The folder {0} for a replica can''t be used", folder), folder, ex); //$NON-NLS-1$
 		}
 		if (!locked) {
 			closeQuietly(channel);
-			throw new ESException(MessageFormat.format("Another replica uses the folder {0}", folder)); //$NON-NLS-1$
+			throw new ESReplicaFolderException(
+				MessageFormat.format("Another replica uses the folder {0}", folder), folder); //$NON-NLS-1$
 		}
 		lockChannel = channel;
 	}
