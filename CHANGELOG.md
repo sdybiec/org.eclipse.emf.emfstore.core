@@ -2,6 +2,16 @@
 
 ## 2.10.1 (not released yet)
 
+### Added
+
+- An nginx configuration that lets only read-only copies through to a server, for sites that must not reach it. See
+  [A read-only proxy](docs/administration.md#a-read-only-proxy).
+
+### Fixed
+
+- When a proxy refuses a commit or another large call, the error names its answer, such as "HTTP 403 Forbidden". It only said
+  "Server rejected operation".
+
 ## 2.10.0 (2026-12-28)
 
 ### Added
