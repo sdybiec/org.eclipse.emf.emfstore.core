@@ -306,7 +306,7 @@
 							</argLine>
 							<testFailureIgnore>false</testFailureIgnore>
                             <!-- CI runs these in a job of their own. A failure fails the build. -->
-                            <skip>${emfstore.tests.variants.skip}</skip>
+                            <skip>${emfstore.tests.ted.skip}</skip>
 
 							<dependencies>
 								<dependency>
@@ -498,7 +498,7 @@
                             </argLine>
                             <testFailureIgnore>false</testFailureIgnore>
                             <!-- CI runs these in a job of their own. A failure fails the build. -->
-                            <skip>${emfstore.tests.variants.skip}</skip>
+                            <skip>${emfstore.tests.inmemory.skip}</skip>
 
                             <dependencies>
                                 <dependency>
@@ -689,7 +689,7 @@
                             </argLine>
                             <testFailureIgnore>false</testFailureIgnore>
                             <!-- CI runs these in a job of their own. A failure fails the build. -->
-                            <skip>${emfstore.tests.variants.skip}</skip>
+                            <skip>${emfstore.tests.filebased.skip}</skip>
 
                             <dependencies>
                                 <dependency>

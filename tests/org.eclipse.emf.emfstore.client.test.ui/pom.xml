@@ -328,7 +328,7 @@
 							<argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m</argLine>
 							<testFailureIgnore>false</testFailureIgnore>
                             <!-- CI runs these in a job of their own. A failure fails the build. -->
-                            <skip>${emfstore.tests.variants.skip}</skip>
+                            <skip>${emfstore.tests.ted.skip}</skip>
 
 							<dependencies>
 								<dependency>
@@ -528,7 +528,7 @@
                             <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m -Demfstore.inMemoryChangePackage=true </argLine>
                             <testFailureIgnore>false</testFailureIgnore>
                             <!-- CI runs these in a job of their own. A failure fails the build. -->
-                            <skip>${emfstore.tests.variants.skip}</skip>
+                            <skip>${emfstore.tests.inmemory.skip}</skip>
 
                             <dependencies>
                                 <dependency>
@@ -915,7 +915,7 @@
                             <argLine>${tycho.testArgLine} -Dorg.eclipse.swtbot.search.timeout=30000 -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Xms40m -Xmx512m -Demfstore.server.fileBasedChangePackage=true</argLine>
                             <testFailureIgnore>false</testFailureIgnore>
                             <!-- CI runs these in a job of their own. A failure fails the build. -->
-                            <skip>${emfstore.tests.variants.skip}</skip>
+                            <skip>${emfstore.tests.filebased.skip}</skip>
 
                             <dependencies>
                                 <dependency>

@@ -19,6 +19,10 @@
 		<emfstore.tests.default.skip>false</emfstore.tests.default.skip>
 		<!-- Skip the TED, in-memory and server file-based change package runs. -->
 		<emfstore.tests.variants.skip>false</emfstore.tests.variants.skip>
+		<!-- The variants one by one -->
+		<emfstore.tests.ted.skip>${emfstore.tests.variants.skip}</emfstore.tests.ted.skip>
+		<emfstore.tests.inmemory.skip>${emfstore.tests.variants.skip}</emfstore.tests.inmemory.skip>
+		<emfstore.tests.filebased.skip>${emfstore.tests.variants.skip}</emfstore.tests.filebased.skip>
 	</properties>
 
 	<modules>

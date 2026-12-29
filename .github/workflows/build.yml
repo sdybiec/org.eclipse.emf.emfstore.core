@@ -1,9 +1,16 @@
+# Builds everything once, then runs the tests on those bundles in jobs side by side. docs/releasing.md says how a release
+# uses the result: it publishes the files that this workflow made.
 name: Build
 
 on:
   push:
   pull_request:
+  # Started by hand, it always runs everything.
   workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
 
 # A newer push to the same branch cancels the runs still going for older ones.
 concurrency:
@@ -11,174 +18,188 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  plan:
+    # Skips the other jobs if the same files are tested elsewhere, and names the test jobs.
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 10
+    outputs:
+      needed: ${{ steps.needed.outputs.needed }}
+      tests: ${{ steps.tests.outputs.tests }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '21'
+          fetch-depth: 2
 
-      # Not setup-java's own cache: it finds nothing after a version change, and
-      # each job downloads everything again. This one falls back to the latest
-      # older cache. Its key and path are those of setup-java, so that caches of
-      # earlier builds count, too.
-      - name: Cache the Maven repository
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/.m2/repository
-          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: setup-java-Linux-x64-maven-
-
-      - name: Remove EMFStore's own bundles, which may be of another version
-        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
-
-      - name: Cache the Maven distribution used by the wrapper
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2/wrapper
-          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
-
-      - name: Download Maven and Tycho, retrying network failures
-        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
-
-      - name: Build and test (plain runs, blocking)
-        # The UI test harness needs a display. The wrapper pins Maven 3.9.11:
-        # later 3.9 releases reject the classifiers Tycho gives JARs nested
-        # in a bundle (lib/*.jar), which server, client.ui and fuzzy.emf have.
-        run: >-
-          xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml clean install
-          -Dmaven.javadoc.skip -Demfstore.tests.variants.skip=true
-
-      - name: Check the container image
+      - name: Look for a build of the same files
+        id: needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          releng/container/build.sh releng/org.eclipse.emf.emfstore.products/target/products/*-linux*.tar.gz emfstore-server --load
-          releng/container/check.sh emfstore-server
+          needed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # What is checked out is the merge, and its second parent the branch. Each push to a branch here has a run.
+            if [ "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^2^{tree}')" ]; then
+              needed=false
+              echo "The base has nothing new, so the run for the push to the branch tests the same files." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            run=$(releng/ci/tested-build.sh)
+            if [ -n "$run" ]; then
+              needed=false
+              echo "The same files passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
 
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-reports-plain
-          path: |
-            tests/*/target/surefire-reports/
-            tests/*/target/work/data/.metadata/.log
-          if-no-files-found: ignore
+      - name: Name the test jobs
+        id: tests
+        run: echo "tests=$(releng/ci/tests.py matrix)" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Checkstyle reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: checkstyle-reports
-          path: '**/target/checkstyle-result.xml'
-          if-no-files-found: ignore
-
-      - name: Upload server product
-        uses: actions/upload-artifact@v4
-        with:
-          name: emfstore-server
-          path: |
-            releng/org.eclipse.emf.emfstore.products/target/products/*.zip
-            releng/org.eclipse.emf.emfstore.products/target/products/*.tar.gz
-          if-no-files-found: ignore
-
-  api-check:
-    # Fails if the public API is no longer compatible with the last release.
+  package:
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      # Not setup-java's own cache: it finds nothing after a version change, and
-      # each job downloads everything again. This one falls back to the latest
-      # older cache. Its key and path are those of setup-java, so that caches of
-      # earlier builds count, too.
-      - name: Cache the Maven repository
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/.m2/repository
-          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: setup-java-Linux-x64-maven-
-
-      - name: Remove EMFStore's own bundles, which may be of another version
-        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
-
-      - name: Cache the Maven distribution used by the wrapper
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2/wrapper
-          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
-
-      - name: Download Maven and Tycho, retrying network failures
-        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
-
-      - name: Compare the public API with the last release
-        run: releng/api/check.py
-
-  test-variants:
-    # TED, in-memory and file-based test runs, in parallel with the plain build.
-    # A failure here fails the workflow.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      # Not setup-java's own cache: it finds nothing after a version change, and
-      # each job downloads everything again. This one falls back to the latest
-      # older cache. Its key and path are those of setup-java, so that caches of
-      # earlier builds count, too.
-      - name: Cache the Maven repository
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/.m2/repository
-          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: setup-java-Linux-x64-maven-
-
-      - name: Remove EMFStore's own bundles, which may be of another version
-        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
-
-      - name: Cache the Maven distribution used by the wrapper
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2/wrapper
-          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
-
-      - name: Download Maven and Tycho, retrying network failures
-        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
+      - name: Set up
+        id: setup
+        uses: ./.github/actions/setup
 
       - name: Build without tests
-        # The performance scenarios run even with -DskipTests (the performance
-        # workflow relies on that) and need a display, so skip them here; the
-        # plain build runs them with and without TED.
+        # The wrapper pins Maven 3.9.11: later 3.9 releases reject the classifiers Tycho gives JARs nested in a bundle
+        # (lib/*.jar), which server, client.ui and fuzzy.emf have. The performance scenarios have a switch of their own.
         run: >-
           ./mvnw -B -e -f releng/emfstore-parent/pom.xml clean install
           -DskipTests -Dskip-scenarios=true -Dmaven.javadoc.skip -Dcheckstyle.skip
 
-      - name: TED, in-memory and file-based runs
+      - name: Collect the bundles for the tests
         run: >-
-          xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml verify
-          -Dmaven.javadoc.skip -Dcheckstyle.skip -Demfstore.tests.default.skip=true
-          -pl ../../tests/org.eclipse.emf.emfstore.client.api.test,../../tests/org.eclipse.emf.emfstore.client.changetracking.test,../../tests/org.eclipse.emf.emfstore.client.conflictdetection.test,../../tests/org.eclipse.emf.emfstore.client.example.test,../../tests/org.eclipse.emf.emfstore.client.recording.test,../../tests/org.eclipse.emf.emfstore.client.test.ui,../../tests/org.eclipse.emf.emfstore.client.test,../../tests/org.eclipse.emf.emfstore.client.ui.test,../../tests/org.eclipse.emf.emfstore.server.test,../../tests/org.eclipse.emf.emfstore.migration.cambium.test
+          tar -cf bundles.tar -C ~/.m2/repository
+          --exclude=org.eclipse.emf.emfstore.p2repository --exclude=org.eclipse.emf.emfstore.products
+          org/eclipse/emf/emfstore .meta/p2-local-metadata.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundles
+          path: bundles.tar
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Collect the files for a release
+        run: |
+          mkdir release-files
+          cp releng/org.eclipse.emf.emfstore.p2repository/target/repository.zip release-files/
+          cp releng/org.eclipse.emf.emfstore.products/target/products/*.zip \
+            releng/org.eclipse.emf.emfstore.products/target/products/*.tar.gz release-files/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release-files/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Leave EMFStore's own bundles out of the cache
+        if: steps.setup.outputs.cache-hit != 'true'
+        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
+
+      - name: Save the Maven repository
+        if: steps.setup.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: ${{ steps.setup.outputs.cache-key }}
+
+  test:
+    # The plain runs and those with TED (the transactional editing domain) and with change packages in memory and in files.
+    needs: [plan, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ${{ fromJSON(needs.plan.outputs.tests) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundles
+
+      - name: Install the bundles
+        run: tar -xf bundles.tar -C ~/.m2/repository && rm bundles.tar
+
+      - name: Test
+        # The UI test harness needs a display.
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: xvfb-run -a releng/ci/tests.py run "$TESTS"
 
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-reports-variants
+          name: test-reports ${{ matrix.tests }}
           path: |
             tests/*/target/surefire-reports/
             tests/*/target/work/data/.metadata/.log
           if-no-files-found: ignore
+
+  image:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-files
+
+      - name: Check the container image
+        run: |
+          releng/container/build.sh release-files/*-linux*.tar.gz emfstore-server --load
+          releng/container/check.sh emfstore-server
+
+  api-check:
+    # Fails if the public API is no longer compatible with the last release.
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Compare the public API with the last release
+        run: releng/api/check.py
+
+  checkstyle:
+    # Only reports.
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Check the style
+        run: ./mvnw -B -f releng/emfstore-parent/pom.xml checkstyle:check@checkstyle
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checkstyle-reports
+          path: '**/target/checkstyle-result.xml'
+          if-no-files-found: error

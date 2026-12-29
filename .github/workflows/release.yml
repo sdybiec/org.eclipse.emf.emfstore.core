@@ -1,6 +1,6 @@
 # Releases the version in the POMs. Started by hand with "publish" on master, it creates the tag itself; without
-# "publish" it is a rehearsal that builds and checks everything and publishes nothing. A pushed tag such as v2.0.0 also
-# publishes. docs/releasing.md describes the steps around it.
+# "publish" it is a rehearsal that checks everything and publishes nothing. A pushed tag such as v2.0.0 also
+# publishes. It takes the files from the workflow Build. docs/releasing.md describes the steps around it.
 name: Release
 
 on:
@@ -26,7 +26,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -36,10 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
+      - name: Set up
+        uses: ./.github/actions/setup
 
       - name: Check the version
         id: version
@@ -64,26 +62,29 @@ jobs:
             [ "$GITHUB_REF" = refs/heads/master ] || fail "Releases are made from master, not from $GITHUB_REF_NAME"
             ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null || fail "$TAG exists already"
           fi
-          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
-          [ "$green" -gt 0 ] || fail "The workflow Build, with the variant tests, hasn't passed on $GITHUB_SHA"
           source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type) || source=none
           [ "$source" = workflow ] || fail "Choose GitHub Actions as the source under Settings > Pages"
 
-      - name: Download Maven and Tycho, retrying network failures
-        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
-
-      - name: Build and test
-        run: >-
-          xvfb-run -a ./mvnw -B -e -fae -f releng/emfstore-parent/pom.xml clean install
-          -Dmaven.javadoc.skip -Demfstore.tests.variants.skip=true
+      # They are published as they were tested, not built again.
+      - name: Download the files that the workflow Build made and tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(releng/ci/tested-build.sh)
+          if [ -z "$run" ]; then
+            echo "::error::No successful run of the workflow Build has these files. Wait for it, or start it by hand on $GITHUB_REF_NAME."
+            exit 1
+          fi
+          echo "The files are from $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh run download "$run" --name release-files --dir built
 
       - name: Collect the files
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir release
-          cp releng/org.eclipse.emf.emfstore.p2repository/target/repository.zip "release/emfstore-p2-$VERSION.zip"
-          products=releng/org.eclipse.emf.emfstore.products/target/products/org.eclipse.emf.emfstore.product-
+          cp built/repository.zip "release/emfstore-p2-$VERSION.zip"
+          products=built/org.eclipse.emf.emfstore.product-
           for file in "$products"*.zip "$products"*.tar.gz; do
             cp "$file" "release/emfstore-server-$VERSION-${file#"$products"}"
           done
@@ -218,10 +219,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
+      - name: Set up
+        uses: ./.github/actions/setup
 
       - name: Install from the published site and start the published server
         run: |
