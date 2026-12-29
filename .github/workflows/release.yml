@@ -70,7 +70,7 @@ jobs:
           [ "$source" = workflow ] || fail "Choose GitHub Actions as the source under Settings > Pages"
 
       - name: Download Maven and Tycho, retrying network failures
-        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && break; sleep $((i * 15)); done
+        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
 
       - name: Build and test
         run: >-
