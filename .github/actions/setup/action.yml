@@ -1,12 +1,14 @@
 name: Set up Java and Maven
 description: Installs Java 21, restores the Maven caches and makes sure that Maven and Tycho are there.
-outputs:
-  cache-key:
-    description: The key under which the job "package" saves the Maven repository
-    value: ${{ steps.repository.outputs.cache-primary-key }}
-  cache-hit:
-    description: Whether exactly this cache exists already
-    value: ${{ steps.repository.outputs.cache-hit }}
+inputs:
+  cache:
+    description: >-
+      The kind of job. Each kind has a cache of its own: with a common one, the quickest job would save what it downloaded,
+      and the others would miss plugins that it doesn't use.
+    required: true
+  save:
+    description: Whether this job saves the cache. One of several jobs of a kind is enough.
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -16,15 +18,26 @@ runs:
         java-version: '21'
 
     # Not setup-java's own cache: it finds nothing after a version change, and each job downloads everything again. This one
-    # falls back to the latest older cache. Its key and path are those of setup-java, so that caches of earlier builds
-    # count, too.
+    # falls back to the latest older cache of its kind, or else to the one of the performance workflow.
+    - name: Restore the Maven repository, and save it at the end
+      if: inputs.save == 'true'
+      uses: actions/cache@v4
+      with:
+        path: /home/runner/.m2/repository
+        key: maven-${{ inputs.cache }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          maven-${{ inputs.cache }}-
+          setup-java-Linux-x64-maven-
+
     - name: Restore the Maven repository
-      id: repository
+      if: inputs.save != 'true'
       uses: actions/cache/restore@v4
       with:
         path: /home/runner/.m2/repository
-        key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
-        restore-keys: setup-java-Linux-x64-maven-
+        key: maven-${{ inputs.cache }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          maven-${{ inputs.cache }}-
+          setup-java-Linux-x64-maven-
 
     - name: Remove EMFStore's own bundles, which may be of another version
       shell: bash

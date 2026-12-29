@@ -37,7 +37,7 @@ Nothing is public before step 4.
 everything.
 
 Without *publish*, the workflow is a rehearsal on any branch that *Build* has tested: it does steps 2 and 3 and uploads the
-files it would have published.
+files it would have published. The change log needs no date for that.
 
 If the job `site`, `image` or `check` fails, correct the cause and choose *Re-run failed jobs*. The GitHub release is
 already there and stays as it is.

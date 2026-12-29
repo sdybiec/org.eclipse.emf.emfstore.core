@@ -38,6 +38,8 @@ jobs:
 
       - name: Set up
         uses: ./.github/actions/setup
+        with:
+          cache: release
 
       - name: Check the version
         id: version
@@ -48,7 +50,10 @@ jobs:
             echo "The tag is $GITHUB_REF_NAME, but the POMs say $version" >&2
             exit 1
           fi
-          releng/release/notes.py "$version" > notes.md
+          if ! releng/release/notes.py "$version" > notes.md; then
+            [ "$PUBLISH" != true ] || exit 1
+            echo "::warning::The change log needs a dated section for $version before a release"
+          fi
 
       # Everything that would stop the release halfway is checked before the tag exists.
       - name: Check that it can be published
@@ -221,6 +226,8 @@ jobs:
 
       - name: Set up
         uses: ./.github/actions/setup
+        with:
+          cache: release
 
       - name: Install from the published site and start the published server
         run: |
