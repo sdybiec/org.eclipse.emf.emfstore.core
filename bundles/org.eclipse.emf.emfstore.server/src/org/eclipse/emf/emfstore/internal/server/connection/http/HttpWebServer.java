@@ -186,7 +186,7 @@ public final class HttpWebServer {
 		secure.setSniHostCheck(false);
 		secure.setSniRequired(false);
 		httpConfiguration.addCustomizer(secure);
-		final ServerConnector connector = new ServerConnector(newServer, ssl,
+		final ServerConnector connector = new ClosingConnector(newServer, ssl,
 			new HttpConnectionFactory(httpConfiguration));
 		connector.setIdleTimeout(IDLE_TIMEOUT_MS);
 		return connector;

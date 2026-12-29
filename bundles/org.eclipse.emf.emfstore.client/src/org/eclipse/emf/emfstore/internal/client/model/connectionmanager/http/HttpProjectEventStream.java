@@ -40,6 +40,8 @@ final class HttpProjectEventStream implements ProjectEventStream {
 
 	/** The server gives a sign of life every 20 seconds or more often. */
 	private static final int READ_TIMEOUT_MS = 60000;
+	/** The server answers at once. One that stops may accept a connection and forget it. */
+	private static final int ANSWER_TIMEOUT_MS = 10000;
 
 	private final HttpURLConnection connection;
 	private final SocketKeeper sockets;
@@ -67,7 +69,7 @@ final class HttpProjectEventStream implements ProjectEventStream {
 			((HttpsURLConnection) connection).setHostnameVerifier(verifier);
 		}
 		connection.setConnectTimeout(Configuration.getConnectionTimeouts().getConnectionTimeout());
-		connection.setReadTimeout(READ_TIMEOUT_MS);
+		connection.setReadTimeout(ANSWER_TIMEOUT_MS);
 		connection.setUseCaches(false);
 		connection.setRequestProperty("Accept", "text/event-stream"); //$NON-NLS-1$ //$NON-NLS-2$
 		connection.setRequestProperty("Authorization", "Bearer " + session); //$NON-NLS-1$ //$NON-NLS-2$
@@ -83,6 +85,7 @@ final class HttpProjectEventStream implements ProjectEventStream {
 			if (status != HttpURLConnection.HTTP_OK) {
 				throw new IOException("HTTP " + status); //$NON-NLS-1$
 			}
+			sockets.setReadTimeout(READ_TIMEOUT_MS);
 			reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
 			connected = true;
 		} finally {
@@ -172,6 +175,12 @@ final class HttpProjectEventStream implements ProjectEventStream {
 				created.close();
 			}
 			return created;
+		}
+
+		synchronized void setReadTimeout(int timeout) throws IOException {
+			if (socket != null) {
+				socket.setSoTimeout(timeout);
+			}
 		}
 
 		void close() {
