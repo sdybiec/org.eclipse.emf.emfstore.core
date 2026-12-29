@@ -37,6 +37,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,6 +46,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
@@ -147,9 +149,18 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		private volatile boolean brokenChanges;
 		private volatile boolean unreachableAfterBrokenChanges;
 		private volatile PrimaryVersionSpec head;
+		/** Runs once, when the replica has a stream of events and is about to ask for the newest version. */
+		private final AtomicReference<Callable<?>> beforeWatchAsks = new AtomicReference<Callable<?>>();
 
 		public Object invoke(Object proxy, Method method, Object[] arguments) throws Throwable {
 			calls.computeIfAbsent(method.getName(), name -> new AtomicInteger()).incrementAndGet();
+			if ("resolveVersionSpec".equals(method.getName()) //$NON-NLS-1$
+				&& "EMFStore project watch".equals(Thread.currentThread().getName())) { //$NON-NLS-1$
+				final Callable<?> first = beforeWatchAsks.getAndSet(null);
+				if (first != null) {
+					first.call();
+				}
+			}
 			if (unreachable && !"isLoggedIn".equals(method.getName())) { //$NON-NLS-1$
 				throw new ConnectionException("unreachable"); //$NON-NLS-1$
 			}
@@ -1111,6 +1122,20 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		admin().changeUser(userOf(alice()), "alice", PASSWORD); //$NON-NLS-1$
 		replica.refresh();
 		assertNull(replica.getProblem());
+	}
+
+	/** The roles in a project go with it, so the server refuses the question for the newest version. */
+	@Test
+	public void aProjectDeletedWhileTheReplicaConnectsIsReported() throws Exception {
+		commit("first"); //$NON-NLS-1$
+		faults.beforeWatchAsks.set(() -> {
+			getLocalProject().getRemoteProject().delete(getSuperUsersession(), new NullProgressMonitor());
+			return null;
+		});
+		final ESReplica replica = openWithFaults();
+		await("reported", () -> heard.deletions.get() == 1); //$NON-NLS-1$
+		assertTrue(replica.getProblem() instanceof ESProjectNotFoundException);
+		assertEquals(1, names(replica).size());
 	}
 
 	@Test

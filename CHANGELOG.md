@@ -6,6 +6,9 @@
 
 - An nginx configuration that lets only read-only copies through to a server, for sites that must not reach it. See
   [A read-only proxy](docs/administration.md#a-read-only-proxy).
+- An example of a web site on a read-only copy, whose pages update themselves after a commit. See its
+  [README](bundles/org.eclipse.emf.emfstore.example.website/README.md) and the
+  [measurements](releng/performance/README.md#a-web-site-on-a-read-only-copy).
 
 ### Fixed
 
@@ -14,6 +17,8 @@
 - A client that connected just when the server stopped could wait for an answer that never came: up to a minute for a watch or a
   read-only copy, and up to ten minutes for a commit or another call. The server now closes such connections. A watch also
   gives up after ten seconds, which helps with older servers.
+- A project that is deleted just while a watch or a read-only copy connects is reported as deleted. They could lose the message and
+  then only get "access denied" from the server.
 
 ## 2.10.0 (2026-12-28)
 
