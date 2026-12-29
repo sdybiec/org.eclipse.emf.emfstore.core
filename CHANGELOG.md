@@ -6,6 +6,9 @@
 
 - An nginx configuration that lets only read-only copies through to a server, for sites that must not reach it. See
   [A read-only proxy](docs/administration.md#a-read-only-proxy).
+- An example of a web site on a read-only copy, whose pages update themselves after a commit. See its
+  [README](bundles/org.eclipse.emf.emfstore.example.website/README.md) and the
+  [measurements](releng/performance/README.md#a-web-site-on-a-read-only-copy).
 
 ### Fixed
 

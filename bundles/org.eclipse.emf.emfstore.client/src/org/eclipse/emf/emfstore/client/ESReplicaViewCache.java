@@ -28,6 +28,10 @@ public interface ESReplicaViewCache {
 	 * Returns a view as it is in the version that the replica has now. If a reader of the replica or another view calls
 	 * this, the result fits the version that it reads.
 	 * <p>
+	 * Call it outside {@link ESReplica#read} if you can. Within a read, it doesn't wait for another thread that computes
+	 * the same view, so many readers can compute it at the same time.
+	 * </p>
+	 * <p>
 	 * A cached result is returned without waiting, even during an update.
 	 * </p>
 	 *

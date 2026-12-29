@@ -146,7 +146,7 @@
 			</goals>
 			<configuration>
 				<testSuite>org.eclipse.emf.emfstore.client.example.test</testSuite>
-				<testClass>org.eclipse.emf.emfstore.client.example.test.APIUsedInExampleTest</testClass>
+				<testClass>org.eclipse.emf.emfstore.client.example.test.AllTests</testClass>
 				<useUIHarness>true</useUIHarness>
 				<useUIThread>false</useUIThread>
 				<argLine>
@@ -309,7 +309,7 @@
 					<configuration>
 						<reportsDirectory>${project.build.directory}/surefire-reports/transactional</reportsDirectory>
 						<testSuite>org.eclipse.emf.emfstore.client.example.test</testSuite>
-						<testClass>org.eclipse.emf.emfstore.client.example.test.APIUsedInExampleTest</testClass>
+						<testClass>org.eclipse.emf.emfstore.client.example.test.AllTests</testClass>
 						<useUIHarness>true</useUIHarness>
 						<useUIThread>false</useUIThread>
 						<argLine>
@@ -502,7 +502,7 @@
                         <configuration>
                             <reportsDirectory>${project.build.directory}/surefire-reports/inMemoryChangePackage</reportsDirectory>
                             <testSuite>org.eclipse.emf.emfstore.client.example.test</testSuite>
-                            <testClass>org.eclipse.emf.emfstore.client.example.test.APIUsedInExampleTest</testClass>
+                            <testClass>org.eclipse.emf.emfstore.client.example.test.AllTests</testClass>
                             <useUIHarness>true</useUIHarness>
                             <useUIThread>false</useUIThread>
                             <argLine>${tycho.testArgLine} -Dosgi.requiredJavaVersion=1.5 -Demfstore.checksum.verify=fail -Demfstore.inMemoryChangePackage=true -Xms40m -Xmx512m

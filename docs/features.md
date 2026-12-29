@@ -215,6 +215,8 @@ String page = views.get(PRODUCT_PAGE, "4711");
 - **Results are shared,** so don't change them, and don't return elements of the model.
 - **If many readers ask for the same view at once, it is computed once,** and the others wait for it. A cached result is
   returned even during an update.
+- **Call `get` outside `replica.read`.** Within a read, the result fits the version of that read, but readers don't wait for each
+  other, so each may compute it. After a commit, when all open pages ask at once, that can cost many times as much.
 - **Memory:** when the limit is reached, the results that weren't used for the longest time go first. The size of strings and
   byte arrays is known. For other results, tell it with `withSize`.
 
@@ -226,6 +228,9 @@ changes, undo, history or attached files; use a local project for those. Each re
 
 If the application runs at a site that must not reach the server, put a
 [read-only proxy](administration.md#a-read-only-proxy) in between.
+
+The bundle [`org.eclipse.emf.emfstore.example.website`](../bundles/org.eclipse.emf.emfstore.example.website/README.md) is a small
+web site built this way. Its pages update themselves after a commit.
 
 ## A project's history
 
