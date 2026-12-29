@@ -220,6 +220,26 @@ String page = views.get(PRODUCT_PAGE, "4711");
 - **Memory:** when the limit is reached, the results that weren't used for the longest time go first. The size of strings and
   byte arrays is known. For other results, tell it with `withSize`.
 
+`createViewCache(maxBytes)` suits most applications. `ESReplicaViewCacheOptions` offers more ways to drop results, which can be
+combined:
+
+```java
+ESReplicaViewCache views = replica.createViewCache(new ESReplicaViewCacheOptions()
+    .setMaxBytes(200_000_000)
+    .setExpireAfterAccess(Duration.ofMinutes(30)));
+```
+
+| Option | What it does | Use it when |
+|---|---|---|
+| `setMaxBytes` | limits the memory | normally |
+| `setMaxEntries` | limits the number of results, instead of the memory | results have about the same size, or their size isn't known |
+| `setExpireAfterAccess` | drops what nobody asked for in this time | the memory should become free again after a busy time |
+| `setExpireAfterWrite` | computes a result again after this time | a view also depends on something outside the model, such as the date |
+| `setSoftValues` | lets the Java virtual machine drop results when it runs short of memory | only as a safety net, in addition to a limit |
+
+None of them is needed to get up-to-date results. If `getEvictions()` grows quickly, the limit is too low. Results that expired
+leave the memory while the cache is used, not at a fixed time. The cache is built on [Guava's](https://github.com/google/guava/wiki/CachesExplained).
+
 Measure before you add a cache. With an index, a simple page takes only microseconds to compute. A cache pays off for views
 that search or sort many elements.
 
