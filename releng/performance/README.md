@@ -116,10 +116,10 @@ elements and one thread:
 
 | | Computed | From the cache |
 |---|---|---|
-| Page about one element and its ten neighbors, found with an index | 2.8 µs | 0.1 µs |
-| First 100 names with a certain ending, sorted | 54 ms | 0.1 µs |
+| Page about one element and its ten neighbors, found with an index | 2.8 µs | 0.2 µs |
+| First 100 names with a certain ending, sorted | 54 ms | 0.2 µs |
 
-With four threads on four cores, a cached view took 1 to 2 µs per call and thread. Other tests used the machine at the same time,
+With four threads on four cores, a cached view took about 5 µs per call and thread. Other tests used the machine at the same time,
 so take these numbers as rough.
 
 Without a collect time, a view showed a commit about half a second before the author's client had finished that commit, because
@@ -178,6 +178,11 @@ to the readers had no delay. Each number is from one run with 5 commits after a 
 ```bash
 ./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=WebSitePerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=20000 -Demfstore.perf.repetitions=5 -Demfstore.perf.readers=1000 -Xmx3g"
 ```
+
+**The cache was moved to Guava afterwards,** in 2.11.0. Measured one after the other on the same day, the site was as fast as before,
+within the differences between two runs of the same code (95% of the pages after 1.10 to 1.15 s with 20,000 players, 1.13 s
+before). A single hit takes longer: 0.2 instead of 0.1 µs, and with four threads that ask for the same page about 5 instead of
+2 µs. The tables above are from before the change, except for the times of a cached view.
 
 ## Run it yourself
 
