@@ -14,8 +14,8 @@ package org.eclipse.emf.emfstore.client;
  * Keeps the results of {@link ESReplicaView views} until the model changes, see {@link ESReplica#createViewCache(long)}.
  * All methods can be called by any number of threads.
  * <p>
- * If many readers ask for the same view at once, it is computed once. When the memory limit is reached, the results that
- * were not used for the longest time go first.
+ * If many readers ask for the same view at once, it is computed once. {@link ESReplicaViewCacheOptions} tell which results
+ * are dropped, and when.
  * </p>
  *
  * @since 2.8
@@ -74,7 +74,15 @@ public interface ESReplicaViewCache {
 	int getEntries();
 
 	/**
-	 * @return the approximate memory that the results take, in bytes
+	 * @return the approximate memory that the results take, in bytes. Results of unknown size, which only a cache without
+	 *         a limit in bytes accepts, count little.
 	 */
 	long getBytes();
+
+	/**
+	 * @return how many results were dropped because of the {@link ESReplicaViewCacheOptions options}. Many of them in a
+	 *         short time mean that the limit is too low.
+	 * @since 2.11
+	 */
+	long getEvictions();
 }

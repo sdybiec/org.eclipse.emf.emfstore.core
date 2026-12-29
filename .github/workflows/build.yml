@@ -21,7 +21,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      # Not setup-java's own cache: it finds nothing after a version change, and
+      # each job downloads everything again. This one falls back to the latest
+      # older cache. Its key and path are those of setup-java, so that caches of
+      # earlier builds count, too.
+      - name: Cache the Maven repository
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: setup-java-Linux-x64-maven-
+
+      - name: Remove EMFStore's own bundles, which may be of another version
+        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
 
       - name: Cache the Maven distribution used by the wrapper
         uses: actions/cache@v4
@@ -29,8 +42,8 @@ jobs:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
 
-      - name: Download Maven, retrying network failures
-        run: for i in 1 2 3 4; do ./mvnw -B -v && break; sleep $((i * 15)); done
+      - name: Download Maven and Tycho, retrying network failures
+        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
 
       - name: Build and test (plain runs, blocking)
         # The UI test harness needs a display. The wrapper pins Maven 3.9.11:
@@ -83,7 +96,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      # Not setup-java's own cache: it finds nothing after a version change, and
+      # each job downloads everything again. This one falls back to the latest
+      # older cache. Its key and path are those of setup-java, so that caches of
+      # earlier builds count, too.
+      - name: Cache the Maven repository
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: setup-java-Linux-x64-maven-
+
+      - name: Remove EMFStore's own bundles, which may be of another version
+        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
 
       - name: Cache the Maven distribution used by the wrapper
         uses: actions/cache@v4
@@ -91,8 +117,8 @@ jobs:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
 
-      - name: Download Maven, retrying network failures
-        run: for i in 1 2 3 4; do ./mvnw -B -v && break; sleep $((i * 15)); done
+      - name: Download Maven and Tycho, retrying network failures
+        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
 
       - name: Compare the public API with the last release
         run: releng/api/check.py
@@ -109,7 +135,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      # Not setup-java's own cache: it finds nothing after a version change, and
+      # each job downloads everything again. This one falls back to the latest
+      # older cache. Its key and path are those of setup-java, so that caches of
+      # earlier builds count, too.
+      - name: Cache the Maven repository
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: setup-java-Linux-x64-maven-
+
+      - name: Remove EMFStore's own bundles, which may be of another version
+        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
 
       - name: Cache the Maven distribution used by the wrapper
         uses: actions/cache@v4
@@ -117,8 +156,8 @@ jobs:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
 
-      - name: Download Maven, retrying network failures
-        run: for i in 1 2 3 4; do ./mvnw -B -v && break; sleep $((i * 15)); done
+      - name: Download Maven and Tycho, retrying network failures
+        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
 
       - name: Build without tests
         # The performance scenarios run even with -DskipTests (the performance

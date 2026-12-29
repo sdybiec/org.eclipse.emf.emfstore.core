@@ -47,6 +47,8 @@ public class StoppingWebServerTest {
 	private static final int STOPS = 40;
 	private static final int CLIENTS = 8;
 	private static final int PATIENCE_MS = 3000;
+	/** The first byte of a TLS handshake. */
+	private static final int TLS_HANDSHAKE = 22;
 
 	/** An interface that is never called. */
 	public interface Nothing {
@@ -135,6 +137,9 @@ public class StoppingWebServerTest {
 		for (final Socket socket : sockets) {
 			try (Socket current = socket) {
 				current.setSoTimeout(PATIENCE_MS);
+				// Like a real client, which starts with the TLS handshake. If the port closes just while a connection is made,
+				// Linux may drop it without telling the client, who only learns that when it sends something.
+				current.getOutputStream().write(TLS_HANDSHAKE);
 				current.getInputStream().read();
 			} catch (final SocketTimeoutException ex) {
 				forgotten.incrementAndGet();

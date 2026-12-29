@@ -114,6 +114,16 @@ public interface ESReplica extends AutoCloseable {
 	ESReplicaViewCache createViewCache(long maxBytes);
 
 	/**
+	 * Creates a cache like {@link #createViewCache(long)}, with a choice of which results it drops, and when.
+	 *
+	 * @param options what the cache drops, and when. Later changes of the options have no effect on it.
+	 * @return an empty cache
+	 * @throws IllegalArgumentException if the options set nothing, or both a limit in bytes and one in entries
+	 * @since 2.11
+	 */
+	ESReplicaViewCache createViewCache(ESReplicaViewCacheOptions options);
+
+	/**
 	 * Stops following the server, and saves the model if the replica has a folder. The model can still be read. Must not
 	 * be called by a reader.
 	 */
