@@ -41,7 +41,7 @@ runs:
 
     - name: Remove EMFStore's own bundles, which may be of another version
       shell: bash
-      run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
+      run: releng/ci/bundles.sh remove
 
     - name: Cache the Maven distribution used by the wrapper
       uses: actions/cache@v4

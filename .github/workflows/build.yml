@@ -77,10 +77,7 @@ jobs:
           -DskipTests -Dskip-scenarios=true -Dmaven.javadoc.skip -Dcheckstyle.skip
 
       - name: Collect the bundles for the tests
-        run: >-
-          tar -cf bundles.tar -C ~/.m2/repository
-          --exclude=org.eclipse.emf.emfstore.p2repository --exclude=org.eclipse.emf.emfstore.products
-          org/eclipse/emf/emfstore .meta/p2-local-metadata.properties
+        run: releng/ci/bundles.sh save bundles.tar
 
       - uses: actions/upload-artifact@v4
         with:
@@ -104,7 +101,7 @@ jobs:
           if-no-files-found: error
 
       - name: Leave EMFStore's own bundles out of the cache
-        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
+        run: releng/ci/bundles.sh remove
 
   test:
     # The plain runs and those with TED (the transactional editing domain) and with change packages in memory and in files.
@@ -129,7 +126,7 @@ jobs:
           name: bundles
 
       - name: Install the bundles
-        run: tar -xf bundles.tar -C ~/.m2/repository && rm bundles.tar
+        run: releng/ci/bundles.sh restore bundles.tar && rm bundles.tar
 
       - name: Test
         # The UI test harness needs a display.
@@ -148,7 +145,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Leave EMFStore's own bundles out of the cache
-        run: rm -rf ~/.m2/repository/org/eclipse/emf/emfstore ~/.m2/repository/.meta/p2-local-metadata.properties
+        run: releng/ci/bundles.sh remove
 
   image:
     needs: package
