@@ -13,10 +13,9 @@ package org.eclipse.emf.emfstore.internal.server.connection.http;
 import java.io.IOException;
 import java.net.Socket;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.WeakHashMap;
 
 import org.eclipse.jetty.server.ConnectionFactory;
 import org.eclipse.jetty.server.Server;
@@ -32,8 +31,15 @@ import org.eclipse.jetty.util.ssl.SslContextFactory;
  */
 final class ClosingConnector extends ServerConnector {
 
-	/** The connections that may be open. Weak, because Jetty doesn't report the end of each of them. */
-	private final Set<Socket> accepted = Collections.newSetFromMap(new WeakHashMap<Socket, Boolean>());
+	private static final int FIRST_CLEANUP = 64;
+
+	/**
+	 * The connections that may be open. Jetty doesn't report the end of each of them, so closed ones are removed now and
+	 * then. Weak references would not do: nobody else refers to a forgotten connection, and it stays open when it is
+	 * collected.
+	 */
+	private final Set<Socket> accepted = new HashSet<Socket>();
+	private int nextCleanup = FIRST_CLEANUP;
 	private boolean stopped;
 
 	ClosingConnector(Server server, SslContextFactory.Server ssl, ConnectionFactory http) {
@@ -56,6 +62,10 @@ final class ClosingConnector extends ServerConnector {
 		synchronized (accepted) {
 			late = stopped;
 			if (!late) {
+				if (accepted.size() >= nextCleanup) {
+					accepted.removeIf(Socket::isClosed);
+					nextCleanup = Math.max(FIRST_CLEANUP, 2 * accepted.size());
+				}
 				accepted.add(socket);
 			}
 		}

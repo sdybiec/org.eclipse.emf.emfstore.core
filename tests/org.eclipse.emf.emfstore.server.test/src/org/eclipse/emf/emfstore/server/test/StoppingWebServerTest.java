@@ -16,11 +16,14 @@ import static org.junit.Assert.fail;
 
 import java.io.IOException;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.nio.channels.ServerSocketChannel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -59,11 +62,7 @@ public class StoppingWebServerTest {
 		final AtomicInteger connected = new AtomicInteger();
 		final AtomicInteger forgotten = new AtomicInteger();
 		for (int i = 0; i < STOPS && forgotten.get() == 0; i++) {
-			HttpWebServer.getInstance().addEndpoint(new HttpEndpoint(ENDPOINT, Nothing.class, (Nothing) () -> {
-				// never called
-			}, session -> {
-				// never called
-			}));
+			startWebServer();
 			final int port = HttpWebServer.getInstance().getPort();
 			final AtomicBoolean stopped = new AtomicBoolean();
 			final List<Thread> clients = new ArrayList<Thread>();
@@ -81,6 +80,44 @@ public class StoppingWebServerTest {
 		}
 		assertTrue(connected.get() > 0);
 		assertEquals(0, forgotten.get());
+	}
+
+	/** A connection that only the connector knows stays open when it is garbage collected, so it must not be lost. */
+	@Test
+	public void aForgottenConnectionIsClosedAlsoAfterAGarbageCollection() throws Exception {
+		ServerUtil.startServer();
+		ServerUtil.stopServer();
+		startWebServer();
+		try (ServerSocketChannel listening = ServerSocketChannel.open().bind(null);
+			Socket client = new Socket("localhost", listening.socket().getLocalPort())) { //$NON-NLS-1$
+			try {
+				acceptAndForget(listening);
+				System.gc();
+			} finally {
+				HttpWebServer.getInstance().removeEndpoint(ENDPOINT);
+			}
+			client.setSoTimeout(PATIENCE_MS);
+			assertEquals(-1, client.getInputStream().read());
+		}
+	}
+
+	/* does what Jetty does for a connection until it forgets it */
+	private static void acceptAndForget(ServerSocketChannel listening) throws Exception {
+		final Field field = HttpWebServer.class.getDeclaredField("server"); //$NON-NLS-1$
+		field.setAccessible(true);
+		final Object server = field.get(HttpWebServer.getInstance());
+		final Object connector = ((Object[]) server.getClass().getMethod("getConnectors").invoke(server))[0]; //$NON-NLS-1$
+		final Method configure = connector.getClass().getDeclaredMethod("configure", Socket.class); //$NON-NLS-1$
+		configure.setAccessible(true);
+		configure.invoke(connector, listening.accept().socket());
+	}
+
+	private static void startWebServer() throws Exception {
+		HttpWebServer.getInstance().addEndpoint(new HttpEndpoint(ENDPOINT, Nothing.class, (Nothing) () -> {
+			// never called
+		}, session -> {
+			// never called
+		}));
 	}
 
 	/* connects again and again, and then sees whether the server closes the connections */
