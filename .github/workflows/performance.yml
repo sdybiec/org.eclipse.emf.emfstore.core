@@ -66,9 +66,9 @@ jobs:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ hashFiles('fork/.mvn/wrapper/maven-wrapper.properties') }}
 
-      - name: Download Maven, retrying network failures
+      - name: Download Maven and Tycho, retrying network failures
         working-directory: fork
-        run: for i in 1 2 3 4; do ./mvnw -B -v && break; sleep $((i * 15)); done
+        run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && break; sleep $((i * 15)); done
 
       # Both builds skip the test suites; the scenario execution has its own
       # skip setting and still runs. Tycho resolves bundles from their
