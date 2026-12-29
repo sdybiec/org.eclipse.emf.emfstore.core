@@ -14,6 +14,9 @@
 
 - When a proxy refuses a commit or another large call, the error names its answer, such as "HTTP 403 Forbidden". It only said
   "Server rejected operation".
+- A client that connected just when the server stopped could wait for an answer that never came: up to a minute for a watch or a
+  read-only copy, and up to ten minutes for a commit or another call. The server now closes such connections. A watch also
+  gives up after ten seconds, which helps with older servers.
 - A project that is deleted just while a watch or a read-only copy connects is reported as deleted. They could lose the message and
   then only get "access denied" from the server.
 

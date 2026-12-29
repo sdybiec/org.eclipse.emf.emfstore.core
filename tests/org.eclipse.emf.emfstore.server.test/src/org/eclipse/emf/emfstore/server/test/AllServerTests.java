@@ -28,6 +28,7 @@ import org.junit.runners.Suite;
 	ModelElementIdAdapterTest.class,
 	SlotMergeTest.class,
 	HttpTransportTest.class,
+	StoppingWebServerTest.class,
 	ProjectLeaseManagerTest.class,
 	IntegrationTest.class,
 	ServerCallCountTest.class,
