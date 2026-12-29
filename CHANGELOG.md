@@ -1,6 +1,13 @@
 # Change log
 
-## 2.11.1 (not released yet)
+## 2.11.1 (2026-12-29)
+
+EMFStore itself is the same as in 2.11.0, so there is no need to update.
+
+### Changed
+
+- The published files are now exactly those that the tests ran on. Before, a release built them again. See
+  [Making a release](docs/releasing.md).
 
 ## 2.11.0 (2026-12-29)
 
