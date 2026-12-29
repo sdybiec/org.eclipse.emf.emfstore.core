@@ -30,12 +30,27 @@ xvfb-run -a ./mvnw -f releng/emfstore-parent/pom.xml clean install
 ```
 
 This also runs the client tests with a transactional editing domain and with change packages in memory and in files,
-which takes hours. To leave these variants out, as the first CI job does, add
-`-Demfstore.tests.variants.skip=true`. To run one test class after a full build, name its bundle:
+which takes hours. To leave these variants out, add `-Demfstore.tests.variants.skip=true`; `emfstore.tests.ted.skip`,
+`emfstore.tests.inmemory.skip` and `emfstore.tests.filebased.skip` leave out one of them.
+
+To run one test class after a full build, name its bundle:
 
 ```bash
 xvfb-run -a ./mvnw -o -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.server.test -Dtest=SlotMergeTest
 ```
+
+On GitHub, the workflow *Build* builds the bundles once and tests them in jobs side by side. `releng/ci/tests.py` makes the
+jobs from the POMs, so a new test bundle needs no change there. It also runs one of them here, after `install`:
+
+```bash
+releng/ci/tests.py list
+```
+
+```bash
+xvfb-run -a releng/ci/tests.py run "server.test ted"
+```
+
+A commit whose files passed before isn't tested again, such as the merge of a branch into a `master` with nothing new.
 
 `TortureTest` runs random edits, syncs, crashes and restarts of several clients and compares the result with a simple
 model of what should have happened. When it fails it prints the seed and the shortest sequence of steps that still

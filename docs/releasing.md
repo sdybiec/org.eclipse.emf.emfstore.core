@@ -2,9 +2,9 @@
 
 The workflow `.github/workflows/release.yml` makes a release from `master`. It
 
-1. checks that it can finish: the change log has a dated section for the version, the tag is new, the workflow *Build*
-   with its variant tests passed on this commit, and GitHub Pages is set up
-2. builds everything and runs the plain tests
+1. checks that it can finish: the change log has a dated section for the version, the tag is new, and GitHub Pages is set up
+2. takes the files from the run of the workflow *Build* that tested exactly this content, with all variant tests. It builds
+   nothing itself, so users get what was tested
 3. installs the SDK from the new p2 repository, starts the new server and connects to it, and checks the container image
 4. creates the tag and a GitHub release with the zipped p2 repository, the server products and SHA-256 sums
 5. publishes a p2 site on GitHub Pages that has every release so far
@@ -25,14 +25,21 @@ Nothing is public before step 4.
 1. Set the version, for example `releng/release/set-version.py 2.0.1`. It changes every POM, manifest, feature and
    product.
 2. Give the version's heading in `CHANGELOG.md` a date, as in `## 2.0.1 (2027-01-31)`. Its section becomes the
-   release's text.
-3. Merge that into `master` and wait for the workflow *Build*.
+   release's text. Do it in the last pull request before the release, because a pull request of its own costs another round
+   of tests.
+3. Merge that into `master` and wait for the workflow *Build*. If `master` had nothing new when the pull request was tested,
+   the merge has the same content, and *Build* passes at once without testing it again.
 4. Start the workflow: *Actions > Release > Run workflow* on `master`, with *publish* ticked.
 5. Once the release is on the p2 site, set the next version, and start a new section in the change log. `set-version.py` also
    makes the new release the one that the [API check](../CONTRIBUTING.md#keep-the-api-compatible) compares with.
 
-Without *publish*, the workflow is a rehearsal on any branch: it does steps 2 and 3 and uploads the files it would have
-published. If the job `site`, `image` or `check` fails, correct the cause and choose *Re-run failed jobs*. The GitHub release is
+*Build* keeps the files for a release for 30 days. Later, start *Build* by hand on `master`, which always builds and tests
+everything.
+
+Without *publish*, the workflow is a rehearsal on any branch that *Build* has tested: it does steps 2 and 3 and uploads the
+files it would have published. The change log needs no date for that.
+
+If the job `site`, `image` or `check` fails, correct the cause and choose *Re-run failed jobs*. The GitHub release is
 already there and stays as it is.
 
 Pushing the tag yourself, for example `v2.0.1`, starts the same workflow. For that, *Environments > github-pages* also

@@ -1,0 +1,54 @@
+name: Set up Java and Maven
+description: Installs Java 21, restores the Maven caches and makes sure that Maven and Tycho are there.
+inputs:
+  cache:
+    description: >-
+      The kind of job. Each kind has a cache of its own: with a common one, the quickest job would save what it downloaded,
+      and the others would miss plugins that it doesn't use.
+    required: true
+  save:
+    description: Whether this job saves the cache. One of several jobs of a kind is enough.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    # Not setup-java's own cache: it finds nothing after a version change, and each job downloads everything again. This one
+    # falls back to the latest older cache of its kind, or else to the one of the performance workflow.
+    - name: Restore the Maven repository, and save it at the end
+      if: inputs.save == 'true'
+      uses: actions/cache@v4
+      with:
+        path: /home/runner/.m2/repository
+        key: maven-${{ inputs.cache }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          maven-${{ inputs.cache }}-
+          setup-java-Linux-x64-maven-
+
+    - name: Restore the Maven repository
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: /home/runner/.m2/repository
+        key: maven-${{ inputs.cache }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          maven-${{ inputs.cache }}-
+          setup-java-Linux-x64-maven-
+
+    - name: Remove EMFStore's own bundles, which may be of another version
+      shell: bash
+      run: releng/ci/bundles.sh remove
+
+    - name: Cache the Maven distribution used by the wrapper
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/wrapper
+        key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
+    - name: Download Maven and Tycho, retrying network failures
+      shell: bash
+      run: for i in 1 2 3 4; do ./mvnw -B -q -N -f releng/emfstore-parent/pom.xml validate && exit 0; sleep $((i * 15)); done; exit 1
