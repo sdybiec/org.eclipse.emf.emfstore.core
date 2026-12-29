@@ -17,10 +17,12 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -37,6 +39,7 @@ import org.eclipse.emf.emfstore.client.ESReplicaModel;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
 import org.eclipse.emf.emfstore.client.ESReplicaView;
 import org.eclipse.emf.emfstore.client.ESReplicaViewCache;
+import org.eclipse.emf.emfstore.client.ESReplicaViewCacheOptions;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.eclipse.emf.emfstore.test.model.TestType;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
@@ -471,6 +474,166 @@ public class ReplicaViewCacheTest extends AbstractHttpSyncTest {
 		fails.set(false);
 		assertEquals("right", cache.get(view, null)); //$NON-NLS-1$
 		assertFalse(cache.getBytes() == 0);
+	}
+
+	/** An update may be waiting for the reader, and the one who computes the view for that update. */
+	@Test
+	public void aReaderDoesNotWaitForAnotherOne() throws Exception {
+		add("first"); //$NON-NLS-1$
+		open();
+		final CountDownLatch begun = new CountDownLatch(1);
+		final CountDownLatch goOn = new CountDownLatch(1);
+		final AtomicBoolean waits = new AtomicBoolean(true);
+		final ESReplicaView<Void, String> slow = ESReplicaView.of("slow", (model, none) -> { //$NON-NLS-1$
+			if (waits.getAndSet(false)) {
+				begun.countDown();
+				awaitLatch(goOn);
+			}
+			return "size " + model.getAllModelElements().size(); //$NON-NLS-1$
+		});
+		final ExecutorService readers = Executors.newFixedThreadPool(2);
+		try {
+			final Future<String> outside = readers.submit(() -> cache.get(slow, null));
+			awaitLatch(begun);
+			final Future<String> within = readers.submit(() -> replica.read(model -> cache.get(slow, null)));
+			assertEquals("size 1", within.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)); //$NON-NLS-1$
+			assertFalse(outside.isDone());
+			goOn.countDown();
+			assertEquals("size 1", outside.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)); //$NON-NLS-1$
+		} finally {
+			goOn.countDown();
+			readers.shutdown();
+		}
+		final long misses = cache.getMisses();
+		assertEquals("size 1", cache.get(slow, null)); //$NON-NLS-1$
+		assertEquals(misses, cache.getMisses());
+	}
+
+	@Test
+	public void anErrorOfAViewReachesAllWhoWait() throws Exception {
+		open();
+		final CountDownLatch begun = new CountDownLatch(1);
+		final CountDownLatch goOn = new CountDownLatch(1);
+		final ESReplicaView<Void, String> view = ESReplicaView.of("error", (model, none) -> { //$NON-NLS-1$
+			begun.countDown();
+			awaitLatch(goOn);
+			throw new StackOverflowError("too deep"); //$NON-NLS-1$
+		});
+		final ExecutorService readers = Executors.newFixedThreadPool(2);
+		try {
+			final List<Future<String>> results = new ArrayList<Future<String>>();
+			results.add(readers.submit(() -> cache.get(view, null)));
+			awaitLatch(begun);
+			results.add(readers.submit(() -> cache.get(view, null)));
+			goOn.countDown();
+			for (final Future<String> result : results) {
+				try {
+					result.get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+					fail("the view failed"); //$NON-NLS-1$
+				} catch (final ExecutionException expected) {
+					assertEquals(StackOverflowError.class, expected.getCause().getClass());
+				}
+			}
+		} finally {
+			goOn.countDown();
+			readers.shutdown();
+		}
+		assertEquals(0, cache.getEntries());
+	}
+
+	@Test
+	public void limitsTheNumberOfResults() throws Exception {
+		open();
+		// the size of a list isn't known, and doesn't have to be
+		final ESReplicaView<Integer, List<Integer>> lists = ESReplicaView.of("lists", (model, number) -> List.of(number)); //$NON-NLS-1$
+		cache = replica.createViewCache(new ESReplicaViewCacheOptions().setMaxEntries(3));
+		final List<Integer> first = cache.get(lists, 1);
+		cache.get(lists, 2);
+		cache.get(lists, 3);
+		assertEquals(0, cache.getEvictions());
+		assertSame(first, cache.get(lists, 1));
+		cache.get(lists, 4);
+		assertEquals(3, cache.getEntries());
+		assertEquals(1, cache.getEvictions());
+		assertSame(first, cache.get(lists, 1));
+		final long misses = cache.getMisses();
+		cache.get(lists, 2);
+		assertEquals("2 was not used for the longest time", misses + 1, cache.getMisses()); //$NON-NLS-1$
+	}
+
+	@Test
+	public void dropsWhatNobodyAsksFor() throws Exception {
+		add("first"); //$NON-NLS-1$
+		open();
+		cache = replica.createViewCache(new ESReplicaViewCacheOptions().setExpireAfterAccess(Duration.ofMillis(200)));
+		cache.get(NAMES, null);
+		assertEquals(1, cache.getEntries());
+		await("dropped", () -> cache.getEntries() == 0); //$NON-NLS-1$
+		assertEquals(0, cache.getBytes());
+		assertEquals(1, cache.getEvictions());
+		assertEquals("first", cache.get(NAMES, null)); //$NON-NLS-1$
+	}
+
+	@Test
+	public void computesAViewAgainAfterSomeTime() throws Exception {
+		open();
+		final AtomicInteger computed = new AtomicInteger();
+		final ESReplicaView<Void, String> counts = ESReplicaView.of("counts", //$NON-NLS-1$
+			(model, none) -> "" + computed.incrementAndGet()); //$NON-NLS-1$
+		cache = replica
+			.createViewCache(new ESReplicaViewCacheOptions().setMaxBytes(PLENTY).setExpireAfterWrite(Duration.ofMillis(200)));
+		assertEquals("1", cache.get(counts, null)); //$NON-NLS-1$
+		// asking for it doesn't keep it
+		await("computed again", () -> "2".equals(cache.get(counts, null))); //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	@Test
+	public void resultsAreRightWithAllOptions() throws Exception {
+		add("first"); //$NON-NLS-1$
+		open();
+		cache = replica.createViewCache(new ESReplicaViewCacheOptions().setMaxBytes(PLENTY).setSoftValues(true)
+			.setExpireAfterAccess(Duration.ofHours(1)).setExpireAfterWrite(Duration.ofHours(1)));
+		assertEquals("first", cache.get(NAMES, null)); //$NON-NLS-1$
+		assertEquals("first", replica.read(model -> cache.get(NAMES, null))); //$NON-NLS-1$
+		assertEquals(1, cache.getMisses());
+		add("second"); //$NON-NLS-1$
+		assertEquals("first,second", replica.read(model -> cache.get(NAMES, null))); //$NON-NLS-1$
+		assertEquals("first,second", cache.get(NAMES, null)); //$NON-NLS-1$
+		assertEquals(2, cache.getMisses());
+		assertEquals(1, cache.getEntries());
+		cache.clear();
+		assertEquals(0, cache.getEntries());
+	}
+
+	@Test
+	public void keepsNothingWithoutMemory() throws Exception {
+		add("first"); //$NON-NLS-1$
+		open();
+		cache = replica.createViewCache(0);
+		assertEquals("first", cache.get(NAMES, null)); //$NON-NLS-1$
+		assertEquals("first", cache.get(NAMES, null)); //$NON-NLS-1$
+		assertEquals(2, cache.getMisses());
+		assertEquals(0, cache.getEntries());
+	}
+
+	@Test
+	public void refusesOptionsThatMakeNoSense() throws Exception {
+		open();
+		final List<Runnable> wrong = List.of(
+			() -> replica.createViewCache(new ESReplicaViewCacheOptions()),
+			() -> replica.createViewCache(new ESReplicaViewCacheOptions().setMaxBytes(1).setMaxEntries(1)),
+			() -> replica.createViewCache(-1),
+			() -> new ESReplicaViewCacheOptions().setMaxEntries(-1),
+			() -> new ESReplicaViewCacheOptions().setExpireAfterAccess(Duration.ZERO),
+			() -> new ESReplicaViewCacheOptions().setExpireAfterWrite(Duration.ofSeconds(-1)));
+		for (final Runnable call : wrong) {
+			try {
+				call.run();
+			} catch (final IllegalArgumentException expected) {
+				continue;
+			}
+			fail("not refused: " + wrong.indexOf(call)); //$NON-NLS-1$
+		}
 	}
 
 	private static void assertRefused(String message, Runnable call) {

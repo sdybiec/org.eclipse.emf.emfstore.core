@@ -33,6 +33,7 @@ import org.eclipse.emf.emfstore.client.ESReplicaIndex;
 import org.eclipse.emf.emfstore.client.ESReplicaListener;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
 import org.eclipse.emf.emfstore.client.ESReplicaViewCache;
+import org.eclipse.emf.emfstore.client.ESReplicaViewCacheOptions;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
@@ -275,7 +276,14 @@ public final class ReplicaImpl implements ESReplica {
 	 * {@inheritDoc}
 	 */
 	public ESReplicaViewCache createViewCache(long maxBytes) {
-		return new ReplicaViewCache(this, changes, maxBytes);
+		return createViewCache(new ESReplicaViewCacheOptions().setMaxBytes(maxBytes));
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	public ESReplicaViewCache createViewCache(ESReplicaViewCacheOptions options) {
+		return new ReplicaViewCache(this, changes, options);
 	}
 
 	/**

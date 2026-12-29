@@ -1,6 +1,6 @@
 # Change log
 
-## 2.10.1 (not released yet)
+## 2.11.0 (not released yet)
 
 ### Added
 
@@ -9,6 +9,13 @@
 - An example of a web site on a read-only copy, whose pages update themselves after a commit. See its
   [README](bundles/org.eclipse.emf.emfstore.example.website/README.md) and the
   [measurements](releng/performance/README.md#a-web-site-on-a-read-only-copy).
+- `ESReplicaViewCacheOptions` choose which finished views a cache drops, and when: a limit in bytes or in entries, a time without
+  use, a time since they were computed, or a shortage of memory. `getEvictions()` counts them. See
+  [Keeping finished views](docs/features.md#keeping-finished-views).
+
+### Changed
+
+- The cache for finished views is built on Guava's cache. It behaves as before.
 
 ### Fixed
 
