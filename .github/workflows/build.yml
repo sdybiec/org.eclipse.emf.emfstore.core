@@ -204,7 +204,7 @@ jobs:
           cache: checkstyle
 
       - name: Check the style
-        run: ./mvnw -B -f releng/emfstore-parent/pom.xml checkstyle:check@checkstyle
+        run: ./mvnw -B -T 4 -f releng/emfstore-parent/pom.xml checkstyle:check@checkstyle
 
       - uses: actions/upload-artifact@v4
         with:
