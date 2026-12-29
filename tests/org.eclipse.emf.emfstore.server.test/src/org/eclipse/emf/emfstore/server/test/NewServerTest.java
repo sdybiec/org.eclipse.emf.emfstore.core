@@ -26,6 +26,7 @@ import java.util.List;
 
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
+import org.eclipse.emf.emfstore.client.test.common.config.SharedServerKey;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AdminConnectionManager;
@@ -72,6 +73,8 @@ public class NewServerTest {
 		CommonUtil.setTesting(true);
 		ServerUtil.stopServer();
 		deleteConfiguration();
+		// the server shall create its key itself
+		SharedServerKey.uninstall();
 		// earlier tests may have replaced the connections with mocks, which don't reach this server
 		final ESWorkspaceProviderImpl workspace = ESWorkspaceProviderImpl.getInstance();
 		oldConnection = workspace.getConnectionManager();
@@ -87,6 +90,7 @@ public class NewServerTest {
 		ESWorkspaceProviderImpl.getInstance().setAdminConnectionManager(oldAdminConnection);
 		ServerUtil.stopServer();
 		deleteConfiguration();
+		SharedServerKey.install();
 	}
 
 	/**

@@ -33,16 +33,33 @@ import org.eclipse.emf.emfstore.server.auth.ESPasswordHashGenerator;
  */
 public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 
+	/** The number of rounds of new hashes: OWASP's recommendation for PBKDF2 with HMAC-SHA512. */
+	protected static final int DEFAULT_ROUNDS = 210000;
+
 	private static final String PREFIX = "pbkdf2-sha512$"; //$NON-NLS-1$
 	private static final String FUNCTION = "PBKDF2WithHmacSHA512"; //$NON-NLS-1$
-	/* OWASP's recommendation for PBKDF2 with HMAC-SHA512 */
-	private static final int ROUNDS = 210000;
 	/* a stored hash must not make a login take minutes */
 	private static final int MAX_ROUNDS = 10000000;
 	private static final int HASH_BITS = 512;
 	private static final int SALT_BYTES = 16;
 	private static final Pattern LEGACY_HASH = Pattern.compile("[0-9a-f]{128}"); //$NON-NLS-1$
 	private static final SecureRandom RANDOM = new SecureRandom();
+
+	private final int rounds;
+
+	/** Hashes with the recommended number of rounds. */
+	public DefaultESPasswordHashGenerator() {
+		this(DEFAULT_ROUNDS);
+	}
+
+	/**
+	 * For tests, which log in all the time and don't need strong hashes.
+	 *
+	 * @param rounds the number of rounds of new hashes
+	 */
+	protected DefaultESPasswordHashGenerator(int rounds) {
+		this.rounds = rounds;
+	}
 
 	/**
 	 * {@inheritDoc}
@@ -52,7 +69,7 @@ public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 	public ESHashAndSalt hashPassword(String password) {
 		final String salt = generateSalt();
 		return org.eclipse.emf.emfstore.server.auth.ESHashAndSalt.create(
-			PREFIX + ROUNDS + '$' + derive(password, salt, ROUNDS), salt);
+			PREFIX + rounds + '$' + derive(password, salt, rounds), salt);
 	}
 
 	/**
@@ -66,8 +83,8 @@ public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 		return Base64.getEncoder().encodeToString(salt);
 	}
 
-	private static String derive(String password, String salt, int rounds) {
-		final PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt.getBytes(StandardCharsets.UTF_8), rounds,
+	private static String derive(String password, String salt, int iterations) {
+		final PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt.getBytes(StandardCharsets.UTF_8), iterations,
 			HASH_BITS);
 		try {
 			return Base64.getEncoder()
@@ -105,8 +122,8 @@ public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 		if (!hash.startsWith(PREFIX)) {
 			return areEqual(hash, createLegacyHash(password, salt));
 		}
-		final int rounds = getRounds(hash);
-		return rounds > 0 && areEqual(hash, PREFIX + rounds + '$' + derive(password, salt, rounds));
+		final int hashRounds = getRounds(hash);
+		return hashRounds > 0 && areEqual(hash, PREFIX + hashRounds + '$' + derive(password, salt, hashRounds));
 	}
 
 	/* takes the same time wherever the difference is */
@@ -120,8 +137,8 @@ public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 			return -1;
 		}
 		try {
-			final int rounds = Integer.parseInt(hash.substring(PREFIX.length(), end));
-			return rounds > MAX_ROUNDS ? -1 : rounds;
+			final int result = Integer.parseInt(hash.substring(PREFIX.length(), end));
+			return result > MAX_ROUNDS ? -1 : result;
 		} catch (final NumberFormatException ex) {
 			return -1;
 		}
@@ -134,7 +151,7 @@ public class DefaultESPasswordHashGenerator implements ESPasswordHashGenerator {
 	 */
 	@Override
 	public boolean needsRehash(String hash) {
-		return !hash.startsWith(PREFIX) || getRounds(hash) < ROUNDS;
+		return !hash.startsWith(PREFIX) || getRounds(hash) < rounds;
 	}
 
 	/**

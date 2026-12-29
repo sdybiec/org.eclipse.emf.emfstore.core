@@ -16,6 +16,8 @@
 		<maven-checkstyle-version>3.6.0</maven-checkstyle-version>
 		<checkstyle-version>14.5.0</checkstyle-version>
 		<jacoco-version>0.8.14</jacoco-version>
+		<!-- coverage makes the tests about 15 % slower: ask for it with -Djacoco.skip=false -->
+		<jacoco.skip>true</jacoco.skip>
 		<javadoc-version>2.10.4</javadoc-version>
 		<javadoc-title>EMFStore 2.11.2 API</javadoc-title>
 		<emfstore-version>2.11.2-SNAPSHOT</emfstore-version>

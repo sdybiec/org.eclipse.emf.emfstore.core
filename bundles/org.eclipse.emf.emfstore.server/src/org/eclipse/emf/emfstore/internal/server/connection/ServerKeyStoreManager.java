@@ -77,8 +77,25 @@ public final class ServerKeyStoreManager {
 	private static final String LOCALHOST = "localhost"; //$NON-NLS-1$
 	private static final Pattern ADDRESS = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:]+"); //$NON-NLS-1$
 
+	/** Creates the key store of a new server. */
+	@FunctionalInterface
+	public interface KeyCreator {
+
+		/**
+		 * Creates a key store with a key and its certificate.
+		 *
+		 * @param keyStore the file, which doesn't exist yet
+		 * @param password the password of the key store and the key
+		 * @param alias the name of the key
+		 * @throws IOException if that fails
+		 */
+		void create(File keyStore, String password, String alias) throws IOException;
+	}
+
 	private static ServerKeyStoreManager instance;
 	private volatile KeyStore keyStore;
+	private KeyCreator keyCreator = (file, password, alias) -> runKeyTool(file, password, alias,
+		Collections.emptyList(), true);
 
 	private ServerKeyStoreManager() {
 	}
@@ -294,7 +311,7 @@ public final class ServerKeyStoreManager {
 			Files.createDirectories(file.toPath().toAbsolutePath().getParent());
 			// first the password, so that a failure in between cannot leave a key nobody can open
 			ServerConfiguration.store(configuration);
-			runKeyTool(file, password, CREATED_ALIAS, Collections.emptyList(), true);
+			keyCreator.create(file, password, CREATED_ALIAS);
 			FileUtil.restrictToOwner(file);
 			unloadKeyStore();
 			final Certificate certificate = getKeyStore().getCertificate(CREATED_ALIAS);
@@ -306,6 +323,19 @@ public final class ServerKeyStoreManager {
 		} catch (final GeneralSecurityException ex) {
 			throw new ServerKeyStoreException(ex);
 		}
+	}
+
+	/**
+	 * Replaces how the key of a new server is created. For tests, which start many new servers: creating a key takes
+	 * most of the time of such a start.
+	 *
+	 * @param newCreator the new way
+	 * @return the previous way
+	 */
+	public KeyCreator setKeyCreator(KeyCreator newCreator) {
+		final KeyCreator previous = keyCreator;
+		keyCreator = newCreator;
+		return previous;
 	}
 
 	/* The JDK has no public API to make a certificate, but every Java runtime has the keytool. */

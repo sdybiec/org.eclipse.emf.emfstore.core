@@ -10,6 +10,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.client.test.torture;
 
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.File;
@@ -153,8 +154,8 @@ public class TortureTest extends ESTestWithSharedProject {
 	private int referenceDifferences;
 	/** The result of the last sync performed without a fault. */
 	private ESSyncResult lastSync;
-	// more than the writes and renames of any step in the fixed crash tests
-	private static final int CRASH_POINTS = 40;
+	/** The number of points at which the last step that crashed can be stopped. */
+	private int crashPoints;
 
 	// whether a client restarted during this test, leaving the base class's objects from before the restart
 	private boolean restarted;
@@ -659,15 +660,21 @@ public class TortureTest extends ESTestWithSharedProject {
 	}
 
 	private void assertScriptPasses(int clients, Action... script) throws Exception {
-		final Action last = script[script.length - 1];
-		// a script ending in a crash is run once for each point the crash can stop the step's saves at
-		final int crashes = last.crash < 0 ? 1 : CRASH_POINTS;
+		// a script with a crash is run once for each point the crash can stop that step's saves at
+		int crashing = -1;
+		for (int step = 0; step < script.length; step++) {
+			if (script[step].crash >= 0) {
+				assertTrue("one crash at most", crashing < 0); //$NON-NLS-1$
+				crashing = step;
+			}
+		}
 		try {
 			createUsers(clients);
-			for (int crash = 0; crash < crashes; crash++) {
+			crashPoints = 1;
+			for (int crash = 0; crash < crashPoints; crash++) {
 				final List<Action> run = new ArrayList<Action>(java.util.Arrays.asList(script));
-				if (last.crash >= 0) {
-					run.set(run.size() - 1, last.withCrash(crash));
+				if (crashing >= 0) {
+					run.set(crashing, script[crashing].withCrash(crash));
 				}
 				final Failure failure = run(null, 0, run, new ArrayList<Action>());
 				if (failure != null) {
@@ -1357,7 +1364,8 @@ public class TortureTest extends ESTestWithSharedProject {
 			watch.uninstall();
 		}
 		watch.snapshot();
-		final int point = action.crash % watch.states.size();
+		crashPoints = watch.states.size();
+		final int point = action.crash % crashPoints;
 		if (Boolean.getBoolean(PREFIX + "trace")) { //$NON-NLS-1$
 			System.out.println("CRASH " + action + ": files as after write " + point + " of " //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 				+ (watch.states.size() - 1) + "; files changed by each write: " + watch.changes()); //$NON-NLS-1$

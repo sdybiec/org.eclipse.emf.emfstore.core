@@ -25,5 +25,11 @@
             providerClass="org.eclipse.emf.emfstore.client.test.common.config.ServerLocationProvider">
       </LocationProvider>
    </extension>
+   <extension
+         point="org.eclipse.emf.emfstore.server.accessControl">
+      <passwordHashGenerator
+            passwordHashGeneratorClass="org.eclipse.emf.emfstore.client.test.common.config.FastPasswordHashGenerator">
+      </passwordHashGenerator>
+   </extension>
 
 </plugin>
