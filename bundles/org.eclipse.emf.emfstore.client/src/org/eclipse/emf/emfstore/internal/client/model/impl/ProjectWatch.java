@@ -229,6 +229,21 @@ final class ProjectWatch implements ESProjectWatch {
 		}
 	}
 
+	/*
+	 * The roles in a project go before its deletion is announced, so the server may refuse the question for a project that
+	 * is being deleted. The stream then still brings the event. If only the right is gone, the server ends the stream.
+	 */
+	private boolean askUnlessRefused(SessionId session) throws ESException {
+		try {
+			ask(session);
+			return true;
+		} catch (final UnknownSessionException | SessionTimedOutException ex) {
+			throw ex;
+		} catch (final ESAccessDeniedException ex) {
+			return false;
+		}
+	}
+
 	/* returns whether the connection lasted */
 	private boolean listen(SessionId session) throws ESException, IOException {
 		boolean lasted = false;
@@ -241,7 +256,7 @@ final class ProjectWatch implements ESProjectWatch {
 				stream = opened;
 				connected = true;
 			}
-			ask(session);
+			final boolean refused = !askUnlessRefused(session);
 			boolean first = true;
 			for (ProjectEventStream.Event event = opened.next(); event != null; event = opened.next()) {
 				// the first sign of life comes at once
@@ -256,7 +271,9 @@ final class ProjectWatch implements ESProjectWatch {
 				if (isClosed()) {
 					return lasted;
 				}
-				project.contact();
+				if (!refused) {
+					project.contact();
+				}
 				askIfDue();
 			}
 			return lasted;

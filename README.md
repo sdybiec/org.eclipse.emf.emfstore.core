@@ -77,7 +77,9 @@ project.shareProject(session, new NullProgressMonitor());
 project.sync(new ESSyncOptions(), new NullProgressMonitor());
 ```
 
-The bundle `org.eclipse.emf.emfstore.example.helloworld` is a complete example.
+The bundle `org.eclipse.emf.emfstore.example.helloworld` is a complete example. The bundle
+[`org.eclipse.emf.emfstore.example.website`](bundles/org.eclipse.emf.emfstore.example.website/README.md) shows a web site that
+follows a project.
 
 ## Build
 

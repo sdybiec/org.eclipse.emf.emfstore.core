@@ -132,6 +132,53 @@ small numbers say little. Run it with:
 ./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=ReplicaPerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=100000 -Demfstore.perf.repetitions=9 -Demfstore.perf.twoCopies=true -Xmx3g"
 ```
 
+## A web site on a read-only copy
+
+The [example web site](../../bundles/org.eclipse.emf.emfstore.example.website/README.md) shows how much of this reaches a reader.
+`WebSitePerformanceTest` opens 1,000 pages at once: 40% the home page, 25% a league, 25% a player and 10% one of eight searches.
+Every three seconds the author commits, with 10 players that win and 10 fans that change, and each open page asks for itself again.
+A fifth of the readers go to another page in between.
+
+Time from the end of the commit until an open page shows it, measured on December 29, 2026:
+
+| Network between the site and the main server | 1,000 players: median | 95% | 20,000 players: median | 95% |
+|---|---|---|---|---|
+| No delay | 1.1 s | 1.2 s | 1.0 s | 1.1 s |
+| 25 ms each way, 1 MB/s | 1.2 s | 1.2 s | 1.1 s | 1.3 s |
+| 100 ms each way, 128 KB/s | 1.6 s | 1.8 s | 1.5 s | 1.6 s |
+
+- **One second of that is waiting on purpose:** a copy collects changes for a second before it updates. For less, use
+  `setCollectMs`.
+- **The main server sends about 2 KB per commit,** however many readers there are.
+
+What the [view cache](../../docs/features.md#keeping-finished-views) saves, without network delay:
+
+| | 1,000 players | 20,000 players |
+|---|---|---|
+| Requests answered without computing the page | 76% | 57% |
+| The same if no finished page is kept, because readers who ask at the same time still share one | 30% | 41% |
+| Requests answered with "304 Not Modified" | 64% | 84% |
+| Memory for finished pages | 0.6 MB | 2.4 MB |
+
+The share is lower with more players because the readers then look at more different pages. CPU time says little for small
+models: a page takes less time to compute than to send. The cache matters for pages that look at many elements.
+
+**Ask the cache outside a read of the model.** With 20,000 players, a first version of the site asked within one. Then readers don't
+share what is being computed, and after each commit many threads sorted all players at once:
+
+| 20,000 players, no network delay | Within a read | Outside |
+|---|---|---|
+| Time until 95% of the pages show a commit | 2.4 s | 1.2 s |
+| CPU time per commit | 6.6 s | 2.5 s |
+| CPU time per commit if no finished page is kept | 48.8 s | 3.1 s |
+
+The CPU time includes the main server, the author and the 1,000 readers, which all ran in one process on four cores. The network
+to the readers had no delay. Each number is from one run with 5 commits after a warm-up. Run it with:
+
+```bash
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=WebSitePerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=20000 -Demfstore.perf.repetitions=5 -Demfstore.perf.readers=1000 -Xmx3g"
+```
+
 ## Run it yourself
 
 You need Java 21, Python 3, Git, `xvfb-run`, 3 GB of disk and access to Maven Central and download.eclipse.org.
