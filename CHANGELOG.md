@@ -1,5 +1,9 @@
 # Change log
 
+## 2.11.1
+
+Nothing yet.
+
 ## 2.11.0 (2026-12-29)
 
 ### Added
