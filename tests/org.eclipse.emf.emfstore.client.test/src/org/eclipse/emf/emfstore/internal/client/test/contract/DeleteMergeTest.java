@@ -12,7 +12,6 @@ package org.eclipse.emf.emfstore.internal.client.test.contract;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assume.assumeFalse;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -371,14 +370,8 @@ public class DeleteMergeTest extends ESTestWithTwoClients {
 		merge();
 	}
 
-	/**
-	 * The merge by operation leaves the element that was added inside without an id here, and the server refuses the
-	 * commit.
-	 */
 	@Test
 	public void bothDeleteAfterOneAddedInsideAndUndid() throws ESException {
-		assumeFalse("Known failure of the merge by operation", //$NON-NLS-1$
-			mode == MergeMode.OPERATIONS && policy == ConflictPolicy.THEIRS_WIN && deleterFirst);
 		delete(alice(), a);
 		execute(bob(), () -> his(a).getContainedElements().add(element("inside"))); //$NON-NLS-1$
 		execute(bob(), () -> EcoreUtil.delete(his(a), true));
