@@ -333,9 +333,12 @@ To get space, delete old backups or move them to another disk, purge the trash, 
 
 When a new version of your application changes its metamodel, the projects on the server have to be upgraded too. EMFStore
 doesn't do that itself. It calls a migrator, which your application adds to the server as a bundle (extension point
-`org.eclipse.emf.emfstore.migration.migrator`), or one of the two that come with EMFStore: the one for
-[Cambium](features.md#upgrading-models-with-cambium), or the older one for Edapt. Install exactly one. A server without one
-only reports that it is missing.
+`org.eclipse.emf.emfstore.migration.migrator`), or the one for [Cambium](features.md#upgrading-models-with-cambium) that comes
+with EMFStore. Install exactly one. A server without one only reports that it is missing.
+
+**If you used Edapt:** its migrator was removed in 2.13. Use it one last time with 2.12, as described here, to bring all projects
+to the latest version of your metamodel. Then install 2.13 and describe later changes of the metamodel with Cambium, starting from
+that version.
 
 1. Let users commit their changes, if they can. The migration doesn't touch the copies on their machines. With the migrator
    for Cambium in the application, clients [upgrade them](features.md#upgrading-models-with-cambium) when they open the

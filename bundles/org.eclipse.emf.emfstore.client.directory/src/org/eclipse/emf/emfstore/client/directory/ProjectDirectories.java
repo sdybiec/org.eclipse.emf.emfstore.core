@@ -18,13 +18,15 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.common.model.ESModelElementId;
+import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 
 /**
  * The folder API: reads and changes a project's folder tree.
@@ -333,6 +335,70 @@ public final class ProjectDirectories {
 		}).intValue();
 	}
 
+	/**
+	 * Renames entries whose names clash within a directory, but only those that uncommitted local changes added, renamed
+	 * or moved. An entry that others have too keeps its name, so this can't conflict with a repair by another client. Among
+	 * several local entries the one with the lowest model element id keeps the name if it is free. EMFStore calls this after
+	 * an update that is not part of a sync.
+	 *
+	 * @param project the project
+	 * @return the number of entries renamed
+	 * @since 2.13
+	 */
+	public static int renameUncommitted(final ESLocalProject project) {
+		final int needed = RunESCommand.runReadOnly(new Callable<Integer>() {
+			public Integer call() {
+				return Integer.valueOf(renameUncommitted(project, false));
+			}
+		}).intValue();
+		if (needed == 0) {
+			return 0;
+		}
+		return RunESCommand.runWithResult(new Callable<Integer>() {
+			public Integer call() {
+				return Integer.valueOf(renameUncommitted(project, true));
+			}
+		}).intValue();
+	}
+
+	private static int renameUncommitted(ESLocalProject project, boolean apply) {
+		if (repairAllNames(project, null, false) == 0) {
+			return 0;
+		}
+		// this copies the project, but clashes are rare
+		final ESObjectContainer<ESModelElementId> committed = project.getCommittedState();
+		final Set<String> placed = new HashSet<String>();
+		for (final EObject element : project.getAllModelElements()) {
+			if (element instanceof Node && isPlacedLocally(project, (Node) element, committed)) {
+				placed.add(idOf(project, element));
+			}
+		}
+		return repairAllNames(project, placed, apply);
+	}
+
+	/** @return whether the entry is new, or has another name or directory than in the last version */
+	private static boolean isPlacedLocally(ESLocalProject project, Node node,
+		ESObjectContainer<ESModelElementId> committed) {
+		final Node before = (Node) committed.getModelElement(project.getModelElementId(node));
+		if (before == null || !Objects.equals(before.getName(), node.getName())) {
+			return true;
+		}
+		final ESModelElementId parentBefore = before.getParent() == null ? null
+			: committed.getModelElementId(before.getParent());
+		final ESModelElementId parent = node.getParent() == null ? null : project.getModelElementId(node.getParent());
+		return !Objects.equals(parentBefore, parent);
+	}
+
+	private static int repairAllNames(ESLocalProject project, Set<String> movable, boolean apply) {
+		int changes = 0;
+		for (final EObject element : new ArrayList<EObject>(project.getModelElements())) {
+			if (element instanceof ProjectDirectory) {
+				changes += repairNames(project, (Directory) element, movable, apply);
+			}
+		}
+		return changes;
+	}
+
 	static int repairTree(ESLocalProject project, boolean apply) {
 		final List<ProjectDirectory> roots = new ArrayList<ProjectDirectory>();
 		// a merge puts an entry moved into a directory that another user deleted at the project's top level
@@ -366,10 +432,11 @@ public final class ProjectDirectories {
 		if (!apply && changes > 0) {
 			return changes;
 		}
-		return changes + repairNames(project, root, apply);
+		return changes + repairNames(project, root, null, apply);
 	}
 
-	private static int repairNames(ESLocalProject project, Directory directory, boolean apply) {
+	/** @param movable the ids of the entries that may be renamed, or {@code null} for all */
+	private static int repairNames(ESLocalProject project, Directory directory, Set<String> movable, boolean apply) {
 		int changes = 0;
 		final Map<String, List<Node>> byName = new LinkedHashMap<String, List<Node>>();
 		final Set<String> taken = new HashSet<String>();
@@ -391,7 +458,7 @@ public final class ProjectDirectories {
 				continue;
 			}
 			sortById(project, sameName);
-			for (final Node clash : sameName.subList(1, sameName.size())) {
+			for (final Node clash : toRename(project, sameName, movable)) {
 				changes++;
 				if (apply) {
 					final String free = freeName(entry.getKey(), taken);
@@ -402,10 +469,23 @@ public final class ProjectDirectories {
 		}
 		for (final Node child : new ArrayList<Node>(directory.getChildren())) {
 			if (child instanceof Directory) {
-				changes += repairNames(project, (Directory) child, apply);
+				changes += repairNames(project, (Directory) child, movable, apply);
 			}
 		}
 		return changes;
+	}
+
+	private static List<Node> toRename(ESLocalProject project, List<Node> sameName, Set<String> movable) {
+		if (movable == null) {
+			return sameName.subList(1, sameName.size());
+		}
+		final List<Node> result = new ArrayList<Node>();
+		for (final Node node : sameName) {
+			if (movable.contains(idOf(project, node))) {
+				result.add(node);
+			}
+		}
+		return result.size() == sameName.size() ? result.subList(1, result.size()) : result;
 	}
 
 	private static String freeName(String name, Set<String> taken) {

@@ -20,6 +20,7 @@ import org.eclipse.emf.emfstore.internal.client.test.contract.DeleteMergeTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.DuplicateKeyTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.FeatureMapSyncTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.SlotMergeUpdateTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.TwoWayReferenceOrderTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.UndoDeleteTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncByOperationContractTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncContractTest;
@@ -75,6 +76,7 @@ import org.junit.runners.Suite;
 	SlotMergeUpdateTest.class,
 	DuplicateKeyTest.class,
 	FeatureMapSyncTest.class,
+	TwoWayReferenceOrderTest.class,
 	UndoDeleteTest.class,
 	DeleteMergeTest.class,
 	SlotMergeRandomTest.class,

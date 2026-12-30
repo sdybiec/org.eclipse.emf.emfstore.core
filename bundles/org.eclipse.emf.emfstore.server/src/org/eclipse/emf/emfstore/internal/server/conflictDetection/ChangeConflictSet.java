@@ -12,16 +12,25 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.internal.server.conflictDetection;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.FeatureMapUtil;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 import org.eclipse.emf.emfstore.internal.common.api.APIDelegate;
+import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectStateImpl;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.impl.api.ESConflictSetImpl;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
@@ -45,6 +54,7 @@ public class ChangeConflictSet implements APIDelegate<ESConflictSet> {
 	private final List<AbstractChangePackage> leftChanges;
 	private final List<AbstractChangePackage> rightChanges;
 	private Supplier<Project> remoteStateSource;
+	private Function<String, EObject> remoteElements;
 	private ESObjectContainer<ESModelElementId> remoteState;
 
 	/**
@@ -152,6 +162,52 @@ public class ChangeConflictSet implements APIDelegate<ESConflictSet> {
 	public void setRemoteState(Supplier<Project> source) {
 		remoteStateSource = source;
 		remoteState = null;
+	}
+
+	/**
+	 * Sets how to find single elements in their remote state faster than through a copy of the whole project.
+	 *
+	 * @param source finds an element by its id, or returns {@code null} if the server does not have it. The elements it
+	 *            refers to need no values.
+	 */
+	public void setRemoteElements(Function<String, EObject> source) {
+		remoteElements = source;
+	}
+
+	/**
+	 * Returns the remote value of a feature.
+	 *
+	 * @param id the element
+	 * @param feature the feature
+	 * @return the value, with ids for the elements of the project
+	 */
+	public synchronized Object getRemoteValue(ESModelElementId id, EStructuralFeature feature) {
+		if (FeatureMapUtil.isFeatureMap(feature)) {
+			throw new IllegalArgumentException(feature.getName() + " is a feature map; use getRemoteState instead"); //$NON-NLS-1$
+		}
+		final EObject element = remoteElements != null && remoteState == null ? remoteElements.apply(id.getId())
+			: getRemoteState().getModelElement(id);
+		if (element == null) {
+			return null;
+		}
+		final Object value = element.eGet(feature);
+		if (!(feature instanceof EReference)) {
+			return feature.isMany() ? new ArrayList<Object>((Collection<?>) value) : value;
+		}
+		if (!feature.isMany()) {
+			return toIdIfInProject((EObject) value);
+		}
+		final List<Object> result = new ArrayList<Object>();
+		for (final Object target : (Collection<?>) value) {
+			result.add(toIdIfInProject((EObject) target));
+		}
+		return result;
+	}
+
+	private static Object toIdIfInProject(EObject target) {
+		final Project project = target == null ? null : ModelUtil.getProject(target);
+		final ModelElementId id = project == null ? null : project.getModelElementId(target);
+		return id == null ? target : id.toAPI();
 	}
 
 	/**

@@ -13,6 +13,7 @@ package org.eclipse.emf.emfstore.internal.server.impl.api;
 
 import java.util.Set;
 
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
@@ -77,5 +78,14 @@ public class ESConflictSetImpl implements ESConflictSet, InternalAPIDelegator<ES
 	 */
 	public ESObjectContainer<ESModelElementId> getRemoteState() {
 		return toInternalAPI().getRemoteState();
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.ESConflictSet#getRemoteValue(ESModelElementId, EStructuralFeature)
+	 */
+	public Object getRemoteValue(ESModelElementId element, EStructuralFeature feature) {
+		return toInternalAPI().getRemoteValue(element, feature);
 	}
 }

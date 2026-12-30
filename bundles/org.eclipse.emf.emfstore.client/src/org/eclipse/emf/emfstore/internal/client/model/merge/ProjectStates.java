@@ -67,10 +67,24 @@ public final class ProjectStates {
 	 * @param incomingChanges the changes of others
 	 * @return makes the copy when it is asked for it the first time
 	 */
+	public static Supplier<Project> remote(Project project, AbstractChangePackage localChanges,
+		List<AbstractChangePackage> incomingChanges) {
+		return remote(project, localChanges, incomingChanges, null);
+	}
+
+	/**
+	 * Provides a copy of a project with changes of others instead of the local changes. The copy is only made once.
+	 *
+	 * @param project the project
+	 * @param localChanges its local changes
+	 * @param incomingChanges the changes of others
+	 * @param known the copy if there is one already, or <code>null</code>
+	 * @return makes the copy when it is asked for it the first time
+	 */
 	public static Supplier<Project> remote(final Project project, final AbstractChangePackage localChanges,
-		final List<AbstractChangePackage> incomingChanges) {
+		final List<AbstractChangePackage> incomingChanges, final Project known) {
 		return new Supplier<Project>() {
-			private Project remote;
+			private Project remote = known;
 
 			public Project get() {
 				if (remote == null) {

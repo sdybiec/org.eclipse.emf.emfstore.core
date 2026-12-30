@@ -66,6 +66,7 @@ import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.emf.emfstore.test.model.TestElement;
+import org.eclipse.emf.emfstore.test.model.TestmodelPackage;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -175,6 +176,59 @@ public class ApplicationApiTest extends ESTestWithTwoClients {
 
 		assertEquals(Arrays.asList("name", "alice's or bob's"), seen); //$NON-NLS-1$ //$NON-NLS-2$
 		assertEquals("alice's", a.getName()); //$NON-NLS-1$
+	}
+
+	@Test
+	public void aConflictGivesSingleRemoteValues() throws ESException {
+		final TestElement a = shared("A"); //$NON-NLS-1$
+		final TestElement b = shared("B"); //$NON-NLS-1$
+		// enough elements for a partial copy
+		for (int i = 0; i < 60; i++) {
+			alice().addElement("other" + i); //$NON-NLS-1$
+		}
+		alice().commit();
+		bob().update();
+		final TestElement bobsA = bob().find(a, alice());
+		final TestElement bobsB = bob().find(b, alice());
+		bob().rename(bobsA, "bob's"); //$NON-NLS-1$
+		bob().edit(new Callable<Void>() {
+			public Void call() {
+				bobsA.setReference(bobsB);
+				bobsA.getReferences().add(bobsB);
+				bobsA.getStrings().add("text"); //$NON-NLS-1$
+				return null;
+			}
+		});
+		bob().commit();
+		alice().rename(a, "alice's"); //$NON-NLS-1$
+		final ESModelElementId other = id(alice().addElement("new")); //$NON-NLS-1$
+
+		final ESConflictSet conflicts = conflictsOnUpdate();
+
+		final ESModelElementId id = id(a);
+		final TestmodelPackage features = TestmodelPackage.eINSTANCE;
+		assertEquals("bob's", conflicts.getRemoteValue(id, features.getTestElement_Name())); //$NON-NLS-1$
+		assertEquals(id(b), conflicts.getRemoteValue(id, features.getTestElement_Reference()));
+		assertEquals(Arrays.asList(id(b)), conflicts.getRemoteValue(id, features.getTestElement_References()));
+		assertEquals(Arrays.asList("text"), conflicts.getRemoteValue(id, features.getTestElement_Strings())); //$NON-NLS-1$
+		// not part of any change, so it takes a complete copy
+		assertNull(conflicts.getRemoteValue(other, features.getTestElement_Name()));
+		assertEquals("B", conflicts.getRemoteValue(id(b), features.getTestElement_Name())); //$NON-NLS-1$
+		try {
+			conflicts.getRemoteValue(id, features.getTestElement_FeatureMapEntries());
+			fail("A feature map has no single value"); //$NON-NLS-1$
+		} catch (final IllegalArgumentException ex) {
+			assertNotNull(ex.getMessage());
+		}
+	}
+
+	private ESConflictSet conflictsOnUpdate() throws ESException {
+		try {
+			project().update(new NullProgressMonitor());
+		} catch (final ESConflictException ex) {
+			return ex.getConflicts();
+		}
+		throw new AssertionError("The conflict was not reported"); //$NON-NLS-1$
 	}
 
 	@Test

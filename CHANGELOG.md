@@ -1,9 +1,29 @@
 # Change log
 
-## 2.12.1 (not released yet)
+## 2.13.0 (not released yet)
+
+### Added
+
+- `ESConflictSet.getRemoteValue` gives the server's value of one feature in a conflict without copying the project, which
+  `getRemoteState` does.
+- An `ESAfterUpdateObserver` can repair the model after an update that isn't part of a sync.
+
+### Changed
+
+- An update with local changes no longer copies the whole project to find the conflicts. It copies the elements that the
+  changes involve. In a project of 30,000 elements, finding one conflict and reading the server's value takes 11 ms instead
+  of 153 ms.
+
+### Removed
+
+- The migrator for Edapt (`org.eclipse.emf.emfstore.migration.edapt.feature`). Use Cambium to upgrade stored models. If you have data
+  that needs an upgrade with Edapt, do that with 2.12 first, see
+  [Upgrading stored models](docs/administration.md#upgrading-stored-models).
 
 ### Fixed
 
+- Project folders: if two users give the same name, `update()` now renames the entry of the user who updates, as `sync()` did
+  already. Before, both entries kept the name until the next sync.
 - The merge by operation (`emfstore.merge=operations`) keeps a deletion that was undone together with its undo. Rejecting
   such a deletion in a conflict used to leave the added back element, and the server could refuse the next commit. The
   default merge by property isn't affected.

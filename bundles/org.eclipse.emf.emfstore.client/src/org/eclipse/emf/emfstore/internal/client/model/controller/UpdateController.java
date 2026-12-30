@@ -19,11 +19,14 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
+import org.eclipse.emf.emfstore.client.observer.ESAfterUpdateObserver;
 import org.eclipse.emf.emfstore.client.observer.ESUpdateObserver;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.common.UnknownEMFStoreWorkloadCommand;
@@ -38,6 +41,7 @@ import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -70,6 +74,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 	private final VersionSpec version;
 	private final ESUpdateCallback callback;
 	private KeyCheck keyCheck;
+	private boolean isApplied;
 
 	/**
 	 * Constructor.
@@ -266,6 +271,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 			ownCheck.report(getProgressMonitor());
 		}
 
+		isApplied = true;
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Update completed", getProjectSpace(), version.getBranch(), //$NON-NLS-1$
 			getUsersession());
 		return getProjectSpace().getBaseVersion();
@@ -306,9 +312,14 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 			return null;
 		}
 		final Supplier<Project> remoteState = ProjectStates.remote(getProjectSpace().getProject(), localChanges,
-			incomingChanges);
+			incomingChanges, merge.getRemote());
 		ChangeConflictSet conflicts = merge.merge(idToEObjectMapping);
 		while (conflicts != null) {
+			conflicts.setRemoteElements(new Function<String, EObject>() {
+				public EObject apply(String id) {
+					return merge.getRemoteElement(id, remoteState);
+				}
+			});
 			resolve(conflicts, remoteState);
 			if (!merge.takeChoices()) {
 				throw new ChangeConflictException(Messages.UpdateController_UnresolvedConflicts, conflicts);
@@ -531,11 +542,28 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 	 */
 	@Override
 	public PrimaryVersionSpec execute() throws ESException {
+		final PrimaryVersionSpec result;
 		getProjectSpace().serverActionStarted();
 		try {
-			return super.execute();
+			result = super.execute();
 		} finally {
 			getProjectSpace().serverActionEnded();
+		}
+		// a sync, which sets the check, has its own notification
+		if (isApplied && keyCheck == null && getProjectSpace().isDirty()) {
+			notifyAfterUpdate();
+		}
+		return result;
+	}
+
+	/** Lets {@link ESAfterUpdateObserver}s repair what the local changes brought into the merged model. */
+	private void notifyAfterUpdate() {
+		UndoHistory.enterServerCall();
+		try {
+			ESWorkspaceProviderImpl.getObserverBus().notify(ESAfterUpdateObserver.class)
+				.afterUpdate(getProjectSpace().toAPI(), getProgressMonitor());
+		} finally {
+			UndoHistory.exitServerCall();
 		}
 	}
 }

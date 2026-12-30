@@ -14,6 +14,7 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.directory.ProjectDirectories;
 import org.eclipse.emf.emfstore.client.directory.PrototypeMigration;
+import org.eclipse.emf.emfstore.client.observer.ESAfterUpdateObserver;
 import org.eclipse.emf.emfstore.client.observer.ESSyncObserver;
 
 /**
@@ -21,10 +22,16 @@ import org.eclipse.emf.emfstore.client.observer.ESSyncObserver;
  * committed once: see {@link PrototypeMigration#migrate(ESLocalProject)} and
  * {@link ProjectDirectories#repair(ESLocalProject)}. Registered through the {@code syncObserver} extension point.
  */
-public class DirectorySyncRepair implements ESSyncObserver {
+public class DirectorySyncRepair implements ESSyncObserver, ESAfterUpdateObserver {
 
 	public void beforeSyncCommit(ESLocalProject project, IProgressMonitor monitor) {
 		PrototypeMigration.migrate(project);
 		ProjectDirectories.repair(project);
+	}
+
+	/** {@inheritDoc} */
+	@Override
+	public void afterUpdate(ESLocalProject project, IProgressMonitor monitor) {
+		ProjectDirectories.renameUncommitted(project);
 	}
 }
