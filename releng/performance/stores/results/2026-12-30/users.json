@@ -1,0 +1,255 @@
+{
+ "settings": {
+  "stores": "1.9.0,fork,vellum",
+  "elements": 1000,
+  "trials": 5,
+  "warmup": 10,
+  "history": 100,
+  "delay": 0,
+  "bandwidth": 0,
+  "users": 10,
+  "rounds": 20,
+  "pause": 1000,
+  "heap": "2g",
+  "fsync": false
+ },
+ "trials": [
+  {
+   "store": "1.9.0",
+   "trial": 0,
+   "measured": {
+    "10 users": {
+     "millis": 963,
+     "p95": 5133,
+     "max": 17552,
+     "syncsPerSecond": 3.2229858183802924,
+     "retries": 855,
+     "roundTrips": 189.91,
+     "serverCpuMillis": 157.30000000000004,
+     "up": 131388.64,
+     "down": 178764.26
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 0,
+   "measured": {
+    "10 users": {
+     "millis": 36,
+     "p95": 83,
+     "max": 115,
+     "syncsPerSecond": 8.091832673144687,
+     "retries": 0,
+     "roundTrips": 5.215,
+     "serverCpuMillis": 32.25000000000001,
+     "up": 2178.65,
+     "down": 2945.945
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 0,
+   "measured": {
+    "10 users": {
+     "millis": 123,
+     "p95": 383,
+     "max": 527,
+     "syncsPerSecond": 7.588200375047753,
+     "retries": 0,
+     "roundTrips": 6.43,
+     "serverCpuMillis": 33.75,
+     "up": 4788.32,
+     "down": 4316.225
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 1,
+   "measured": {
+    "10 users": {
+     "millis": 139,
+     "p95": 511,
+     "max": 733,
+     "syncsPerSecond": 7.374980048423591,
+     "retries": 0,
+     "roundTrips": 6.505,
+     "serverCpuMillis": 37.45000000000001,
+     "up": 4839.975,
+     "down": 4354.31
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 1,
+   "measured": {
+    "10 users": {
+     "millis": 37,
+     "p95": 80,
+     "max": 340,
+     "syncsPerSecond": 7.988722737150207,
+     "retries": 0,
+     "roundTrips": 5.225,
+     "serverCpuMillis": 32.300000000000004,
+     "up": 2182.54,
+     "down": 2945.94
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "1.9.0",
+   "trial": 1,
+   "measured": {
+    "10 users": {
+     "millis": 825,
+     "p95": 6350,
+     "max": 14144,
+     "syncsPerSecond": 3.476668569716012,
+     "retries": 904,
+     "roundTrips": 197.225,
+     "serverCpuMillis": 154.65,
+     "up": 136844.28,
+     "down": 186631.385
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 2,
+   "measured": {
+    "10 users": {
+     "millis": 135,
+     "p95": 395,
+     "max": 543,
+     "syncsPerSecond": 7.416074452910319,
+     "retries": 0,
+     "roundTrips": 6.465,
+     "serverCpuMillis": 33.84999999999998,
+     "up": 4818.49,
+     "down": 4365.915
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 2,
+   "measured": {
+    "10 users": {
+     "millis": 44,
+     "p95": 104,
+     "max": 283,
+     "syncsPerSecond": 8.050175251359251,
+     "retries": 0,
+     "roundTrips": 5.33,
+     "serverCpuMillis": 36.35,
+     "up": 2207.81,
+     "down": 2968.23
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "1.9.0",
+   "trial": 2,
+   "failed": "u5: SERVER_UNREACHABLE, see stores-mbp4z5ec/1.9.0-2/u5.log",
+   "measured": {},
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 3,
+   "measured": {
+    "10 users": {
+     "millis": 186,
+     "p95": 573,
+     "max": 751,
+     "syncsPerSecond": 7.152108803485038,
+     "retries": 0,
+     "roundTrips": 6.595,
+     "serverCpuMillis": 42.94999999999998,
+     "up": 4915.665,
+     "down": 4416.625
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 3,
+   "measured": {
+    "10 users": {
+     "millis": 44,
+     "p95": 99,
+     "max": 186,
+     "syncsPerSecond": 8.089514306645261,
+     "retries": 0,
+     "roundTrips": 5.275,
+     "serverCpuMillis": 34.55,
+     "up": 2194.645,
+     "down": 2957.615
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "1.9.0",
+   "trial": 3,
+   "failed": "u2: SERVER_UNREACHABLE, see stores-mbp4z5ec/1.9.0-3/u2.log",
+   "measured": {},
+   "orderDiffers": []
+  },
+  {
+   "store": "vellum",
+   "trial": 4,
+   "measured": {
+    "10 users": {
+     "millis": 41,
+     "p95": 113,
+     "max": 369,
+     "syncsPerSecond": 7.981256253635987,
+     "retries": 0,
+     "roundTrips": 5.39,
+     "serverCpuMillis": 38.449999999999996,
+     "up": 2228.06,
+     "down": 2985.835
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "fork",
+   "trial": 4,
+   "measured": {
+    "10 users": {
+     "millis": 121,
+     "p95": 357,
+     "max": 523,
+     "syncsPerSecond": 7.540069129189091,
+     "retries": 0,
+     "roundTrips": 6.46,
+     "serverCpuMillis": 33.400000000000034,
+     "up": 4809.365,
+     "down": 4323.92
+    }
+   },
+   "orderDiffers": []
+  },
+  {
+   "store": "1.9.0",
+   "trial": 4,
+   "failed": "u2: SERVER_UNREACHABLE, see stores-mbp4z5ec/1.9.0-4/u2.log",
+   "measured": {},
+   "orderDiffers": []
+  }
+ ]
+}
