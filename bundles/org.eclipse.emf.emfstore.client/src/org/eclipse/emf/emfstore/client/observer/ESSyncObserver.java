@@ -15,8 +15,7 @@ import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.common.ESObserver;
 
 /**
- * Observer notified during {@link ESLocalProject#sync sync}, while the sync holds the project's lease, and after a plain
- * update.
+ * Observer notified during {@link ESLocalProject#sync sync}, while the sync holds the project's lease.
  * <p>
  * {@link #beforeSyncCommit} runs after each update to head and before the commit. The project is then exactly at
  * the server's head and no other client can commit until the sync ends, so an observer can repair the merged
@@ -37,22 +36,4 @@ public interface ESSyncObserver extends ESObserver {
 	 * @param monitor the sync's progress monitor
 	 */
 	void beforeSyncCommit(ESLocalProject project, IProgressMonitor monitor);
-
-	/**
-	 * Called after an update that is not part of a sync, if it received changes and the project has uncommitted ones. By
-	 * default this does nothing.
-	 * <p>
-	 * Other clients may update and commit at the same time. So repair only what the uncommitted changes brought, which
-	 * {@link ESLocalProject#getUncommittedOperations(int)} tells: nobody else has these elements or values yet, so nobody
-	 * else can repair them differently. The repair becomes part of the uncommitted changes and is kept out of the undo
-	 * history.
-	 * </p>
-	 *
-	 * @param project the updated project
-	 * @param monitor the update's progress monitor
-	 * @since 2.13
-	 */
-	default void afterUpdate(ESLocalProject project, IProgressMonitor monitor) {
-		// a repair can wait for the next sync
-	}
 }

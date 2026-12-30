@@ -58,8 +58,8 @@ the latest version and nobody else can commit. This is the place to restore rule
 as unique names: one client makes the repair and the others receive it. A repair may run more than once, so it must not
 change a model that is already correct.
 
-*Since 2.13* the observer's `afterUpdate` runs after a plain `update()` that merged with uncommitted changes. No lease is held
-then, so it should only repair what the uncommitted changes brought. By default it does nothing.
+*Since 2.13* the observer can also implement `ESAfterUpdateObserver`. It is then called after a plain `update()` that received
+changes while there are uncommitted ones. No lease is held then, so it should only repair what the uncommitted changes brought.
 
 **Stopping the commit.** *Since 2.4.* An observer can't stop a sync, but an `ESCommitCheck` can. It runs after the repairs, if
 there is something to commit. This one refuses a commit while an element of the user has the key of another one:

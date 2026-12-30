@@ -6,8 +6,7 @@
 
 - `ESConflictSet.getRemoteValue` gives the server's value of one feature in a conflict without copying the project, which
   `getRemoteState` does.
-- `ESSyncObserver.afterUpdate` lets an observer repair the model after an update that isn't part of a sync. By default it does
-  nothing.
+- An `ESAfterUpdateObserver` can repair the model after an update that isn't part of a sync.
 
 ### Changed
 

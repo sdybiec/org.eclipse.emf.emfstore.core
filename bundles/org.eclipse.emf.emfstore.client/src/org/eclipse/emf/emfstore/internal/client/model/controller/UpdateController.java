@@ -26,7 +26,7 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
-import org.eclipse.emf.emfstore.client.observer.ESSyncObserver;
+import org.eclipse.emf.emfstore.client.observer.ESAfterUpdateObserver;
 import org.eclipse.emf.emfstore.client.observer.ESUpdateObserver;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.common.UnknownEMFStoreWorkloadCommand;
@@ -556,11 +556,11 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 		return result;
 	}
 
-	/** Lets {@link ESSyncObserver}s repair what the local changes brought into the merged model. */
+	/** Lets {@link ESAfterUpdateObserver}s repair what the local changes brought into the merged model. */
 	private void notifyAfterUpdate() {
 		UndoHistory.enterServerCall();
 		try {
-			ESWorkspaceProviderImpl.getObserverBus().notify(ESSyncObserver.class)
+			ESWorkspaceProviderImpl.getObserverBus().notify(ESAfterUpdateObserver.class)
 				.afterUpdate(getProjectSpace().toAPI(), getProgressMonitor());
 		} finally {
 			UndoHistory.exitServerCall();
