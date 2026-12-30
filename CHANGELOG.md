@@ -1,6 +1,6 @@
 # Change log
 
-## 2.11.2 (not released yet)
+## 2.11.2 (2026-12-30)
 
 ### Fixed
 
