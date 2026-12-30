@@ -245,6 +245,45 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 
 		remote[0].delete(session, new NullProgressMonitor());
 		Delete.allLocalProjects();
+		editLongList(record);
+	}
+
+	/**
+	 * Measures a hundred edits of a long list, each a command of its own as in an editor. The project may link to other
+	 * resources where EMFStore has that setting, because Bindery uses it so.
+	 */
+	private void editLongList(boolean record) throws Exception {
+		final ESLocalProject local = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("perf-list"); //$NON-NLS-1$
+		try {
+			ESLocalProject.class.getMethod("setLinksToOtherResourcesAllowed", boolean.class).invoke(local, true); //$NON-NLS-1$
+		} catch (final NoSuchMethodException ex) {
+			// 1.9.0 doesn't have the setting
+		}
+		final TestElement parent = TestmodelFactory.eINSTANCE.createTestElement();
+		final int length = intSetting("listLength", 10000); //$NON-NLS-1$
+		for (int i = 0; i < length; i++) {
+			parent.getContainedElements().add(TestmodelFactory.eINSTANCE.createTestElement());
+		}
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				local.getModelElements().add(parent);
+				return null;
+			}
+		});
+		measure("edit-list", record, new Callable<Void>() { //$NON-NLS-1$
+			public Void call() {
+				for (int i = 0; i < 100; i++) {
+					RunESCommand.run(new Callable<Void>() {
+						public Void call() {
+							parent.getContainedElements().move(random.nextInt(length), random.nextInt(length));
+							return null;
+						}
+					});
+				}
+				return null;
+			}
+		});
+		Delete.allLocalProjects();
 	}
 
 	/**
@@ -581,6 +620,8 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 				value = summary.bytesUp + summary.bytesDown;
 			} else if ("connections".equals(metric)) { //$NON-NLS-1$
 				value = summary.connections;
+			} else if ("allocatedBytes".equals(metric)) { //$NON-NLS-1$
+				value = summary.allocatedBytes;
 			} else {
 				throw new IllegalArgumentException("Unknown metric in " + key); //$NON-NLS-1$
 			}
