@@ -51,6 +51,9 @@ public class ReservationToConflictBucketCandidateMap {
 	private final ReservationSet reservationToConflictMap;
 	private final Set<ConflictBucketCandidate> conflictBucketCandidates;
 	private final Map<String, Integer> idToKeyHashCode;
+	/** The elements that the operations scanned so far have deleted, for each side. */
+	private final Set<String> deletedByMe = new LinkedHashSet<String>();
+	private final Set<String> deletedByThem = new LinkedHashSet<String>();
 	private final Map<AbstractOperation, ConflictBucketCandidate> operationToCandidate = new LinkedHashMap<AbstractOperation, ConflictBucketCandidate>();
 
 	private static ReservationSetModifier initCustomReservationSetModifier() {
@@ -209,7 +212,7 @@ public class ReservationToConflictBucketCandidateMap {
 		ModelElementIdToEObjectMapping idToEObjectMapping, boolean isMyOperation) {
 
 		ReservationSet reservationSet = extractReservationFromOperation(operation, new ReservationSet(),
-			idToEObjectMapping);
+			idToEObjectMapping, isMyOperation ? deletedByMe : deletedByThem);
 		reservationSet = addCustomReservations(operation, reservationSet, idToEObjectMapping);
 		final ConflictBucketCandidate conflictBucketCandidate = new ConflictBucketCandidate();
 		conflictBucketCandidates.add(conflictBucketCandidate);
@@ -224,12 +227,13 @@ public class ReservationToConflictBucketCandidateMap {
 	}
 
 	private ReservationSet extractReservationFromOperation(final AbstractOperation operation,
-		ReservationSet reservationSet, ModelElementIdToEObjectMapping idToEObjectMapping) {
+		ReservationSet reservationSet, ModelElementIdToEObjectMapping idToEObjectMapping,
+		Set<String> deleted) {
 
 		if (operation instanceof CompositeOperation) {
 			final CompositeOperation compositeOperation = (CompositeOperation) operation;
 			for (final AbstractOperation subOperation : compositeOperation.getSubOperations()) {
-				extractReservationFromOperation(subOperation, reservationSet, idToEObjectMapping);
+				extractReservationFromOperation(subOperation, reservationSet, idToEObjectMapping, deleted);
 			}
 			return reservationSet;
 		} else if (operation instanceof CreateDeleteOperation) {
@@ -240,8 +244,15 @@ public class ReservationToConflictBucketCandidateMap {
 				// handle containment tree
 				for (final ModelElementId modelElementId : createDeleteOperation.getEObjectToIdMap().values()) {
 					reservationSet.addFullReservation(modelElementId.getId());
+					deleted.add(modelElementId.getId());
 				}
 			} else {
+				// adding a deleted element back, as undo does, stands and falls with its deletion
+				for (final ModelElementId modelElementId : createDeleteOperation.getEObjectToIdMap().values()) {
+					if (deleted.contains(modelElementId.getId())) {
+						reservationSet.addFullReservation(modelElementId.getId());
+					}
+				}
 				// check for map entries
 				for (final EObject eObject : createDeleteOperation.getEObjectToIdMap().keySet()) {
 					if (!isMapEntry(eObject)) {
@@ -253,7 +264,7 @@ public class ReservationToConflictBucketCandidateMap {
 
 			// handle suboperations
 			for (final AbstractOperation subOperation : createDeleteOperation.getSubOperations()) {
-				extractReservationFromOperation(subOperation, reservationSet, idToEObjectMapping);
+				extractReservationFromOperation(subOperation, reservationSet, idToEObjectMapping, deleted);
 			}
 			return reservationSet;
 		} else if (operation instanceof FeatureOperation) {

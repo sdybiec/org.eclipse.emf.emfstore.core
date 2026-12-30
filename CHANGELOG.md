@@ -1,5 +1,13 @@
 # Change log
 
+## 2.12.1 (not released yet)
+
+### Fixed
+
+- The merge by operation (`emfstore.merge=operations`) keeps a deletion that was undone together with its undo. Rejecting
+  such a deletion in a conflict used to leave the added back element, and the server could refuse the next commit. The
+  default merge by property isn't affected.
+
 ## 2.12.0 (2026-12-30)
 
 ### Added
