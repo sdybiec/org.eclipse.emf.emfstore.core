@@ -5,7 +5,7 @@
 
 	<groupId>org.eclipse.emf.emfstore</groupId>
 	<artifactId>emfstore-parent</artifactId>
-	<version>2.12.1-SNAPSHOT</version>
+	<version>2.13.0-SNAPSHOT</version>
 	<packaging>pom</packaging>
 
 	<properties>
@@ -19,8 +19,8 @@
 		<!-- coverage makes the tests about 15 % slower: ask for it with -Djacoco.skip=false -->
 		<jacoco.skip>true</jacoco.skip>
 		<javadoc-version>2.10.4</javadoc-version>
-		<javadoc-title>EMFStore 2.12.1 API</javadoc-title>
-		<emfstore-version>2.12.1-SNAPSHOT</emfstore-version>
+		<javadoc-title>EMFStore 2.13.0 API</javadoc-title>
+		<emfstore-version>2.13.0-SNAPSHOT</emfstore-version>
 		<jarsigner-version>1.1.4</jarsigner-version>
 		<!-- Properties to enable jacoco code coverage analysis with sonar -->
 		<sonar.core.codeCoveragePlugin>jacoco</sonar.core.codeCoveragePlugin>

@@ -58,6 +58,9 @@ the latest version and nobody else can commit. This is the place to restore rule
 as unique names: one client makes the repair and the others receive it. A repair may run more than once, so it must not
 change a model that is already correct.
 
+*Since 2.13* the observer's `afterUpdate` runs after a plain `update()` that merged with uncommitted changes. No lease is held
+then, so it should only repair what the uncommitted changes brought. By default it does nothing.
+
 **Stopping the commit.** *Since 2.4.* An observer can't stop a sync, but an `ESCommitCheck` can. It runs after the repairs, if
 there is something to commit. This one refuses a commit while an element of the user has the key of another one:
 
@@ -321,7 +324,8 @@ it was. The exception has the conflicts, so you can ask the user and then update
 - **`getLinkedElements()`** returns the ids of all elements a conflict decides. Show them as one choice, and don't work out
   groups from the operations.
 - **To show a conflict**, `ESOperation.getElementChanges()` names the elements and features that each side changed. Read your
-  value from the project and theirs from `conflicts.getRemoteState()`, where the element has the same id.
+  value from the project and theirs from `conflicts.getRemoteValue(id, feature)`. *Before 2.13,* or for a feature map, find the
+  element in `conflicts.getRemoteState()`, which copies the whole project.
 - **The callback can be called again** in the same update, with conflicts that only arise from how the first were resolved.
 - **During a sync** the callback runs while others wait, so it should decide without asking a person.
 
@@ -536,8 +540,9 @@ ProjectDirectories.move(project, node, archive, null);
 - `add` moves the model element into the tree; it keeps its id and references. `getUnfiled` lists top-level elements that
   aren't in the tree.
 - Deleting a directory deletes the elements in it.
-- If two users create the same name offline, the next `sync()` renames one of them to `name (2)`. This happens in `sync()`
-  only, not after a plain `update()`.
+- If two users give the same name offline, the one who updates second gets their own entry renamed to `name (2)`, by
+  `update()` as well as `sync()`. *Before 2.13 only `sync()` did this.* A clash between entries that are already committed is
+  settled by the next `sync()`.
 - **There are no access rights per directory.** Whoever may read a project may read all of it.
 
 `PrototypeMigration` converts trees made with an earlier prototype of this bundle.

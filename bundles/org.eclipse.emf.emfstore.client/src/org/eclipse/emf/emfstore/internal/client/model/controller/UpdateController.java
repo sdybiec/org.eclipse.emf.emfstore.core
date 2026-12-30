@@ -26,6 +26,7 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
+import org.eclipse.emf.emfstore.client.observer.ESSyncObserver;
 import org.eclipse.emf.emfstore.client.observer.ESUpdateObserver;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.common.UnknownEMFStoreWorkloadCommand;
@@ -40,6 +41,7 @@ import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -72,6 +74,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 	private final VersionSpec version;
 	private final ESUpdateCallback callback;
 	private KeyCheck keyCheck;
+	private boolean isApplied;
 
 	/**
 	 * Constructor.
@@ -268,6 +271,7 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 			ownCheck.report(getProgressMonitor());
 		}
 
+		isApplied = true;
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Update completed", getProjectSpace(), version.getBranch(), //$NON-NLS-1$
 			getUsersession());
 		return getProjectSpace().getBaseVersion();
@@ -538,11 +542,28 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 	 */
 	@Override
 	public PrimaryVersionSpec execute() throws ESException {
+		final PrimaryVersionSpec result;
 		getProjectSpace().serverActionStarted();
 		try {
-			return super.execute();
+			result = super.execute();
 		} finally {
 			getProjectSpace().serverActionEnded();
+		}
+		// a sync, which sets the check, has its own notification
+		if (isApplied && keyCheck == null && getProjectSpace().isDirty()) {
+			notifyAfterUpdate();
+		}
+		return result;
+	}
+
+	/** Lets {@link ESSyncObserver}s repair what the local changes brought into the merged model. */
+	private void notifyAfterUpdate() {
+		UndoHistory.enterServerCall();
+		try {
+			ESWorkspaceProviderImpl.getObserverBus().notify(ESSyncObserver.class)
+				.afterUpdate(getProjectSpace().toAPI(), getProgressMonitor());
+		} finally {
+			UndoHistory.exitServerCall();
 		}
 	}
 }

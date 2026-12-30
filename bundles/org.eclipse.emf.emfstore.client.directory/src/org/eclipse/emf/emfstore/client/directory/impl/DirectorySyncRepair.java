@@ -27,4 +27,10 @@ public class DirectorySyncRepair implements ESSyncObserver {
 		PrototypeMigration.migrate(project);
 		ProjectDirectories.repair(project);
 	}
+
+	/** {@inheritDoc} */
+	@Override
+	public void afterUpdate(ESLocalProject project, IProgressMonitor monitor) {
+		ProjectDirectories.renameUncommitted(project);
+	}
 }

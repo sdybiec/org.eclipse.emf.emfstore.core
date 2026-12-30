@@ -11,6 +11,7 @@
 package org.eclipse.emf.emfstore.client.directory.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -137,14 +138,66 @@ public class DirectoryMergeRulesTest extends ESTestWithTwoClients {
 	}
 
 	@Test
-	public void plainUpdateDoesNotRepair() throws Exception {
+	public void plainUpdateRenamesOnlyTheOwnEntry() throws Exception {
 		shareRoot();
-		ProjectDirectories.mkdirs(project(alice()), "/x"); //$NON-NLS-1$
+		final String alicesX = alice().idOf(ProjectDirectories.mkdirs(project(alice()), "/x")).getId(); //$NON-NLS-1$
 		ProjectDirectories.mkdirs(project(bob()), "/x"); //$NON-NLS-1$
 		alice().commit();
 		bob().update();
-		assertEquals(Arrays.asList("x", "x"), names(bob(), "/")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		assertEquals(Arrays.asList("x", "x (2)"), names(bob(), "/")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		assertEquals(alicesX, bob().idOf(ProjectDirectories.find(project(bob()), "/x")).getId()); //$NON-NLS-1$
 
+		bob().commit();
+		alice().update();
+		assertFalse(project(alice()).hasUncommitedChanges());
+		assertEquals(Arrays.asList("x", "x (2)"), names(alice(), "/")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		assertConverged();
+	}
+
+	@Test
+	public void plainUpdateRenamesARenamedAndAMovedEntry() throws Exception {
+		shareRoot();
+		final Directory a = ProjectDirectories.mkdirs(project(alice()), "/a"); //$NON-NLS-1$
+		ProjectDirectories.mkdirs(project(alice()), "/b/c"); //$NON-NLS-1$
+		alice().commit();
+		bob().update();
+		ProjectDirectories.rename(project(alice()), a, "x"); //$NON-NLS-1$
+		ProjectDirectories.mkdirs(project(alice()), "/c"); //$NON-NLS-1$
+		alice().commit();
+		ProjectDirectories.rename(project(bob()), ProjectDirectories.find(project(bob()), "/b"), "x"); //$NON-NLS-1$ //$NON-NLS-2$
+		ProjectDirectories.move(project(bob()), ProjectDirectories.find(project(bob()), "/x/c"), //$NON-NLS-1$
+			ProjectDirectories.getRoot(project(bob())), null);
+		bob().update();
+		final List<String> expected = Arrays.asList("c", "c (2)", "x", "x (2)"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+		assertEquals(expected, names(bob(), "/")); //$NON-NLS-1$
+		bob().commit();
+		alice().update();
+		assertEquals(expected, names(alice(), "/")); //$NON-NLS-1$
+		assertConverged();
+	}
+
+	@Test
+	public void clashesOfCommittedEntriesWaitForASync() throws Exception {
+		shareRoot();
+		final Directory a = ProjectDirectories.mkdirs(project(alice()), "/a"); //$NON-NLS-1$
+		final Directory b = ProjectDirectories.mkdirs(project(alice()), "/b"); //$NON-NLS-1$
+		alice().edit(new Callable<Void>() {
+			public Void call() {
+				// around the check of rename()
+				a.setName("x"); //$NON-NLS-1$
+				b.setName("x"); //$NON-NLS-1$
+				return null;
+			}
+		});
+		alice().commit();
+		bob().update();
+		assertFalse(project(bob()).hasUncommitedChanges());
+
+		alice().addElement("more"); //$NON-NLS-1$
+		alice().commit();
+		bob().addElement("other"); //$NON-NLS-1$
+		bob().update();
+		assertEquals(Arrays.asList("x", "x"), names(bob(), "/")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 		bob().sync(ConflictPolicy.FAIL);
 		alice().sync(ConflictPolicy.FAIL);
 		assertEquals(Arrays.asList("x", "x (2)"), names(alice(), "/")); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$

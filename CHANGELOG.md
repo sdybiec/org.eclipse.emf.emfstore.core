@@ -6,6 +6,8 @@
 
 - `ESConflictSet.getRemoteValue` gives the server's value of one feature in a conflict without copying the project, which
   `getRemoteState` does.
+- `ESSyncObserver.afterUpdate` lets an observer repair the model after an update that isn't part of a sync. By default it does
+  nothing.
 
 ### Changed
 
@@ -15,6 +17,8 @@
 
 ### Fixed
 
+- Project folders: if two users give the same name, `update()` now renames the entry of the user who updates, as `sync()` did
+  already. Before, both entries kept the name until the next sync.
 - The merge by operation (`emfstore.merge=operations`) keeps a deletion that was undone together with its undo. Rejecting
   such a deletion in a conflict used to leave the added back element, and the server could refuse the next commit. The
   default merge by property isn't affected.
