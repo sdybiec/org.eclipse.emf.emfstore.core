@@ -150,7 +150,8 @@ public final class NotificationToOperationConverter {
 	// END COMPLEX CODE
 
 	private boolean isOutside(Object value) {
-		return value instanceof EObject && project.getModelElementId((EObject) value) == null
+		return value instanceof EObject && !project.contains((EObject) value) // the quick answer for most
+			&& project.getModelElementId((EObject) value) == null
 			&& project.getDeletedModelElementId((EObject) value) == null;
 	}
 
@@ -168,7 +169,9 @@ public final class NotificationToOperationConverter {
 	}
 
 	private boolean hasOutsideValues(NotificationInfo n) {
-		return hasOutside(getList(n)) || hasOutside(asList(n.getOldValue())) || hasOutside(asList(n.getNewValue()));
+		// what an element contains is in the project with it, and there can be many thousands of children
+		return !n.getReference().isContainment() && hasOutside(getList(n))
+			|| hasOutside(asList(n.getOldValue())) || hasOutside(asList(n.getNewValue()));
 	}
 
 	private static List<?> asList(Object value) {
