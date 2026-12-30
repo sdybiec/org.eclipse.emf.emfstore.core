@@ -68,6 +68,7 @@ public class ChosenOperationsTest extends ESTestWithTwoClients {
 		}));
 		mine.addAll(ids(rename(orders, "Orders 3"))); //$NON-NLS-1$
 
+		assertTrue(project().canCommitOperations(mine));
 		commit(mine);
 
 		assertEquals(others, ids(project().getUncommittedOperations(0)));
@@ -96,6 +97,7 @@ public class ChosenOperationsTest extends ESTestWithTwoClients {
 				orders.setReference(added[0]);
 			}
 		}));
+		assertFalse(project().canCommitOperations(link));
 		final int before = project().getUncommittedOperationCount();
 		final int version = project().getBaseVersion().getIdentifier();
 		try {

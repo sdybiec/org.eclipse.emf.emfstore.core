@@ -366,7 +366,7 @@ project.commitOperations(ids, "Changed the orders", null, monitor);
 - `commitOperations` sends only the operations named and keeps the others as local changes.
 - `undoOperations` undoes only the operations named.
 - Both throw an `ESDependentOperationsException` and change nothing if the operations can't be separated from the others,
-  for example a link to an element that another local operation created.
+  for example a link to an element that another local operation created. `canCommitOperations` tells beforehand.
 - `commitOperations` never updates. If the server has a newer version, it throws an `ESUpdateRequiredException`.
 - An operation keeps its id when the local copy is saved and opened again. An update merges the operations with the changes
   of others and gives them new ids.

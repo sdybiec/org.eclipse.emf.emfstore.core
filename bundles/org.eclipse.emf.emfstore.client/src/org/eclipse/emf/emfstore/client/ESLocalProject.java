@@ -410,6 +410,17 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	List<ESOperation> getUncommittedOperations(int from);
 
 	/**
+	 * Tells whether some of the local operations can be committed without the others, for example before the user saves
+	 * changes that link to something not saved yet. Nothing is changed or sent.
+	 *
+	 * @param operationIds the {@link ESOperation#getId() ids} of the operations
+	 * @return whether {@link #commitOperations} would accept them
+	 * @throws IllegalArgumentException if one of the ids isn't that of a local operation
+	 * @since 2.12
+	 */
+	boolean canCommitOperations(Collection<String> operationIds);
+
+	/**
 	 * Commits some of the local operations and keeps the others as local changes. The elements of the model stay the
 	 * same objects. If the server has a newer version, nothing is sent and the callback isn't asked to update.
 	 *

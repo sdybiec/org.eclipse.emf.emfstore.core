@@ -55,6 +55,7 @@ import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictE
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.keys.KeyCheck;
 import org.eclipse.emf.emfstore.internal.client.model.impl.WorkspaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.merge.OperationSelection;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.api.AbstractAPIImpl;
@@ -948,6 +949,26 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 					operations.close();
 				}
 				return result;
+			}
+		});
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#canCommitOperations(Collection)
+	 */
+	public boolean canCommitOperations(final Collection<String> operationIds) {
+		return RunESCommand.runReadOnly(new Callable<Boolean>() {
+			public Boolean call() throws Exception {
+				try {
+					new OperationSelection(toInternalAPI().getProject(), toInternalAPI().getLocalChangePackage(),
+						operationIds).checkChosenFirst();
+					return Boolean.TRUE;
+				} catch (final ESDependentOperationsException e) {
+					return Boolean.FALSE;
+				}
 			}
 		});
 	}
