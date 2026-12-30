@@ -16,6 +16,7 @@ import org.eclipse.emf.emfstore.internal.client.test.common.AllCommonTests;
 import org.eclipse.emf.emfstore.internal.client.test.connectionmanager.SessionManagerTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.ApplicationApiTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.ConflictLinkedElementsTest;
+import org.eclipse.emf.emfstore.internal.client.test.contract.DeleteMergeTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.DuplicateKeyTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.FeatureMapSyncTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.SlotMergeUpdateTest;
@@ -75,6 +76,7 @@ import org.junit.runners.Suite;
 	DuplicateKeyTest.class,
 	FeatureMapSyncTest.class,
 	UndoDeleteTest.class,
+	DeleteMergeTest.class,
 	SlotMergeRandomTest.class,
 	TortureTest.class
 })
