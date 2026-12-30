@@ -52,6 +52,9 @@ xvfb-run -a releng/ci/tests.py run "server.test ted"
 
 A commit whose files passed before isn't tested again, such as the merge of a branch into a `master` with nothing new.
 
+In tests, passwords are hashed with few rounds, and all new servers of a run share one key; both took much of the tests'
+time. `-Djacoco.skip=false` records the coverage in `tests/coverage/jacoco.exec`, which makes the tests about 15 % slower.
+
 `TortureTest` runs random edits, syncs, crashes and restarts of several clients and compares the result with a simple
 model of what should have happened. When it fails it prints the seed and the shortest sequence of steps that still
 fails. Run it with more seeds if you touch recording, update, commit or merge.

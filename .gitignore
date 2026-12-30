@@ -25,6 +25,7 @@ bin/
 /tests/org.eclipse.emf.emfstore.client.test/bin/
 # Written by every build and test run
 tests/coverage/jacoco.exec
+tests/*/screenshots/
 # Left behind by client.test
 tests/org.eclipse.emf.emfstore.client.test/foo
 # File-based change packages written without a file path end up as null.*

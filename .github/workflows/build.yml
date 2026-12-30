@@ -128,6 +128,14 @@ jobs:
       - name: Install the bundles
         run: releng/ci/bundles.sh restore bundles.tar && rm bundles.tar
 
+      - name: Keep the tests' files in memory
+        # Servers and workspaces write many small files and wait until the disk has them.
+        run: |
+          for bundle in tests/*/; do
+            mkdir -p "$bundle/target"
+            sudo mount -t tmpfs -o "size=4g,uid=$(id -u),gid=$(id -g)" tmpfs "$bundle/target"
+          done
+
       - name: Test
         # The UI test harness needs a display.
         env:
@@ -196,7 +204,7 @@ jobs:
           cache: checkstyle
 
       - name: Check the style
-        run: ./mvnw -B -f releng/emfstore-parent/pom.xml checkstyle:check@checkstyle
+        run: ./mvnw -B -T 4 -f releng/emfstore-parent/pom.xml checkstyle:check@checkstyle
 
       - uses: actions/upload-artifact@v4
         with:

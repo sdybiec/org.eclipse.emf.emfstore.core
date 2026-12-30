@@ -15,6 +15,11 @@ import org.eclipse.emf.emfstore.internal.server.DefaultServerWorkspaceLocationPr
 
 public class ServerLocationProvider extends DefaultServerWorkspaceLocationProvider {
 
+	static {
+		// a server asks for its location before it creates its key
+		SharedServerKey.install();
+	}
+
 	/**
 	 *
 	 * {@inheritDoc}
