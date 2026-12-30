@@ -98,6 +98,9 @@ import org.junit.Test;
  */
 public class ScenarioPerformanceTest extends ESTestWithServer {
 
+	/** A limit whose name ends like this replaces the plain one when the workspace uses a transactional editing domain. */
+	private static final String TRANSACTIONAL_LIMIT = ".ted"; //$NON-NLS-1$
+
 	private static final String PREFIX = "emfstore.perf."; //$NON-NLS-1$
 	private static final long SEED = 4711L;
 
@@ -607,12 +610,20 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			in.close();
 		}
 		final List<String> exceeded = new ArrayList<String>();
-		for (final String key : limits.stringPropertyNames()) {
+		final boolean transactional = isTransactional();
+		for (final String name : limits.stringPropertyNames()) {
+			final boolean onlyTransactional = name.endsWith(TRANSACTIONAL_LIMIT);
+			if (onlyTransactional ? !transactional
+				: transactional && limits.containsKey(name + TRANSACTIONAL_LIMIT)) {
+				continue;
+			}
+			final String key = onlyTransactional ? name.substring(0, name.length() - TRANSACTIONAL_LIMIT.length())
+				: name;
 			final int dot = key.lastIndexOf('.');
 			final Summary summary = summaries.get(key.substring(0, dot));
 			assertTrue("Limit for an unknown scenario: " + key, summary != null); //$NON-NLS-1$
 			final String metric = key.substring(dot + 1);
-			final long limit = Long.parseLong(limits.getProperty(key).trim());
+			final long limit = Long.parseLong(limits.getProperty(name).trim());
 			final long value;
 			if ("roundTrips".equals(metric)) { //$NON-NLS-1$
 				value = summary.roundTrips;
@@ -626,7 +637,7 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 				throw new IllegalArgumentException("Unknown metric in " + key); //$NON-NLS-1$
 			}
 			if (value > limit) {
-				exceeded.add(key + " = " + value + " > " + limit); //$NON-NLS-1$ //$NON-NLS-2$
+				exceeded.add(name + " = " + value + " > " + limit); //$NON-NLS-1$ //$NON-NLS-2$
 			}
 		}
 		Collections.sort(exceeded);
