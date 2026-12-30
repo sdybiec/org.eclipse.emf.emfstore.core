@@ -141,9 +141,11 @@ public class LongHistoryTest extends ESTestWithServer {
 	private static ESLocalProject createProject() throws Exception {
 		final ESLocalProject local = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("long"); //$NON-NLS-1$
 		final List<TestElement> roots = new ArrayList<TestElement>();
-		for (int i = 0; i < 1000; i++) {
+		final int elements = Integer.getInteger("emfstore.perf.elements", 1000); //$NON-NLS-1$
+		for (int i = 0; i < elements; i++) {
 			final TestElement element = TestmodelFactory.eINSTANCE.createTestElement();
 			element.setName("element " + i); //$NON-NLS-1$
+			element.setDescription("A description of ordinary length, as people write it, for the element " + i); //$NON-NLS-1$
 			roots.add(element);
 		}
 		RunESCommand.run(new Callable<Void>() {

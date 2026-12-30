@@ -209,6 +209,10 @@ of disk):
 ./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=LongHistoryTest "-Demfstore.perf.args=-Demfstore.perf.versions=1000,10000,100000"
 ```
 
+`-Demfstore.perf.elements=250000` with one version block (`-Demfstore.perf.versions=50 -Xmx5g`) measures a project of 56 MB instead: a
+commit took 3.2 s, of which the server needed 1.7 to 2.0 s, and an update 1.3 s. A [prototype](tessera/README.md) shows how a server
+could commit to a project of that size in a fraction of the time.
+
 ## Run it yourself
 
 You need Java 21, Python 3, Git, `xvfb-run`, 3 GB of disk and access to Maven Central and download.eclipse.org.
