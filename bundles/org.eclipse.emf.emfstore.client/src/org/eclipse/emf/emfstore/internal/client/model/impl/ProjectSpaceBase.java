@@ -64,6 +64,7 @@ import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.changetracking.ESCommandStack;
+import org.eclipse.emf.emfstore.client.exceptions.ESDependentOperationsException;
 import org.eclipse.emf.emfstore.client.exceptions.ESForeignChangeException;
 import org.eclipse.emf.emfstore.client.exceptions.ESUnrecordedChangesException;
 import org.eclipse.emf.emfstore.client.handler.ESRunnableContext;
@@ -99,6 +100,7 @@ import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadS
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileInformation;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
+import org.eclipse.emf.emfstore.internal.client.model.merge.OperationSelection;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectMerge;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreCommand;
@@ -2088,6 +2090,33 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 			operationManager.notifyOperationUndone(lastOperation);
 
 			undoLastOperations(--numberOfOperations);
+		}
+		updateDirtyState();
+	}
+
+	/**
+	 * Undoes some of the local operations and keeps the others.
+	 *
+	 * @param identifiers the identifiers of the operations to undo
+	 * @throws ESDependentOperationsException if others need them; nothing is undone then
+	 */
+	public void undoOperations(Collection<String> identifiers) throws ESDependentOperationsException {
+		if (identifiers.isEmpty()) {
+			return;
+		}
+		final AbstractChangePackage changes = getLocalChangePackage();
+		final OperationSelection selection = new OperationSelection(getProject(), changes, identifiers);
+		if (selection.checkUndoChosen()) {
+			applyOperations(OperationSelection.reverse(selection.getChosen()), false);
+		} else {
+			final List<AbstractOperation> all = copyLocalOperations();
+			applyOperations(OperationSelection.reverse(all), false);
+			applyOperations(selection.getOthers(), false);
+		}
+		changes.clear();
+		changes.addAll(selection.getOthers());
+		for (int i = selection.getChosen().size() - 1; i >= 0; i--) {
+			operationManager.notifyOperationUndone(selection.getChosen().get(i));
 		}
 		updateDirtyState();
 	}

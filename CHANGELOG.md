@@ -1,6 +1,12 @@
 # Change log
 
-## 2.11.3 (not released yet)
+## 2.12.0 (not released yet)
+
+### Added
+
+- `ESLocalProject.commitOperations` and `undoOperations` commit or undo some of the local changes and keep the others, for
+  applications that keep several documents in one project. `getUncommittedOperations` and `ESOperation.getId` tell the
+  changes apart. See [Committing some of the local changes](docs/features.md#committing-some-of-the-local-changes).
 
 ## 2.11.2 (2026-12-30)
 
