@@ -30,7 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -40,6 +41,7 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.InternalEObject;
@@ -49,6 +51,8 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ExtensibleURIConverterImpl;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.ExtendedMetaData;
+import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
@@ -90,7 +94,8 @@ import com.humanfactor.emf.upgrade.ResourceLoadException;
  * The stored files of one EMFStore project, upgraded together: a server's project folder ({@code projectstate-N.ups}, {@code changepackage-N.ucp} and {@code version-N.upv}) or a client's
  * local copy ({@code project.ecp}, {@code operations.eoc} and {@code projectspace.esp}).
  * <p>
- * Project states and the elements operations create go through Cambium, keeping element IDs. Operations that name a
+ * Project states and the elements operations create go through Cambium, keeping element IDs. An element of an older
+ * version can also be inside one that has no newer version, such as a folder of the project. Operations that name a
  * feature are mapped by the class of their element, which this looks up by element ID. The state checksums EMFStore
  * checks are worked out again for the upgraded states.
  */
@@ -106,6 +111,8 @@ final class ProjectFiles {
 	private static final Pattern NAMESPACE = Pattern.compile("xmlns:[\\w.\\-]+=\"([^\"]+)\"");
 	private static final Pattern VERSION_NUMBER = Pattern.compile("(\\d+)(\\.\\w+)?$");
 	private static final URI SCRATCH = URI.createURI("emfstore-migration.xmi");
+	/** Stands for what isn't upgraded together with an element that refers to it; the fragment is the target's ID. */
+	private static final URI OUTSIDE = URI.createURI("emfstore-migration:/outside.xmi");
 
 	private final Path folder;
 	private final CambiumUpgraders upgraders;
@@ -204,11 +211,11 @@ final class ProjectFiles {
 		indexClasses();
 		boolean older = false;
 		for (Project state : states.values()) {
-			older |= hasOlder(state.getModelElements());
+			older |= !outermostOlder(state.getModelElements()).isEmpty();
 		}
 		for (ChangePackage changePackage : changes.values()) {
 			for (CreateDeleteOperation creation : creations(changePackage.getOperations())) {
-				older |= creation.getModelElement() != null && isOlder(creation.getModelElement());
+				older |= !outermostOlder(created(creation)).isEmpty();
 			}
 		}
 		if (!older) {
@@ -544,73 +551,231 @@ final class ProjectFiles {
 		return upgrade(element.eClass().getEPackage().getNsURI()) != null;
 	}
 
-	private boolean hasOlder(Collection<EObject> elements) {
-		return elements.stream().anyMatch(this::isOlder);
+	/** @return the element an operation creates or deletes, if it has one */
+	private static List<EObject> created(CreateDeleteOperation creation) {
+		return creation.getModelElement() == null ? List.of() : List.of(creation.getModelElement());
 	}
 
-	/** Upgrades the element an operation creates or deletes, and records its elements' IDs again. */
+	/** @return the older elements among {@code elements} and their contents, without those inside another older one */
+	private List<EObject> outermostOlder(Collection<EObject> elements) throws ModelEvolutionException {
+		List<EObject> found = new ArrayList<>();
+		for (EObject element : elements) {
+			if (!isOlder(element)) {
+				found.addAll(outermostOlder(element.eContents()));
+			} else if (fits(element)) {
+				found.add(element);
+			}
+		}
+		return found;
+	}
+
+	/** @return whether the feature that contains an older element can hold the newest version of it, too */
+	private boolean fits(EObject element) throws ModelEvolutionException {
+		EClass newest = mapping(element.eClass().getEPackage().getNsURI()).map(element.eClass());
+		return newest == null || accepts(element.eContainmentFeature(), newest);
+	}
+
+	private static boolean accepts(EReference reference, EClass type) {
+		return reference.getEReferenceType() == EcorePackage.Literals.EOBJECT
+				|| reference.getEReferenceType().isSuperTypeOf(type);
+	}
+
+	/** Upgrades the older elements in what an operation creates or deletes, and records the elements' IDs again. */
 	private void upgradeCreated(CreateDeleteOperation creation, Monitor monitor)
 			throws IOException, ModelEvolutionException, ResourceLoadException {
-		EObject element = creation.getModelElement();
-		if (element == null || !isOlder(element)) {
+		Map<EObject, String> ids = new LinkedHashMap<>();
+		creation.getEObjectToIdMap().forEach(entry -> ids.put(entry.getKey(), entry.getValue().getId()));
+		Map<EObject, String> upgraded = upgradeIn(() -> created(creation), ids, monitor);
+		if (upgraded.isEmpty()) {
 			return;
 		}
-		Map<EObject, String> ids = new HashMap<>();
-		creation.getEObjectToIdMap().forEach(entry -> ids.put(entry.getKey(), entry.getValue().getId()));
-		Upgraded upgraded = upgrade(List.of(element), ids::get, monitor);
+		ids.keySet().removeIf(element -> !EcoreUtil.isAncestor(creation, element));
+		ids.putAll(upgraded);
 		creation.getEObjectToIdMap().clear();
-		EObject root = upgraded.roots().get(0);
-		creation.setModelElement(root);
-		upgraded.ids().forEach((object, id) -> {
+		ids.forEach((object, id) -> {
 			ModelElementId elementId = ModelFactory.eINSTANCE.createModelElementId();
 			elementId.setId(id);
 			creation.getEObjectToIdMap().put(object, elementId);
 		});
 	}
 
-	/** Upgrades a project state's elements in place, keeping their IDs. */
+	/** Upgrades the older elements of a project state in place, keeping their IDs. */
 	private void upgradeState(Project state, Monitor monitor) throws IOException, ModelEvolutionException, ResourceLoadException {
 		XMIResource resource = (XMIResource) state.eResource();
-		Map<String, List<EObject>> byVersion = new LinkedHashMap<>();
-		for (EObject element : state.getModelElements()) {
-			if (isOlder(element)) {
-				byVersion.computeIfAbsent(element.eClass().getEPackage().getNsURI(), ns -> new ArrayList<>())
-						.add(element);
+		Map<EObject, String> ids = new HashMap<>();
+		for (Iterator<EObject> all = EcoreUtil.getAllContents(state.getModelElements()); all.hasNext();) {
+			EObject element = all.next();
+			String id = resource.getID(element);
+			if (id != null) {
+				ids.put(element, id);
 			}
 		}
-		for (List<EObject> elements : byVersion.values()) {
-			Upgraded upgraded = upgrade(elements, resource::getID, monitor);
-			EList<EObject> modelElements = state.getModelElements();
-			for (int i = 0; i < elements.size(); i++) {
-				modelElements.set(modelElements.indexOf(elements.get(i)), upgraded.roots().get(i));
-			}
-			upgraded.ids().forEach(resource::setID);
-		}
-	}
-
-	private record Upgraded(List<EObject> roots, Map<EObject, String> ids) {
+		upgradeIn(state::getModelElements, ids, monitor).forEach(resource::setID);
 	}
 
 	/**
-	 * Upgrades {@code roots}, all of one version, with Cambium, through a scratch XMI document that carries their
-	 * IDs as {@code xmi:id}s.
+	 * Replaces the older elements in {@code elements} and their contents by upgraded ones. References to and from them
+	 * lead to the elements with the same IDs as before.
+	 *
+	 * @param elements returns the elements as they are now
+	 * @param ids      the IDs before the upgrade
+	 * @return the upgraded elements with their IDs; empty if nothing was older
 	 */
-	private Upgraded upgrade(List<EObject> roots, Function<EObject, String> idOf, Monitor monitor)
+	private Map<EObject, String> upgradeIn(Supplier<? extends Collection<EObject>> elements, Map<EObject, String> ids,
+			Monitor monitor) throws IOException, ModelEvolutionException, ResourceLoadException {
+		Map<EObject, String> upgradedIds = new LinkedHashMap<>();
+		Set<EObject> replaced = new HashSet<>();
+		for (EObject old : outermostOlder(elements.get())) {
+			replaced.add(old);
+			old.eAllContents().forEachRemaining(replaced::add);
+			// One by one: Cambium upgrades only the first element of a document.
+			Upgraded upgraded = upgrade(old, ids, monitor);
+			EcoreUtil.replace(old, upgraded.root());
+			upgradedIds.putAll(upgraded.ids());
+		}
+		if (replaced.isEmpty()) {
+			return upgradedIds;
+		}
+		Map<String, EObject> byId = new HashMap<>();
+		ids.forEach((element, id) -> {
+			if (!replaced.contains(element)) {
+				byId.put(id, element);
+			}
+		});
+		upgradedIds.forEach((element, id) -> byId.put(id, element));
+		for (Iterator<EObject> all = EcoreUtil.getAllContents(elements.get()); all.hasNext();) {
+			redirect(all.next(), target -> {
+				if (replaced.contains(target)) {
+					return byId.get(ids.get(target));
+				}
+				URI proxy = ((InternalEObject) target).eProxyURI();
+				return proxy != null && OUTSIDE.equals(proxy.trimFragment()) ? byId.get(proxy.fragment()) : target;
+			});
+		}
+		return upgradedIds;
+	}
+
+	/** @return the references that can lead out of an element and its contents */
+	private static List<EReference> crossReferences(EObject element) {
+		return element.eClass().getEAllReferences().stream()
+				.filter(reference -> !reference.isContainment() && !reference.isContainer() && reference.isChangeable()
+						&& (!reference.isDerived() || ExtendedMetaData.INSTANCE.getGroup(reference) != null))
+				.toList();
+	}
+
+	/**
+	 * Replaces the elements that {@code element} refers to, other than those it contains.
+	 *
+	 * @param targets returns what to refer to instead: the same element to change nothing, {@code null} for none
+	 */
+	private static void redirect(EObject element, UnaryOperator<EObject> targets) throws ModelEvolutionException {
+		for (EReference reference : crossReferences(element)) {
+			if (reference.isMany()) {
+				InternalEList<EObject> values = (InternalEList<EObject>) element.eGet(reference, false);
+				for (int i = values.size() - 1; i >= 0; i--) {
+					EObject value = values.basicGet(i);
+					EObject target = targets.apply(value);
+					int added = target == null || target == value || !reference.isUnique() ? -1
+							: values.basicIndexOf(target);
+					if (target == null) {
+						values.remove(i);
+					} else if (added >= 0) {
+						// The other end of a two-way reference was replaced first, which added it here.
+						values.remove(i);
+						values.move(Math.min(i, values.size() - 1), added > i ? added - 1 : added);
+					} else if (target != value) {
+						values.set(i, checked(element, reference, target));
+					}
+				}
+			} else if (element.eGet(reference, false) instanceof EObject value) {
+				EObject target = targets.apply(value);
+				if (target != value) {
+					element.eSet(reference, target == null ? null : checked(element, reference, target));
+				}
+			}
+		}
+	}
+
+	private static EObject checked(EObject element, EReference reference, EObject target) throws ModelEvolutionException {
+		if (!accepts(reference, target.eClass())) {
+			throw new ModelEvolutionException("The reference '" + reference.getName() + "' of "
+					+ element.eClass().getName() + " in " + element.eClass().getEPackage().getNsURI()
+					+ " can't refer to a " + target.eClass().getName() + " in "
+					+ target.eClass().getEPackage().getNsURI());
+		}
+		return target;
+	}
+
+	/**
+	 * Lets the copy of an element refer to a proxy for each element that isn't copied with it.
+	 *
+	 * @param copies the copies made together
+	 * @param ids    the IDs of the project's elements
+	 * @param known  a class that the upgrade steps know
+	 */
+	private static void referOutside(EObject element, Map<EObject, EObject> copies, Map<EObject, String> ids,
+			EClass known) {
+		EObject copy = copies.get(element);
+		for (EReference reference : crossReferences(element)) {
+			if (!reference.isMany()) {
+				if (element.eGet(reference, false) instanceof EObject target && !copies.containsKey(target)
+						&& ids.containsKey(target)) {
+					copy.eSet(reference, outside(reference, target, ids.get(target), known));
+				}
+				continue;
+			}
+			InternalEList<EObject> targets = (InternalEList<EObject>) element.eGet(reference, false);
+			InternalEList<EObject> copied = (InternalEList<EObject>) copy.eGet(reference, false);
+			for (int i = 0; i < targets.size(); i++) {
+				EObject target = targets.basicGet(i);
+				if (copies.containsKey(target) || !ids.containsKey(target)) {
+					continue;
+				}
+				EObject proxy = outside(reference, target, ids.get(target), known);
+				if (reference.getEOpposite() == null) {
+					copied.set(i, proxy);
+				} else {
+					copied.add(Math.min(i, copied.size()), proxy); // the copier leaves these out
+				}
+			}
+		}
+	}
+
+	private static EObject outside(EReference reference, EObject target, String id, EClass known) {
+		// Cambium maps the class of a proxy too, and fails for one that isn't in the model it upgrades.
+		EObject proxy = EcoreUtil.create(accepts(reference, known) ? known : target.eClass());
+		((InternalEObject) proxy).eSetProxyURI(OUTSIDE.appendFragment(id));
+		return proxy;
+	}
+
+	private record Upgraded(EObject root, Map<EObject, String> ids) {
+	}
+
+	/**
+	 * Upgrades {@code root} and its contents with Cambium, through a scratch XMI document that carries their IDs as
+	 * {@code xmi:id}s. Proxies stand for the elements outside it that it refers to.
+	 */
+	private Upgraded upgrade(EObject root, Map<EObject, String> elementIds, Monitor monitor)
 			throws IOException, ModelEvolutionException, ResourceLoadException {
-		CambiumUpgraders.Upgrade upgrade = upgrade(roots.get(0).eClass().getEPackage().getNsURI());
+		CambiumUpgraders.Upgrade upgrade = upgrade(root.eClass().getEPackage().getNsURI());
 		EcoreUtil.Copier copier = new EcoreUtil.Copier();
-		Collection<EObject> copies = copier.copyAll(roots);
+		EObject copy = copier.copy(root);
 		copier.copyReferences();
+		for (EObject element : List.copyOf(copier.keySet())) {
+			referOutside(element, copier, elementIds, root.eClass());
+		}
 		XMIResource scratch = new XMIResourceImpl(SCRATCH);
-		scratch.getContents().addAll(copies);
+		scratch.getContents().add(copy);
 		for (Map.Entry<EObject, EObject> copied : copier.entrySet()) {
-			String id = idOf.apply(copied.getKey());
+			String id = elementIds.get(copied.getKey());
 			if (id != null) {
 				scratch.setID(copied.getValue(), id);
 			}
 		}
 		ByteArrayOutputStream xmi = new ByteArrayOutputStream();
-		scratch.save(xmi, Map.of(XMLResource.OPTION_ENCODING, StandardCharsets.UTF_8.name()));
+		// Without type information, a reference that allows any element would lose the class of its proxy.
+		scratch.save(xmi, Map.of(XMLResource.OPTION_ENCODING, StandardCharsets.UTF_8.name(),
+				XMLResource.OPTION_SAVE_TYPE_INFORMATION, true));
 		XMIResource result = new XMIResourceImpl(SCRATCH);
 		ResourceSet loading = new ResourceSetImpl();
 		loading.setPackageRegistry(resourceSet.getPackageRegistry());
@@ -619,22 +784,21 @@ final class ProjectFiles {
 				upgrade.from(), upgrade.to(), monitor)) {
 			result.load(in, null);
 		}
-		if (result.getContents().size() != roots.size()) {
-			throw new ModelEvolutionException("Cambium returned " + result.getContents().size() + " elements for "
-					+ roots.size());
+		if (result.getContents().size() != 1) {
+			throw new ModelEvolutionException("Cambium returned " + result.getContents().size() + " elements for one");
 		}
-		List<EObject> upgradedRoots = new ArrayList<>(result.getContents());
+		EObject upgraded = result.getContents().get(0);
 		Map<EObject, String> ids = new LinkedHashMap<>();
-		for (Iterator<EObject> all = EcoreUtil.getAllContents(upgradedRoots); all.hasNext();) {
+		for (Iterator<EObject> all = EcoreUtil.getAllContents(List.of(upgraded)); all.hasNext();) {
 			EObject object = all.next();
 			String id = result.getID(object);
 			if (id != null) {
 				ids.put(object, id);
 			}
 		}
-		// Detached from the scratch document, they can be contained where the originals were.
+		// Detached from the scratch document, it can be contained where the original was.
 		result.getContents().clear();
-		return new Upgraded(upgradedRoots, ids);
+		return new Upgraded(upgraded, ids);
 	}
 
 	// --- Checksums ---

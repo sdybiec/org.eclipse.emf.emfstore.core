@@ -40,14 +40,24 @@ import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.client.directory.Directory;
+import org.eclipse.emf.emfstore.client.directory.DirectoryFactory;
+import org.eclipse.emf.emfstore.client.directory.Element;
+import org.eclipse.emf.emfstore.client.directory.ProjectDirectories;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
@@ -299,6 +309,162 @@ public class CambiumMigrationTest {
 		first.commit(MONITOR);
 		assertEquals(Arrays.asList("after", "Two", "Three"),
 			current.titlesOf(checkout(4).getModelElements().get(0)));
+	}
+
+	private static EObject filed(ESLocalProject project, String path) {
+		return ((Element) ProjectDirectories.find(project, path)).getContent();
+	}
+
+	/** A metamodel that has no newer version: a note refers to any element. */
+	private static EClass note() {
+		final String nsUri = TrackerEvolution.HOST + "Notes";
+		if (!EPackage.Registry.INSTANCE.containsKey(nsUri)) {
+			final EPackage notes = EcoreFactory.eINSTANCE.createEPackage();
+			notes.setName("notes");
+			notes.setNsPrefix("notes");
+			notes.setNsURI(nsUri);
+			final EClass note = EcoreFactory.eINSTANCE.createEClass();
+			note.setName("Note");
+			final EReference about = EcoreFactory.eINSTANCE.createEReference();
+			about.setName("about");
+			about.setEType(EcorePackage.Literals.EOBJECT);
+			note.getEStructuralFeatures().add(about);
+			notes.getEClassifiers().add(note);
+			EPackage.Registry.INSTANCE.put(nsUri, notes);
+		}
+		return (EClass) EPackage.Registry.INSTANCE.getEPackage(nsUri).getEClassifier("Note");
+	}
+
+	/** Files two boards and a note, all referring to each other: board One to board Two and to the note, the note to One. */
+	private void file(ESLocalProject project) throws Exception {
+		final EObject one = project.getModelElements().get(0);
+		final EObject two = old.newBoard("second", "Two", "Zwei");
+		final EObject note = EcoreUtil.create(note());
+		ProjectDirectories.add(project, ProjectDirectories.mkdirs(project, "/sales"), "One", one);
+		ProjectDirectories.add(project, ProjectDirectories.mkdirs(project, "/shared"), "Two", two);
+		ProjectDirectories.add(project, ProjectDirectories.mkdirs(project, "/shared"), "Note", note);
+		edit(() -> {
+			old.links(old.issuesOf(one).get(0), "related").addAll(Arrays.asList(old.issuesOf(two).get(0), note));
+			old.links(old.issuesOf(one).get(0), "blocks")
+				.addAll(Arrays.asList(old.issuesOf(two).get(1), old.issuesOf(two).get(0)));
+			note.eSet(note.eClass().getEStructuralFeature("about"), old.issuesOf(one).get(0));
+		});
+	}
+
+	private void assertFiled(ESLocalProject project, String title) {
+		final EObject one = filed(project, "/sales/One");
+		final EObject two = filed(project, "/shared/Two");
+		final EObject note = filed(project, "/shared/Note");
+		assertEquals(TrackerEvolution.NEW, one.eClass().getEPackage().getNsURI());
+		assertEquals(Arrays.asList(title), current.titlesOf(one));
+		assertEquals(Arrays.asList("Two", "Zwei"), current.titlesOf(two));
+		final EObject issue = current.issuesOf(one).get(0);
+		assertEquals(Arrays.asList(current.issuesOf(two).get(0), note), current.links(issue, "related"));
+		assertEquals(Arrays.asList(current.issuesOf(two).get(1), current.issuesOf(two).get(0)),
+			current.links(issue, "blocks"));
+		assertEquals(Arrays.asList(issue), current.links(current.issuesOf(two).get(1), "blockedBy"));
+		assertEquals(issue, note.eGet(note.eClass().getEStructuralFeature("about")));
+	}
+
+	/**
+	 * Documents in project folders are upgraded too, with the history of filing them and the references between them.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void upgradesDocumentsInFolders() throws Exception {
+		final ESLocalProject project = share("One");
+		file(project);
+		project.commit(MONITOR);
+		edit(() -> old.issuesOf(filed(project, "/sales/One")).get(0).eSet(old.title(), "First"));
+		project.commit(MONITOR);
+		deleteLocalProjects();
+		ServerUtil.stopServer();
+
+		assertEquals(Collections.emptyList(), warnings());
+		assertEquals("a second run finds nothing older", 0, migrate().size());
+
+		start();
+		final ESLocalProject filed = checkout(1);
+		assertFiled(filed, "One");
+		filed.update(MONITOR);
+		assertFiled(filed, "First");
+		edit(() -> current.issuesOf(filed(filed, "/sales/One")).get(0).eSet(current.title(), "after"));
+		filed.commit(MONITOR);
+		assertFiled(checkout(3), "after");
+		assertEquals(Arrays.asList("One"), current.titlesOf(checkout(0).getModelElements().get(0)));
+	}
+
+	/**
+	 * Every top element of a project is upgraded, with the references between them.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void upgradesProjectsWithSeveralElements() throws Exception {
+		final ESLocalProject project = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("tracker");
+		edit(() -> {
+			final EObject one = old.newBoard("one", "One");
+			final EObject two = old.newBoard("two", "Two");
+			old.links(old.issuesOf(one).get(0), "blocks").add(old.issuesOf(two).get(0));
+			project.getModelElements().addAll(Arrays.asList(one, two));
+		});
+		project.shareProject(admin, MONITOR);
+		deleteLocalProjects();
+		ServerUtil.stopServer();
+
+		assertEquals(Collections.emptyList(), warnings());
+
+		start();
+		final List<EObject> boards = checkout(0).getModelElements();
+		assertEquals(Arrays.asList("One"), current.titlesOf(boards.get(0)));
+		assertEquals(Arrays.asList("Two"), current.titlesOf(boards.get(1)));
+		assertEquals(Arrays.asList(current.issuesOf(boards.get(1)).get(0)),
+			current.links(current.issuesOf(boards.get(0)).get(0), "blocks"));
+	}
+
+	/**
+	 * A project shared with its folders has them in its first state, not in its history.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void upgradesProjectsSharedWithFolders() throws Exception {
+		final ESLocalProject project = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("tracker");
+		edit(() -> project.getModelElements().add(old.newBoard("board", "One")));
+		file(project);
+		project.shareProject(admin, MONITOR);
+		deleteLocalProjects();
+		ServerUtil.stopServer();
+
+		assertEquals(Collections.emptyList(), warnings());
+
+		start();
+		assertFiled(checkout(0), "One");
+	}
+
+	/**
+	 * A local copy's uncommitted changes can file documents, or create a folder that already has one.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void upgradesLocalCopiesWithDocumentsInFolders() throws Exception {
+		final ESLocalProject project = share("One");
+		file(project);
+		edit(() -> {
+			final Element element = DirectoryFactory.eINSTANCE.createElement();
+			element.setName("Three");
+			element.setContent(old.newBoard("third", "Three"));
+			((Directory) ProjectDirectories.find(project, "/sales")).getChildren().add(element);
+		});
+		project.save();
+		final Path copy = copy(project);
+
+		assertTrue(new CambiumMigrator(upgraders).migrate(copy));
+
+		assertFalse(contains(content(copy), TrackerEvolution.OLD));
+		assertFalse("nothing is left", new CambiumMigrator(upgraders).migrate(copy));
 	}
 
 	/**

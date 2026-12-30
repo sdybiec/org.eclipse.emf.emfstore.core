@@ -2,6 +2,13 @@
 
 ## 2.11.2 (not released yet)
 
+### Fixed
+
+- Upgrading models with Cambium also upgrades documents in project folders, and projects with several top elements.
+  Before, one such project stopped the upgrade of all projects on the server. Nothing was changed then, so just upgrade
+  again. A client's local copy with folders wasn't upgraded either. See
+  [Upgrading models with Cambium](docs/features.md#upgrading-models-with-cambium).
+
 ## 2.11.1 (2026-12-29)
 
 EMFStore itself is the same as in 2.11.0, so there is no need to update.

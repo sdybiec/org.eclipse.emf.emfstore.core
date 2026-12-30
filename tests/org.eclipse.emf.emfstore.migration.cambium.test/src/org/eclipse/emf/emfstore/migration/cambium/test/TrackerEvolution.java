@@ -92,6 +92,12 @@ final class TrackerEvolution {
 			return issue;
 		}
 
+		/** What an issue refers to: {@code related} elements in any metamodel, or the issues it {@code blocks}. */
+		@SuppressWarnings("unchecked")
+		EList<EObject> links(EObject issue, String reference) {
+			return (EList<EObject>) issue.eGet(issue.eClass().getEStructuralFeature(reference));
+		}
+
 		List<Object> titlesOf(EObject board) {
 			return issuesOf(board).stream().map(child -> child.eGet(title)).toList();
 		}
@@ -190,6 +196,22 @@ final class TrackerEvolution {
 			ExtendedMetaData.INSTANCE.setFeatureKind(entry, ExtendedMetaData.ELEMENT_FEATURE);
 			ExtendedMetaData.INSTANCE.setName(entry, entry.getName());
 			ExtendedMetaData.INSTANCE.setGroup(entry, log);
+		}
+		EReference related = f.createEReference();
+		related.setName("related");
+		related.setEType(EcorePackage.Literals.EOBJECT);
+		related.setUpperBound(-1);
+		issue.getEStructuralFeatures().add(related);
+		EReference blocks = f.createEReference();
+		EReference blockedBy = f.createEReference();
+		blocks.setName("blocks");
+		blockedBy.setName("blockedBy");
+		blocks.setEOpposite(blockedBy);
+		blockedBy.setEOpposite(blocks);
+		for (EReference end : List.of(blocks, blockedBy)) {
+			end.setEType(issue);
+			end.setUpperBound(-1);
+			issue.getEStructuralFeatures().add(end);
 		}
 		EAttribute name = f.createEAttribute();
 		name.setName("name");

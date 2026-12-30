@@ -534,7 +534,9 @@ boolean upgraded = new CambiumMigrator().migrate(folder);   // the project's fol
 
 What is upgraded:
 
-- **States** go through your upgrade steps. Elements keep their ids.
+- **States** go through your upgrade steps. Elements keep their ids. This includes documents in
+  project folders. Each document goes through the steps on its own; a step sees a proxy for an element of another one, and
+  the reference leads to that element again afterward.
 - **History:** changes get the new names of features, also of entries in feature maps. Changes to a feature that no longer
   exists are removed.
 - **Checksums** are worked out again for every version and branch.
