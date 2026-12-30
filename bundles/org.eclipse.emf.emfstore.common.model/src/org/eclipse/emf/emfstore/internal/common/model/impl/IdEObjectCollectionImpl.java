@@ -74,6 +74,7 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	// collection. For a moment two elements may hold the same id, as when an undo has put a copy in an element's
 	// place and the original is put back before the copy is removed: the map finds the latest, and the others are
 	// kept here so that they still count as in the collection.
+	private boolean linksToOtherResourcesAllowed;
 	private final Map<EObject, String> shadowedEObjects = new LinkedHashMap<EObject, String>();
 	private final Set<EObject> eObjectsView = new AbstractSet<EObject>() {
 		@Override
@@ -250,6 +251,24 @@ public abstract class IdEObjectCollectionImpl extends EObjectImpl implements IdE
 	 */
 	public boolean contains(EObject modelElement) {
 		return getEObjectsCache().contains(modelElement);
+	}
+
+	/**
+	 * Whether an element of another resource stays there when an element of this collection links to it.
+	 *
+	 * @return {@code false}, the default, if its containment tree is moved into the collection
+	 */
+	public boolean isLinksToOtherResourcesAllowed() {
+		return linksToOtherResourcesAllowed;
+	}
+
+	/**
+	 * Sets whether an element of another resource stays there when an element of this collection links to it.
+	 *
+	 * @param allowed {@code false} to move its containment tree into the collection
+	 */
+	public void setLinksToOtherResourcesAllowed(boolean allowed) {
+		linksToOtherResourcesAllowed = allowed;
 	}
 
 	/**

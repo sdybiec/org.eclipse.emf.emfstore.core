@@ -390,6 +390,17 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	List<ESElementChange> getUncommittedChanges();
 
 	/**
+	 * Sets what happens to an element of another resource, such as a file open in another editor, when an element of this
+	 * project links to it. By default its whole containment tree is moved into this project. If links to other resources
+	 * are allowed, it stays where it is, and the link is no uncommitted change. Take such links out before you save,
+	 * commit or update: other users don't get them, and a commit fails on a different checksum. The setting isn't saved.
+	 *
+	 * @param allowed {@code true} to leave the elements of other resources where they are
+	 * @since 2.12
+	 */
+	void setLinksToOtherResourcesAllowed(boolean allowed);
+
+	/**
 	 * Returns the number of local operations that weren't committed yet. This is much faster than
 	 * {@link #getUncommittedChanges()}, so use it to find out whether to call that again.
 	 *

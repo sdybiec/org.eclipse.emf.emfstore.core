@@ -7,6 +7,9 @@
 - `ESLocalProject.commitOperations` and `undoOperations` commit or undo some of the local changes and keep the others, for
   applications that keep several documents in one project. `getUncommittedOperations` and `ESOperation.getId` tell the
   changes apart. See [Committing some of the local changes](docs/features.md#committing-some-of-the-local-changes).
+- `ESLocalProject.setLinksToOtherResourcesAllowed` leaves an element of another resource where it is when the project links
+  to it. By default EMFStore moves the element's whole tree into the project, even from a file open in another editor. See
+  [Links to other resources](docs/features.md#links-to-other-resources).
 
 ## 2.11.2 (2026-12-30)
 

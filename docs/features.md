@@ -372,6 +372,22 @@ project.commitOperations(ids, "Changed the orders", null, monitor);
   of others and gives them new ids.
 - Both try the result on copies of the project first, so on a large project they take longer than a normal commit or undo.
 
+## Links to other resources
+
+When an element of a project links to an element of another resource, such as a file open in another editor, EMFStore moves
+that element's whole containment tree into the project. *Since 2.12*, an application can turn this off:
+
+```java
+project.setLinksToOtherResourcesAllowed(true);
+```
+
+- The linked element stays in its resource, and the link is no local change. Lists are recorded as they look without such
+  links.
+- Take the links out before you save, commit or update the project, for example after asking the user whether to copy the
+  linked elements. Other users don't get such a link, and a commit fails because the checksums differ.
+- The setting isn't saved. Make it each time the workspace is opened.
+- Elements in no resource, such as new ones, are still added to the project.
+
 ## Attached files
 
 *Since 2.6.* Files that belong to a project, but not into its model, can be attached to it. The model refers to a file by an id

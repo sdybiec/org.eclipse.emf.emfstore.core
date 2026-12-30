@@ -12,6 +12,8 @@
 package org.eclipse.emf.emfstore.internal.client.model.changeTracking;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 
@@ -22,6 +24,7 @@ import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
+import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
@@ -84,6 +87,17 @@ public final class NotificationToOperationConverter {
 			return handleFeatureMap(n);
 		}
 
+		if (n.isReferenceNotification() && project.isLinksToOtherResourcesAllowed()) {
+			if (!n.getReference().isMany()) {
+				if (isOutside(n.getOldModelElementValue()) && isOutsideOrNull(n.getNewModelElementValue())
+					|| isOutside(n.getNewModelElementValue()) && n.getOldModelElementValue() == null) {
+					return null;
+				}
+			} else if (n.getEventType() != Notification.UNSET && hasOutsideValues(n)) {
+				return handleListWithOutsideValues(n);
+			}
+		}
+
 		switch (n.getEventType()) {
 
 		case Notification.SET:
@@ -134,6 +148,107 @@ public final class NotificationToOperationConverter {
 	}
 
 	// END COMPLEX CODE
+
+	private boolean isOutside(Object value) {
+		return value instanceof EObject && project.getModelElementId((EObject) value) == null
+			&& project.getDeletedModelElementId((EObject) value) == null;
+	}
+
+	private boolean isOutsideOrNull(Object value) {
+		return value == null || isOutside(value);
+	}
+
+	private boolean hasOutside(Collection<?> values) {
+		for (final Object value : values) {
+			if (isOutside(value)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean hasOutsideValues(NotificationInfo n) {
+		return hasOutside(getList(n)) || hasOutside(asList(n.getOldValue())) || hasOutside(asList(n.getNewValue()));
+	}
+
+	private static List<?> asList(Object value) {
+		return value instanceof Collection<?> ? new ArrayList<Object>((Collection<?>) value)
+			: Collections.singletonList(value);
+	}
+
+	private static List<?> getList(NotificationInfo n) {
+		final Object list = n.getNotifierModelElement().eGet(n.getReference(), false);
+		return list instanceof InternalEList<?> ? ((InternalEList<?>) list).basicList() : (List<?>) list;
+	}
+
+	/*
+	 * Records what happens to a list of references that holds elements outside of the project as it looks without them:
+	 * the others that apply the operation don't have them.
+	 */
+	private AbstractOperation handleListWithOutsideValues(NotificationInfo n) {
+		final int index = countInside(getList(n), n.getPosition());
+		final EObject owner = n.getNotifierModelElement();
+		final EReference reference = n.getReference();
+		final List<EObject> added = inside(n.getNewValue());
+		final List<EObject> removed = inside(n.getOldValue());
+		AbstractOperation operation = null;
+		switch (n.getEventType()) {
+		case Notification.ADD:
+		case Notification.ADD_MANY:
+			operation = added.isEmpty() ? null
+				: createMultiReferenceOperation(project, owner, reference, added, true, index);
+			break;
+		case Notification.REMOVE:
+		case Notification.REMOVE_MANY:
+			operation = removed.isEmpty() ? null
+				: createMultiReferenceOperation(project, owner, reference, removed, false, index);
+			break;
+		case Notification.SET:
+			if (!added.isEmpty() && !removed.isEmpty()) {
+				operation = handleSetReference(n);
+				((MultiReferenceSetOperation) operation).setIndex(index);
+			} else if (!added.isEmpty() || !removed.isEmpty()) {
+				operation = createMultiReferenceOperation(project, owner, reference,
+					added.isEmpty() ? removed : added, removed.isEmpty(), index);
+			}
+			break;
+		case Notification.MOVE:
+			if (!added.isEmpty()) {
+				final List<Object> before = new ArrayList<Object>(getList(n));
+				before.add((Integer) n.getOldValue(), before.remove(n.getPosition()));
+				final int oldIndex = countInside(before, (Integer) n.getOldValue());
+				operation = oldIndex == index ? null
+					: createMultiReferenceMoveOperation(project, owner, reference, added.get(0), oldIndex, index);
+			}
+			break;
+		default:
+			break;
+		}
+		if (operation instanceof MultiReferenceOperation && n.wasUnset()) {
+			((MultiReferenceOperation) operation).setUnset(UnsetType.WAS_UNSET);
+		}
+		return operation;
+	}
+
+	private int countInside(List<?> values, int end) {
+		int count = 0;
+		for (int i = 0; i < Math.min(end, values.size()); i++) {
+			if (!isOutside(values.get(i))) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	private List<EObject> inside(Object values) {
+		final List<EObject> inside = new ArrayList<EObject>();
+		for (final Object value : asList(values)) {
+			if (value instanceof EObject && !isOutside(value)) {
+				inside.add((EObject) value);
+			}
+		}
+		return inside;
+	}
 
 	private AbstractOperation handleFeatureMap(NotificationInfo n) {
 		final EObject owner = n.getNotifierModelElement();
