@@ -35,9 +35,10 @@ It works: EMFStore's own operations run unchanged on the split project, and the 
 
 ## What stands in the way
 
-1. **Links in feature maps load other parts.** EMF follows such a link while it saves a part or walks through its contents. With 16
-   of them per document, a commit took 89 ms instead of 26, and reading everything took 25 s instead of 4. The content stayed
-   right. Tessera would have to save feature maps without following links.
+1. **Links in feature maps** loaded other parts in Tessera 2.6.0, because EMF follows such a link while it saves a part. With 16
+   of them per document, a commit took 114 ms and reading everything 30 s. The release after 2.6.0 saves them without following
+   them: 32 ms and 4.8 s in the same test, with the same content. Code that goes through a feature map, or uses `eContents()` or
+   `eAllContents()`, still loads what it links to. An element that a feature map contains can't be split off.
 2. **Clients still need the whole project,** and they compute the checksum over all of it. They need the new checksum, and older
    clients the old one, which reads everything.
 3. **Checkout gets slower,** because all parts are read. The server could send the parts' files as they are.
