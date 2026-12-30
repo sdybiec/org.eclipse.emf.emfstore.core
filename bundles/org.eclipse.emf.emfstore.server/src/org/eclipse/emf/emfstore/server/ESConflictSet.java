@@ -14,6 +14,7 @@ package org.eclipse.emf.emfstore.server;
 
 import java.util.Set;
 
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 
@@ -52,4 +53,21 @@ public interface ESConflictSet {
 	 * @since 2.6
 	 */
 	ESObjectContainer<ESModelElementId> getRemoteState();
+
+	/**
+	 * Returns the value of one feature as it is on the server, without the local changes. In a large project this is much
+	 * faster than {@link #getRemoteState()}, because it normally needs no copy of the project.
+	 * <p>
+	 * An element of the project is given as its {@link ESModelElementId}: find it in the local project or, if the other
+	 * user added it, in {@link #getRemoteState()}. A referenced object outside the project is given as itself. Like
+	 * {@link #getRemoteState()}, call this before the project changes again.
+	 * </p>
+	 *
+	 * @param element an element that is in conflict
+	 * @param feature one of its features, but not a feature map
+	 * @return the value, a new list for a feature with many values, or {@code null} if the server does not have the
+	 *         element
+	 * @since 2.13
+	 */
+	Object getRemoteValue(ESModelElementId element, EStructuralFeature feature);
 }

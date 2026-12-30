@@ -17,8 +17,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -41,6 +43,10 @@ import org.eclipse.emf.emfstore.server.ESCloseableIterable;
  */
 public final class ProjectMerge {
 
+	/** With fewer elements for each operation, a partial copy saves little, and finding the elements takes time too. */
+	private static final int MIN_ELEMENTS_PER_OPERATION = 10;
+	private static final int MAX_PARTIAL_COPIES = 5;
+
 	private final SlotMerge.OrderMode orderMode;
 	private final AbstractChangePackage localChanges;
 	private final List<AbstractChangePackage> incomingChanges;
@@ -49,6 +55,8 @@ public final class ProjectMerge {
 	private final OperationSlots slots = new OperationSlots(features, classes);
 	private final Map<String, AbstractOperation> addedOperations = new LinkedHashMap<String, AbstractOperation>();
 	private ProjectVersions versions;
+	private PartialCopy partialRemote;
+	private Project remote;
 	private FullMergeCheck check;
 	private List<Set<Slot>> myGroups;
 	private SlotMergeRounds rounds;
@@ -72,26 +80,131 @@ public final class ProjectMerge {
 	 * @param project the project with the local changes
 	 */
 	public void read(Project project) {
-		versions = new ProjectVersions(project, features, classes);
 		check = FullMergeCheck.isEnabled() ? new FullMergeCheck(project) : null;
-		final Project copy = ModelUtil.clone(project);
-		ChangeWatch watch = new ChangeWatch(copy);
-		ProjectStates.undo(copy, localChanges);
-		versions.readBase(copy, watch.stop());
-		if (check != null) {
-			check.readBase(copy);
-		}
-		watch = new ChangeWatch(copy);
-		for (final AbstractChangePackage changePackage : incomingChanges) {
-			changePackage.apply(copy);
-		}
-		versions.readTheirs(copy, watch.stop());
-		if (check != null) {
-			check.readTheirs(copy, versions);
+		if (!readPartially(project)) {
+			readCompletely(project);
+		} else if (check != null) {
+			final ProjectVersions versionsRead = versions;
+			final PartialCopy copyRead = partialRemote;
+			readCompletely(project);
+			versions = versionsRead;
+			partialRemote = copyRead;
+			check.readTheirs(remote, versions);
+			remote = null;
 		}
 		myGroups = groups(slots, Collections.singletonList(localChanges));
 		rounds = new SlotMergeRounds(versions.base(), versions.mine(), versions.theirs(), myGroups,
 			groups(slots, incomingChanges), orderMode);
+	}
+
+	/** Replays the changes on a copy of the whole project. */
+	private void readCompletely(Project project) {
+		versions = new ProjectVersions(project, features, classes);
+		partialRemote = null;
+		remote = ModelUtil.clone(project);
+		ChangeWatch watch = new ChangeWatch(remote);
+		ProjectStates.undo(remote, localChanges);
+		versions.readBase(remote, watch.stop());
+		if (check != null) {
+			check.readBase(remote);
+		}
+		watch = new ChangeWatch(remote);
+		for (final AbstractChangePackage changePackage : incomingChanges) {
+			changePackage.apply(remote);
+		}
+		versions.readTheirs(remote, watch.stop());
+		if (check != null) {
+			check.readTheirs(remote, versions);
+		}
+	}
+
+	/**
+	 * Replays the changes on a copy of the elements they involve.
+	 *
+	 * @return whether that was possible
+	 */
+	private boolean readPartially(Project project) {
+		int operations = localChanges.size();
+		for (final AbstractChangePackage changePackage : incomingChanges) {
+			operations += changePackage.size();
+		}
+		final int size = project.getIdToEObjectMapping().size();
+		// a check uses the partial copy for projects of any size
+		if (check == null && operations > size / MIN_ELEMENTS_PER_OPERATION) {
+			return false;
+		}
+		final List<AbstractChangePackage> changes = new ArrayList<AbstractChangePackage>(incomingChanges);
+		changes.add(localChanges);
+		final Set<String> involved = PartialCopy.involved(changes);
+		try {
+			for (int attempt = 0; attempt < MAX_PARTIAL_COPIES; attempt++) {
+				if (check == null && involved.size() > size / 2) {
+					return false;
+				}
+				final PartialCopy partial = PartialCopy.of(project, involved);
+				if (partial == null) {
+					return false;
+				}
+				final Set<String> missed = replay(project, partial);
+				if (missed.isEmpty()) {
+					partialRemote = partial;
+					return true;
+				}
+				involved.addAll(missed);
+			}
+			// BEGIN SUPRESS CATCH EXCEPTION
+		} catch (final RuntimeException e) {
+			// END SUPRESS CATCH EXCEPTION
+			if (check != null) {
+				throw e;
+			}
+			// for example a model with code that needs more than the changed elements; the complete copy has everything
+			ModelUtil.logWarning("The changes could not be replayed on a part of the project; using all of it", e); //$NON-NLS-1$
+		}
+		return false;
+	}
+
+	/** @return the elements that the changes reached, but that were not copied completely */
+	private Set<String> replay(Project project, PartialCopy partial) {
+		versions = new ProjectVersions(project, features, classes);
+		final Project copy = partial.getProject();
+		ChangeWatch watch = new ChangeWatch(copy);
+		ProjectStates.undo(copy, localChanges);
+		Set<String> changed = watch.stop();
+		final Set<String> missed = partial.getMissed(changed);
+		if (!missed.isEmpty()) {
+			return missed;
+		}
+		versions.readBase(copy, changed);
+		watch = new ChangeWatch(copy);
+		for (final AbstractChangePackage changePackage : incomingChanges) {
+			changePackage.apply(copy);
+		}
+		changed = watch.stop();
+		missed.addAll(partial.getMissed(changed));
+		if (missed.isEmpty()) {
+			versions.readTheirs(copy, changed);
+		}
+		return missed;
+	}
+
+	/**
+	 * Finds an element as it is on the server, without the local changes.
+	 *
+	 * @param id its id
+	 * @param complete makes a copy of the whole project in its remote state
+	 * @return the element. Others that it refers to have an id, but may have no values. It is {@code null} if the server
+	 *         does not have the element.
+	 */
+	public EObject getRemoteElement(String id, Supplier<Project> complete) {
+		final Project project = partialRemote != null && partialRemote.isComplete(id) ? partialRemote.getProject()
+			: complete.get();
+		return project.getIdToEObjectMapping().get(id);
+	}
+
+	/** @return the project in its remote state if reading it took a complete copy, or {@code null} */
+	public Project getRemote() {
+		return remote;
 	}
 
 	/**

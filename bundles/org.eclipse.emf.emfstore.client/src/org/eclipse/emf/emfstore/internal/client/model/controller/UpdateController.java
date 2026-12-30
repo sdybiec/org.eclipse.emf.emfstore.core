@@ -19,9 +19,11 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
 import org.eclipse.emf.emfstore.client.observer.ESUpdateObserver;
@@ -306,9 +308,14 @@ public class UpdateController extends ServerCall<PrimaryVersionSpec> {
 			return null;
 		}
 		final Supplier<Project> remoteState = ProjectStates.remote(getProjectSpace().getProject(), localChanges,
-			incomingChanges);
+			incomingChanges, merge.getRemote());
 		ChangeConflictSet conflicts = merge.merge(idToEObjectMapping);
 		while (conflicts != null) {
+			conflicts.setRemoteElements(new Function<String, EObject>() {
+				public EObject apply(String id) {
+					return merge.getRemoteElement(id, remoteState);
+				}
+			});
 			resolve(conflicts, remoteState);
 			if (!merge.takeChoices()) {
 				throw new ChangeConflictException(Messages.UpdateController_UnresolvedConflicts, conflicts);

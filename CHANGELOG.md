@@ -1,6 +1,17 @@
 # Change log
 
-## 2.12.1 (not released yet)
+## 2.13.0 (not released yet)
+
+### Added
+
+- `ESConflictSet.getRemoteValue` gives the server's value of one feature in a conflict without copying the project, which
+  `getRemoteState` does.
+
+### Changed
+
+- An update with local changes no longer copies the whole project to find the conflicts. It copies the elements that the
+  changes involve. In a project of 30,000 elements, finding one conflict and reading the server's value takes 11 ms instead
+  of 153 ms.
 
 ### Fixed
 
