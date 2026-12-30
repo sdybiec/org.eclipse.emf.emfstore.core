@@ -24,7 +24,7 @@ build() { # NAME COMMIT
 	# localArtifacts=ignore: each side must use the bundles it builds, not installed ones of the other.
 	# One round on a small project shows that the harness runs and leaves its runtime for run.py.
 	(cd "$out/$1" && xvfb-run -a ./mvnw -B -f releng/emfstore-parent/pom.xml verify -Dtycho.localArtifacts=ignore \
-		-DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip -Dskip-scenarios-ted=true \
+		-DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip -Djacoco.skip=true -Dskip-scenarios-ted=true \
 		"-Demfstore.perf.args=-Demfstore.perf.elements=100 -Demfstore.perf.largeChanges=100") > "$out/$1.log" 2>&1 ||
 		{ grep -m 20 ERROR "$out/$1.log"; return 1; }
 	echo "$1: $(cat "$out/$1.commit")"
