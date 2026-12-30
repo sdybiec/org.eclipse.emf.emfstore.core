@@ -15,6 +15,8 @@ package org.eclipse.emf.emfstore.internal.client.model.impl.api;
 import static org.eclipse.emf.emfstore.internal.common.APIUtil.copy;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -37,6 +39,7 @@ import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
+import org.eclipse.emf.emfstore.client.exceptions.ESDependentOperationsException;
 import org.eclipse.emf.emfstore.client.exceptions.ESProjectNotSharedException;
 import org.eclipse.emf.emfstore.client.util.ESVoidCallable;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
@@ -47,15 +50,18 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceBinding;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
+import org.eclipse.emf.emfstore.internal.client.model.controller.CommitController;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.keys.KeyCheck;
 import org.eclipse.emf.emfstore.internal.client.model.impl.WorkspaceBase;
+import org.eclipse.emf.emfstore.internal.client.model.merge.OperationSelection;
 import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectStates;
 import org.eclipse.emf.emfstore.internal.common.APIUtil;
 import org.eclipse.emf.emfstore.internal.common.api.AbstractAPIImpl;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ESModelElementIdImpl;
+import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.impl.ProjectStateImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
@@ -81,6 +87,7 @@ import org.eclipse.emf.emfstore.server.model.ESElementChange;
 import org.eclipse.emf.emfstore.server.model.ESGlobalProjectId;
 import org.eclipse.emf.emfstore.server.model.ESHistoryInfo;
 import org.eclipse.emf.emfstore.server.model.ESLocalProjectId;
+import org.eclipse.emf.emfstore.server.model.ESOperation;
 import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESBranchVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
@@ -904,6 +911,16 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 	}
 
 	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#setLinksToOtherResourcesAllowed(boolean)
+	 */
+	public void setLinksToOtherResourcesAllowed(boolean allowed) {
+		((IdEObjectCollectionImpl) toInternalAPI().getProject()).setLinksToOtherResourcesAllowed(allowed);
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getUncommittedOperationCount()
@@ -913,6 +930,86 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 			public Integer call() throws Exception {
 				final AbstractChangePackage changes = toInternalAPI().getLocalChangePackage();
 				return changes == null ? 0 : changes.size();
+			}
+		});
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#getUncommittedOperations(int)
+	 */
+	public List<ESOperation> getUncommittedOperations(final int from) {
+		return RunESCommand.runReadOnly(new Callable<List<ESOperation>>() {
+			public List<ESOperation> call() throws Exception {
+				final AbstractChangePackage changes = toInternalAPI().getLocalChangePackage();
+				final List<ESOperation> result = new ArrayList<ESOperation>();
+				if (changes == null || changes.size() <= from) {
+					return result;
+				}
+				final ESCloseableIterable<AbstractOperation> operations = changes.operations();
+				try {
+					int index = 0;
+					for (final AbstractOperation operation : operations.iterable()) {
+						if (index++ >= from) {
+							result.add(operation.toAPI());
+						}
+					}
+				} finally {
+					operations.close();
+				}
+				return result;
+			}
+		});
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#canCommitOperations(Collection)
+	 */
+	public boolean canCommitOperations(final Collection<String> operationIds) {
+		return RunESCommand.runReadOnly(new Callable<Boolean>() {
+			public Boolean call() throws Exception {
+				try {
+					new OperationSelection(toInternalAPI().getProject(), toInternalAPI().getLocalChangePackage(),
+						operationIds).checkChosenFirst();
+					return Boolean.TRUE;
+				} catch (final ESDependentOperationsException e) {
+					return Boolean.FALSE;
+				}
+			}
+		});
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#commitOperations(Collection, String, ESCommitCallback,
+	 *      IProgressMonitor)
+	 */
+	public ESPrimaryVersionSpec commitOperations(Collection<String> operationIds, String logMessage,
+		ESCommitCallback callback, IProgressMonitor monitor) throws ESException {
+		checkIsShared();
+		// No surrounding command, as in commit.
+		return new CommitController((ProjectSpaceBase) toInternalAPI(), logMessage, callback, monitor)
+			.setOperations(operationIds).execute().toAPI();
+	}
+
+	/**
+	 *
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.client.ESLocalProject#undoOperations(Collection)
+	 */
+	public void undoOperations(final Collection<String> operationIds) throws ESDependentOperationsException {
+		RunESCommand.WithException.run(ESDependentOperationsException.class, new Callable<Void>() {
+			public Void call() throws Exception {
+				((ProjectSpaceBase) toInternalAPI()).undoOperations(operationIds);
+				return null;
 			}
 		});
 	}

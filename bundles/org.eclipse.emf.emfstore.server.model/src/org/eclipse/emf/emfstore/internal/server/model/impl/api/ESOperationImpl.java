@@ -42,4 +42,13 @@ public class ESOperationImpl extends AbstractAPIImpl<ESOperation, AbstractOperat
 	public List<ESElementChange> getElementChanges() {
 		return ESElementChangeImpl.of(Collections.singleton(toInternalAPI()));
 	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @see org.eclipse.emf.emfstore.server.model.ESOperation#getId()
+	 */
+	public String getId() {
+		return toInternalAPI().getIdentifier();
+	}
 }

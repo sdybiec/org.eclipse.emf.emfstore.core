@@ -348,6 +348,46 @@ for (ESElementChange change : project.getUncommittedChanges()) {
 
 The operations in a project's history describe themselves in the same way.
 
+## Committing some of the local changes
+
+*Since 2.12.* An application that keeps several documents in one project can commit or discard the changes of one document
+and keep those of the others:
+
+```java
+int before = project.getUncommittedOperationCount();
+// the user changes the orders
+List<String> ids = new ArrayList<>();
+for (ESOperation operation : project.getUncommittedOperations(before)) {
+	ids.add(operation.getId());
+}
+project.commitOperations(ids, "Changed the orders", null, monitor);
+```
+
+- `commitOperations` sends only the operations named and keeps the others as local changes.
+- `undoOperations` undoes only the operations named.
+- Both throw an `ESDependentOperationsException` and change nothing if the operations can't be separated from the others,
+  for example a link to an element that another local operation created. `canCommitOperations` tells beforehand.
+- `commitOperations` never updates. If the server has a newer version, it throws an `ESUpdateRequiredException`.
+- An operation keeps its id when the local copy is saved and opened again. An update merges the operations with the changes
+  of others and gives them new ids.
+- Both try the result on copies of the project first, so on a large project they take longer than a normal commit or undo.
+
+## Links to other resources
+
+When an element of a project links to an element of another resource, such as a file open in another editor, EMFStore moves
+that element's whole containment tree into the project. *Since 2.12*, an application can turn this off:
+
+```java
+project.setLinksToOtherResourcesAllowed(true);
+```
+
+- The linked element stays in its resource, and the link is no local change. Lists are recorded as they look without such
+  links.
+- Take the links out before you save, commit or update the project, for example after asking the user whether to copy the
+  linked elements. Other users don't get such a link, and a commit fails because the checksums differ.
+- The setting isn't saved. Make it each time the workspace is opened.
+- Elements in no resource, such as new ones, are still added to the project.
+
 ## Attached files
 
 *Since 2.6.* Files that belong to a project, but not into its model, can be attached to it. The model refers to a file by an id

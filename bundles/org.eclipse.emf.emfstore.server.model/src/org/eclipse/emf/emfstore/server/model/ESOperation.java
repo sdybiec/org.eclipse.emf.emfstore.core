@@ -39,4 +39,13 @@ public interface ESOperation {
 	 * @since 2.6
 	 */
 	List<ESElementChange> getElementChanges();
+
+	/**
+	 * Returns what identifies this operation. It stays the same when the local copy is saved and opened again, and until
+	 * an update merges the operation with the changes of others.
+	 *
+	 * @return the identifier
+	 * @since 2.12
+	 */
+	String getId();
 }

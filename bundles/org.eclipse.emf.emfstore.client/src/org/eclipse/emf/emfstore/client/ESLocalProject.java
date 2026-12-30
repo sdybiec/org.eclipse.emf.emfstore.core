@@ -12,6 +12,7 @@
  ******************************************************************************/
 package org.eclipse.emf.emfstore.client;
 
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 
@@ -19,6 +20,7 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
+import org.eclipse.emf.emfstore.client.exceptions.ESDependentOperationsException;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
@@ -27,6 +29,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.ESElementChange;
 import org.eclipse.emf.emfstore.server.model.ESLocalProjectId;
+import org.eclipse.emf.emfstore.server.model.ESOperation;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESBranchVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
@@ -387,6 +390,17 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	List<ESElementChange> getUncommittedChanges();
 
 	/**
+	 * Sets what happens to an element of another resource, such as a file open in another editor, when an element of this
+	 * project links to it. By default its whole containment tree is moved into this project. If links to other resources
+	 * are allowed, it stays where it is, and the link is no uncommitted change. Take such links out before you save,
+	 * commit or update: other users don't get them, and a commit fails on a different checksum. The setting isn't saved.
+	 *
+	 * @param allowed {@code true} to leave the elements of other resources where they are
+	 * @since 2.12
+	 */
+	void setLinksToOtherResourcesAllowed(boolean allowed);
+
+	/**
 	 * Returns the number of local operations that weren't committed yet. This is much faster than
 	 * {@link #getUncommittedChanges()}, so use it to find out whether to call that again.
 	 *
@@ -394,6 +408,58 @@ public interface ESLocalProject extends ESProject, ESObjectContainer<ESModelElem
 	 * @since 2.6
 	 */
 	int getUncommittedOperationCount();
+
+	/**
+	 * Returns the local operations that weren't committed yet, for example to find out after a change which operations
+	 * belong to it.
+	 *
+	 * @param from how many operations to leave out at the start, for example {@link #getUncommittedOperationCount()} from
+	 *            before the change
+	 * @return the operations from there on, in the order they were made; empty if there are none
+	 * @since 2.12
+	 */
+	List<ESOperation> getUncommittedOperations(int from);
+
+	/**
+	 * Tells whether some of the local operations can be committed without the others, for example before the user saves
+	 * changes that link to something not saved yet. Nothing is changed or sent.
+	 *
+	 * @param operationIds the {@link ESOperation#getId() ids} of the operations
+	 * @return whether {@link #commitOperations} would accept them
+	 * @throws IllegalArgumentException if one of the ids isn't that of a local operation
+	 * @since 2.12
+	 */
+	boolean canCommitOperations(Collection<String> operationIds);
+
+	/**
+	 * Commits some of the local operations and keeps the others as local changes. The elements of the model stay the
+	 * same objects. If the server has a newer version, nothing is sent and the callback isn't asked to update.
+	 *
+	 * @param operationIds the {@link ESOperation#getId() ids} of the operations to commit
+	 * @param logMessage a message describing the changes being committed
+	 * @param callback an optional {@link ESCommitCallback}, which is shown only the operations to commit
+	 * @param monitor a monitor to track the progress of the commit
+	 * @return the new base version, or the old one if nothing was committed
+	 * @throws ESDependentOperationsException if the operations can't be committed without the others
+	 * @throws ESUpdateRequiredException if the server has a newer version
+	 * @throws ESException if any other error occurs during the commit
+	 * @throws IllegalArgumentException if one of the ids isn't that of a local operation
+	 * @since 2.12
+	 */
+	ESPrimaryVersionSpec commitOperations(Collection<String> operationIds, String logMessage,
+		ESCommitCallback callback, IProgressMonitor monitor)
+		throws ESDependentOperationsException, ESUpdateRequiredException, ESException;
+
+	/**
+	 * Undoes some of the local operations and keeps the others. Elements that the others created or changed stay the same
+	 * objects wherever undoing the chosen operations alone is enough.
+	 *
+	 * @param operationIds the {@link ESOperation#getId() ids} of the operations to undo
+	 * @throws ESDependentOperationsException if others need them; nothing is undone then
+	 * @throws IllegalArgumentException if one of the ids isn't that of a local operation
+	 * @since 2.12
+	 */
+	void undoOperations(Collection<String> operationIds) throws ESDependentOperationsException;
 
 	/**
 	 * Returns a copy of the project as it was committed, without the local changes. Find an element by its id, which is

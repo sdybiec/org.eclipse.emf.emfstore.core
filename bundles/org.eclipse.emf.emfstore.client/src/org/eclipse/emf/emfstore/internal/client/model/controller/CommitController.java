@@ -14,8 +14,10 @@ package org.eclipse.emf.emfstore.internal.client.model.controller;
 import java.io.File;
 import java.text.MessageFormat;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.Callable;
 
@@ -31,6 +33,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.keys.KeyCheck;
+import org.eclipse.emf.emfstore.internal.client.model.merge.OperationSelection;
 import org.eclipse.emf.emfstore.internal.client.model.util.EMFStoreClientUtil;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -69,6 +72,7 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 	private final BranchVersionSpec branch;
 	private int sentOperationCount;
 	private String leaseToken;
+	private Collection<String> chosenOperations;
 
 	/**
 	 * Constructor.
@@ -156,7 +160,8 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		getProgressMonitor().subTask(Messages.CommitController_CheckingChanges);
 
 		// check if there are any changes. Branch commits are allowed with no changes, whereas normal commits are not.
-		if (!getProjectSpace().isDirty() && branch == null) {
+		if (branch == null
+			&& (!getProjectSpace().isDirty() || chosenOperations != null && chosenOperations.isEmpty())) {
 			callback.noLocalChanges(getProjectSpace().toAPI());
 			EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Stopping commit because no changes and no new branch", //$NON-NLS-1$
 				getProjectSpace(), branch, getUsersession());
@@ -183,8 +188,20 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Gathering changes...", //$NON-NLS-1$
 			getProjectSpace(), branch, getUsersession());
 
-		final AbstractChangePackage localChangePackage = getProjectSpace().getLocalChangePackage();
+		final AbstractChangePackage localChangePackage = chosenOperations == null
+			? getProjectSpace().getLocalChangePackage()
+			: copyChosenOperations();
+		try {
+			return commit(logMessage, branch, localChangePackage, checkedAt);
+		} finally {
+			if (chosenOperations != null) {
+				deleteFiles(localChangePackage);
+			}
+		}
+	}
 
+	private PrimaryVersionSpec commit(final String logMessage, final BranchVersionSpec branch,
+		final AbstractChangePackage localChangePackage, final long checkedAt) throws ESException {
 		setLogMessage(logMessage, localChangePackage);
 
 		if (leaseToken == null) {
@@ -253,6 +270,10 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 
 	private boolean updateAfterRefusal(BranchVersionSpec branch, ESUpdateRequiredException refusal)
 		throws ESException {
+		if (chosenOperations != null) {
+			// an update merges the operations, so the chosen ones could not be told apart any more
+			return false;
+		}
 		if (leaseToken != null || branch != null) {
 			// the sync updates within its lease and retries
 			return false;
@@ -324,12 +345,16 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		RunESCommand.WithException.run(ESException.class, new Callable<Void>() {
 			public Void call() throws Exception {
 				final ProjectSpaceBase projectSpace = getProjectSpace();
+				if (chosenOperations != null) {
+					finalizeChosen(newBaseVersion);
+					return null;
+				}
 				final List<AbstractOperation> laterOperations = removeOperationsAfterSent(
 					projectSpace.getLocalChangePackage());
 				projectSpace.applyOperations(reversed(laterOperations), false);
 				try {
 					getProgressMonitor().subTask(Messages.CommitController_ComputingChecksum);
-					handleChecksumProcessing(newBaseVersion);
+					handleChecksumProcessing(newBaseVersion, projectSpace.getProject());
 					// BEGIN SUPRESS CATCH EXCEPTION
 				} catch (final Exception e) {
 					// END SUPRESS CATCH EXCEPTION
@@ -343,13 +368,64 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 				// The server has the commit, so a listener failing while the later edits are put back must not
 				// undo this step or lose the edits: they stay local operations and the failure is logged.
 				logReapplyFailure(projectSpace.reapplyLocalOperations(laterOperations));
-				projectSpace.updateDirtyState();
-				UpdateController.checkIdCache(projectSpace.getProject());
-
-				// Observers ran inside the caller's command before, and may write to the model.
-				ESWorkspaceProviderImpl.getObserverBus().notify(ESCommitObserver.class)
-					.commitCompleted(projectSpace.toAPI(), newBaseVersion.toAPI(), getProgressMonitor());
+				committed(newBaseVersion);
 				return null;
+			}
+		});
+	}
+
+	private void committed(PrimaryVersionSpec newBaseVersion) {
+		getProjectSpace().updateDirtyState();
+		UpdateController.checkIdCache(getProjectSpace().getProject());
+
+		// Observers ran inside the caller's command before, and may write to the model.
+		ESWorkspaceProviderImpl.getObserverBus().notify(ESCommitObserver.class)
+			.commitCompleted(getProjectSpace().toAPI(), newBaseVersion.toAPI(), getProgressMonitor());
+	}
+
+	/**
+	 * Takes the committed operations out of the local changes. The model doesn't change: the check before the commit has
+	 * shown that it is the same with the others made after them.
+	 */
+	private void finalizeChosen(PrimaryVersionSpec newBaseVersion) throws ESException {
+		final ProjectSpaceBase projectSpace = getProjectSpace();
+		final AbstractChangePackage localChanges = projectSpace.getLocalChangePackage();
+		final OperationSelection selection = new OperationSelection(projectSpace.getProject(), localChanges,
+			chosenOperations);
+		getProgressMonitor().subTask(Messages.CommitController_ComputingChecksum);
+		if (Configuration.getClientBehavior().isChecksumCheckActive()) {
+			handleChecksumProcessing(newBaseVersion, selection.copyWithChosen());
+		}
+		projectSpace.setBaseVersion(newBaseVersion);
+		projectSpace.setMergedVersion(null);
+		localChanges.clear();
+		localChanges.addAll(selection.getOthers());
+		committed(newBaseVersion);
+	}
+
+	/**
+	 * Commits only some of the local operations. The others stay local.
+	 *
+	 * @param identifiers the identifiers of the operations to commit
+	 * @return this
+	 */
+	public CommitController setOperations(Collection<String> identifiers) {
+		chosenOperations = new LinkedHashSet<String>(identifiers);
+		return this;
+	}
+
+	private AbstractChangePackage copyChosenOperations() throws ESException {
+		return RunESCommand.WithException.runWithResult(ESException.class, new Callable<AbstractChangePackage>() {
+			public AbstractChangePackage call() throws Exception {
+				final OperationSelection selection = new OperationSelection(getProjectSpace().getProject(),
+					getProjectSpace().getLocalChangePackage(), chosenOperations);
+				selection.checkChosenFirst();
+				final AbstractChangePackage chosen = ChangePackageUtil.createChangePackage(
+					Configuration.getClientBehavior().useInMemoryChangePackage());
+				for (final AbstractOperation operation : selection.getChosen()) {
+					chosen.add(ModelUtil.clone(operation));
+				}
+				return chosen;
 			}
 		});
 	}
@@ -378,10 +454,11 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 		return reversed;
 	}
 
-	private void handleChecksumProcessing(final PrimaryVersionSpec newBaseVersion) throws ESException {
+	private void handleChecksumProcessing(final PrimaryVersionSpec newBaseVersion, Project project)
+		throws ESException {
 		boolean validChecksum = true;
 		try {
-			validChecksum = performChecksumCheck(newBaseVersion, getProjectSpace().getProject());
+			validChecksum = performChecksumCheck(newBaseVersion, project);
 		} catch (final SerializationException exception) {
 			WorkspaceUtil.logWarning(MessageFormat.format(Messages.CommitController_ChecksumComputationFailed,
 				getProjectSpace().getProjectName()), exception);
@@ -540,7 +617,8 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 			if (!getProjectSpace().getBaseVersion().equals(resolvedVersion)) {
 				EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Update required", getProjectSpace(), branch, //$NON-NLS-1$
 					getUsersession());
-				if (!callback.baseVersionOutOfDate(getProjectSpace().toAPI(), getProgressMonitor())) {
+				if (chosenOperations != null
+					|| !callback.baseVersionOutOfDate(getProjectSpace().toAPI(), getProgressMonitor())) {
 					EMFStoreClientUtil.logProjectDetails(LOGGING_PREFIX, "Stopping commit because update required", //$NON-NLS-1$
 						getProjectSpace(), branch, getUsersession());
 					throw new ESUpdateRequiredException();

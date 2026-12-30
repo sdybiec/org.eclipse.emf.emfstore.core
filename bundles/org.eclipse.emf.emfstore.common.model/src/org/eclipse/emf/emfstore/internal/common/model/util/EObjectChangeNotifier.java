@@ -308,7 +308,11 @@ public class EObjectChangeNotifier extends EContentAdapter {
 			// it is being added, and gets its id with the element that contains it
 			return;
 		}
-		collection.addCutElement(getCutElement(eObject));
+		final EObject cutElement = getCutElement(eObject);
+		if (collection.isLinksToOtherResourcesAllowed() && cutElement.eResource() != null) {
+			return;
+		}
+		collection.addCutElement(cutElement);
 	}
 
 	private static boolean isAboutToReturn(EObject eObject) {
