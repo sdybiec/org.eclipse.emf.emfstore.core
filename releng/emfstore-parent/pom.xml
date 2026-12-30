@@ -99,7 +99,7 @@
 									<id>emfstore-api-baseline</id>
 									<url>https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/${emfstore-api-baseline}/</url>
 								</repository>
-								<!-- What that release needs, as in emfstore.target -->
+								<!-- What that release needs, as in its emfstore.target. Remove Edapt once the release is 2.13.0 or later -->
 								<repository>
 									<url>https://download.eclipse.org/releases/2026-09/</url>
 								</repository>

@@ -10,5 +10,4 @@ Require-Bundle: org.eclipse.emf.emfstore.common.model;bundle-version="[2.13.0,3.
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
 Export-Package: org.eclipse.emf.emfstore.internal.migration;version="2.13.0"; x-friends:="org.eclipse.emf.emfstore.client,  org.eclipse.emf
- .emfstore.server,  org.eclipse.emf.emfstore.migration.edapt";uses:="o
- rg.eclipse.core.runtime"
+ .emfstore.server";uses:="org.eclipse.core.runtime"

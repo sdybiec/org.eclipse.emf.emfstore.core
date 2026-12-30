@@ -42,7 +42,6 @@
 		<module>../../tests/org.eclipse.emf.emfstore.client.test.ui</module>
 		<module>../../tests/org.eclipse.emf.emfstore.performance.test</module>
 		<module>../../tests/org.eclipse.emf.emfstore.client.ui.test</module>
-		<module>../../tests/org.eclipse.emf.emfstore.migration.edapt.test</module>
 		<module>../../tests/org.eclipse.emf.emfstore.migration.cambium.test</module>
 	</modules>
 

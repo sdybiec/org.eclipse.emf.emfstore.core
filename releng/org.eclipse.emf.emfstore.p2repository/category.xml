@@ -42,9 +42,6 @@
    <feature id="org.eclipse.emf.emfstore.client.ui.rap.feature" version="0.0.0">
       <category name="org.eclipse.emf.emfstore.other"/>
    </feature>
-   <feature id="org.eclipse.emf.emfstore.migration.edapt.feature" version="0.0.0">
-      <category name="org.eclipse.emf.emfstore.other"/>
-   </feature>
    <feature id="org.eclipse.emf.emfstore.migration.cambium.feature" version="0.0.0">
       <category name="org.eclipse.emf.emfstore.other"/>
    </feature>

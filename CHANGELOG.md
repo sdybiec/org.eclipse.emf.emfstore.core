@@ -14,6 +14,12 @@
   changes involve. In a project of 30,000 elements, finding one conflict and reading the server's value takes 11 ms instead
   of 153 ms.
 
+### Removed
+
+- The migrator for Edapt (`org.eclipse.emf.emfstore.migration.edapt.feature`). Use Cambium to upgrade stored models. If you have data
+  that needs an upgrade with Edapt, do that with 2.12 first, see
+  [Upgrading stored models](docs/administration.md#upgrading-stored-models).
+
 ### Fixed
 
 - Project folders: if two users give the same name, `update()` now renames the entry of the user who updates, as `sync()` did

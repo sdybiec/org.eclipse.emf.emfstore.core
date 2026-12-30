@@ -81,6 +81,7 @@ Version ranges such as `bundle-version="[1.9.0,2.0.0)"` exclude 2.0. Change them
 | `ESXmlRpcWebServerProvider`, extension point `org.eclipse.emf.emfstore.server.webServerProvider` | None. The server always uses its own Jetty. |
 | Extension point `org.eclipse.emf.emfstore.common.model.serializationOptions` | None. It only affected XML-RPC. |
 | Change recording option `changePackageFragmentationSize` | None. Large commits are streamed. |
+| The migrator for Edapt, since 2.13 | [Cambium](features.md#upgrading-models-with-cambium). Upgrade your data [with Edapt first](administration.md#upgrading-stored-models). |
 | Shipped `emfstoreServer.keystore` and `emfstoreClient.keystore` | The server creates a key. See above. |
 | JVM-wide `javax.net.ssl.*` properties and host name check | EMFStore configures only its own connections. Set the properties yourself if other code relied on them. |
 

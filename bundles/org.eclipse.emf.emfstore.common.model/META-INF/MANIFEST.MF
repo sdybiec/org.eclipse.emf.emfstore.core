@@ -47,6 +47,6 @@ Export-Package: org.eclipse.emf.emfstore.common.model;version="2.13.0"
  .eclipse.emf.emfstore.client.test,  org.eclipse.emf.emfstore.client.c
  onflictdetection.test,  org.eclipse.emf.ecp.emfstore.core,  org.eclip
  se.emf.emfstore.client.api.test,  org.eclipse.emf.emfstore.performanc
- e.test,  org.eclipse.emf.emfstore.migration.edapt,  org.eclipse.emf.e
- mfstore.ecore.test,  org.eclipse.emf.emfstore.ecore"
+ e.test,  org.eclipse.emf.emfstore.ecore.test,  org.eclipse.emf.emfstore
+ .ecore"
 
