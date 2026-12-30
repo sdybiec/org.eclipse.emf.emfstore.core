@@ -213,6 +213,19 @@ public class ChosenOperationsTest extends ESTestWithTwoClients {
 	}
 
 	@Test
+	public void theNewestOperationsComeInTheOrderTheyWereMade() throws ESException {
+		share();
+		final List<String> made = new ArrayList<String>();
+		for (int i = 0; i < 5; i++) {
+			made.addAll(ids(rename(i % 2 == 0 ? orders : products, "Name " + i))); //$NON-NLS-1$
+		}
+		assertEquals(5, made.size());
+		for (int from = 0; from <= 5; from++) {
+			assertEquals(made.subList(from, 5), ids(project().getUncommittedOperations(from)));
+		}
+	}
+
+	@Test
 	public void aNewElementIsCommittedWithoutItsSiblingDocument() throws ESException {
 		share();
 		final TestElement[] added = new TestElement[2];

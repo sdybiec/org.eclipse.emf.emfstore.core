@@ -1,5 +1,14 @@
 # Change log
 
+## 2.13.1 (2026-12-30)
+
+### Fixed
+
+- With `ESLocalProject.setLinksToOtherResourcesAllowed(true)`, an edit to a list no longer takes longer the longer the list
+  is. Since 2.12.0 each edit checked every element of the list and made an unused id for it.
+- `ESLocalProject.getUncommittedOperations(from)` reads only the operations it returns, from the end of the list. It used to
+  read all uncommitted operations, so an application that asked after each edit got slower with every edit.
+
 ## 2.13.0 (2026-12-30)
 
 ### Added

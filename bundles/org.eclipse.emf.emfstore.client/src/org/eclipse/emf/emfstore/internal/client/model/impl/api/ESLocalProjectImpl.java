@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -948,17 +949,18 @@ public class ESLocalProjectImpl extends AbstractAPIImpl<ESLocalProjectImpl, Proj
 				if (changes == null || changes.size() <= from) {
 					return result;
 				}
-				final ESCloseableIterable<AbstractOperation> operations = changes.operations();
+				// from the end, because callers ask for the newest few of what can be a long file
+				final int count = changes.size() - Math.max(0, from);
+				final ESCloseableIterable<AbstractOperation> operations = changes.reversedOperations();
 				try {
-					int index = 0;
-					for (final AbstractOperation operation : operations.iterable()) {
-						if (index++ >= from) {
-							result.add(operation.toAPI());
-						}
+					final Iterator<AbstractOperation> newest = operations.iterable().iterator();
+					while (result.size() < count && newest.hasNext()) {
+						result.add(newest.next().toAPI());
 					}
 				} finally {
 					operations.close();
 				}
+				Collections.reverse(result);
 				return result;
 			}
 		});
