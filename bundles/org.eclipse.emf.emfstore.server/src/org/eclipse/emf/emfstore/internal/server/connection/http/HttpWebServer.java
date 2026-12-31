@@ -118,6 +118,14 @@ public final class HttpWebServer {
 	}
 
 	/**
+	 * @param name the endpoint's name
+	 * @return the endpoint, or <code>null</code> if there is none of that name
+	 */
+	public HttpEndpoint getEndpoint(String name) {
+		return endpoints.get(name);
+	}
+
+	/**
 	 * Removes an endpoint and stops the server when none is left.
 	 *
 	 * @param name the endpoint's name

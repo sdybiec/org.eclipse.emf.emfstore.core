@@ -57,6 +57,10 @@ An administrator of the server machine, and a super user of EMFStore, are truste
   then: clients trust a certificate that the owner of the old key announces.
 - **Passwords outside the server's data:** if you change one in the property file or in LDAP, sessions that are already open
   stay open until they time out. End them with the command `session-end`, or restart the server.
+- **The interface for web clients** was added after this review, too, and is off by default. It only reads. Each request goes
+  through the same login, rights and audit log as those of desktop clients. Sessions travel in a header, never in a cookie, so
+  a foreign page can't use them, and only the configured sites can read answers. What a script on an allowed page does is up
+  to that site.
 - **The administration interface** was added after this review. By default only the server's machine reaches it. Whoever can read
   `admin.json` in the server's folder administrates the server, but could also change its data directly. Passwords are checked
   and slowed down like other logins. The session of a client that is logged in as an administrator or operator is accepted

@@ -86,6 +86,10 @@ files while it holds all monitors in the order of `ServerLocks`. Code that needs
 `HistoryTrimmer` deletes the content of old versions. The versions themselves stay, because a version's number is its position in
 the history; `ProjectHistory.trimmedTo` says from where on the changes are complete. `ClientPositions` remembers what each user
 got last. Code that needs what changed in a version calls `TrimmedHistory.checkHasChanges` first.
+`WebServer` in `internal.server.web` is a third one, for [programs in a browser](web-clients.md). It uses the same calls as the
+others and writes elements with `WebModel`; `web/client` is its counterpart in TypeScript. A client replaces what it gets, so
+the way changes are merged stays in one place.
+
 The command line and the format of backups are in the bundle `org.eclipse.emf.emfstore.server.admin`, which uses only the JDK.
 The view for administrators is in `org.eclipse.emf.emfstore.client.ui.admin` and uses the same `AdminClient`. The view of the
 servers is `RepositoryView` in `org.eclipse.emf.emfstore.client.ui`; plug-ins add commands to it with menu contributions to

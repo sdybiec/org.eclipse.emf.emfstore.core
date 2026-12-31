@@ -28,8 +28,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import javax.crypto.Cipher;
-
 import org.eclipse.emf.emfstore.internal.admin.AdminClient;
 import org.eclipse.emf.emfstore.internal.admin.BackupArchive;
 import org.eclipse.emf.emfstore.internal.admin.Json;
@@ -50,6 +48,7 @@ import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACUser;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.ServerAdmin;
+import org.eclipse.emf.emfstore.internal.server.web.WebServer;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.model.ESUser;
 import org.eclipse.jetty.http.HttpHeader;
@@ -151,6 +150,10 @@ public final class AdminServer {
 	private void reloadCertificate() throws IOException, ESException {
 		HttpWebServer.getInstance().reloadCertificate();
 		HttpWebServer.reloadCertificate(server);
+		final WebServer webServer = EMFStoreController.getInstance().getWebServer();
+		if (webServer != null) {
+			webServer.reloadCertificate();
+		}
 		try {
 			writeAccessFile(ServerConfiguration.getAdminSetting(ServerConfiguration.ADMIN_ADDRESS,
 				ServerConfiguration.ADMIN_ADDRESS_DEFAULT));
@@ -260,17 +263,14 @@ public final class AdminServer {
 	/* Logins arrive encrypted with the server's key, and are slowed down after too many failures. */
 	private boolean verify(String name, String password) {
 		try {
-			final Cipher cipher = Cipher.getInstance(ServerConfiguration.getProperties().getProperty(
-				ServerConfiguration.KEYSTORE_CIPHER_ALGORITHM, ServerConfiguration.KEYSTORE_CIPHER_ALGORITHM_DEFAULT));
-			cipher.init(Cipher.ENCRYPT_MODE, ServerKeyStoreManager.getInstance().getServerCertificate().getPublicKey());
-			final String encrypted = Base64.getEncoder().encodeToString(cipher.doFinal(password.getBytes()));
+			final String encrypted = ServerKeyStoreManager.getInstance().encryptForLogin(password);
 			final ClientVersionInfo version = ModelFactory.eINSTANCE.createClientVersionInfo();
 			version.setName("administration"); //$NON-NLS-1$
 			version.setVersion(ServerConfiguration.getServerVersion());
 			synchronized (MonitorProvider.getInstance().getMonitor("authentication")) { //$NON-NLS-1$
 				return accessControl.getLoginService().verifyUser(name, encrypted, version.toAPI());
 			}
-		} catch (final GeneralSecurityException | ServerKeyStoreException ex) {
+		} catch (final ServerKeyStoreException ex) {
 			ModelUtil.logException("Could not check a password", ex); //$NON-NLS-1$
 			return false;
 		}

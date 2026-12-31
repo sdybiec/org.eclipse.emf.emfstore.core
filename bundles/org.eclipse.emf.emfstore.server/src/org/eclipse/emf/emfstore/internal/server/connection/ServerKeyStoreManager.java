@@ -141,6 +141,25 @@ public final class ServerKeyStoreManager {
 		throw new ServerKeyStoreException(failure);
 	}
 
+	/**
+	 * Encrypts a password as clients do, for a login that reached the server in another way.
+	 *
+	 * @param password the password
+	 * @return the encrypted password
+	 * @throws ServerKeyStoreException if that fails, for example because the password is too long
+	 */
+	public String encryptForLogin(String password) throws ServerKeyStoreException {
+		try {
+			final Cipher cipher = Cipher.getInstance(ServerConfiguration.getProperties().getProperty(
+				ServerConfiguration.KEYSTORE_CIPHER_ALGORITHM,
+				ServerConfiguration.KEYSTORE_CIPHER_ALGORITHM_DEFAULT));
+			cipher.init(Cipher.ENCRYPT_MODE, getServerCertificate().getPublicKey());
+			return Base64.encodeBase64String(cipher.doFinal(password.getBytes()));
+		} catch (final GeneralSecurityException ex) {
+			throw new ServerKeyStoreException(ex);
+		}
+	}
+
 	/*
 	 * Clients keep passwords encrypted, so after the key was replaced they send one for an older key, and one that knows
 	 * the next key already uses that.
