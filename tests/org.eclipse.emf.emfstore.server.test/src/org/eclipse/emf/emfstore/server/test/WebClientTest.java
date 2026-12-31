@@ -366,6 +366,9 @@ public class WebClientTest extends AbstractAdministrationTest {
 
 	private void editOnce(Random random) throws Exception {
 		tell("edit " + random.nextInt(1000000) + ' ' + random.nextInt(10));
+		if (random.nextInt(4) == 0) {
+			tell("revert " + random.nextInt(1000000) + ' ' + random.nextInt(10));
+		}
 		if (random.nextBoolean()) {
 			// the web client has to merge
 			change(random, 1 + random.nextInt(8));
@@ -376,7 +379,14 @@ public class WebClientTest extends AbstractAdministrationTest {
 		final int kind = random.nextInt(8);
 		if (kind == 0) {
 			assertTrue(tell("discard").contains(" same "));
+		} else if (kind == 2) {
+			assertTrue(tell("update").contains(" same "));
 		} else {
+			if (kind == 3) {
+				tell("merge");
+				tell("revert " + random.nextInt(1000000) + ' ' + random.nextInt(6));
+				tell("edit " + random.nextInt(1000000) + ' ' + random.nextInt(3));
+			}
 			if (kind == 1) {
 				tell("lose");
 				tell("edit " + random.nextInt(1000000) + ' ' + random.nextInt(3));

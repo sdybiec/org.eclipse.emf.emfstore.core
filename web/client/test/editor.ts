@@ -3,13 +3,17 @@
 //   commit SEED COUNT   commits, makes more edits while the commit is under way, and commits those, too
 //   lose                commits, but loses the answer
 //   discard             gives up the edits
+//   update              gets the newest version and keeps the edits, then commits them, which must change nothing
+//   merge               gets the newest version and keeps the edits
+//   revert SEED COUNT   keeps the edits, makes more, and goes back to those it kept, and then on to no edits and back
 //   refresh             gets the newest version
 // After each, it writes the copy as XMI if it has no edits, and says so.
 import { createInterface } from "node:readline";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { saveXmi } from "@emf-sapwood/xmi";
-import { EmfStoreClient } from "../src/index.ts";
+import { EmfStoreClient, type KeptEdits } from "../src/index.ts";
+import { contentsOf } from "./contents.ts";
 import { edit, randomOf } from "./random-edits.ts";
 
 const [url = "", projectId = "", folder = ""] = process.argv.slice(2);
@@ -27,7 +31,7 @@ const client = new EmfStoreClient({
   },
 });
 await client.logIn(process.env["EMFSTORE_USER"] ?? "", process.env["EMFSTORE_PASSWORD"] ?? "");
-const project = await client.open(projectId);
+const project = await client.open(projectId, { revertible: true });
 const problems: string[] = [];
 
 function makeEdits(seed: number, count: number): void {
@@ -40,6 +44,16 @@ function makeEdits(seed: number, count: number): void {
 function check(change: { reason?: Error } | null): void {
   if (change?.reason !== undefined) {
     problems.push(`loaded again: ${change.reason.stack}`);
+  }
+}
+
+function compare(before: string, what: string): void {
+  const now = contentsOf(project).split("\n");
+  const old = before.split("\n");
+  if (before !== now.join("\n")) {
+    const missing = old.filter((each) => !now.includes(each));
+    const added = now.filter((each) => !old.includes(each));
+    problems.push(`${what} gave another model: ${missing.slice(0, 3).join(" ")} became ${added.slice(0, 3).join(" ")}`);
   }
 }
 
@@ -66,6 +80,41 @@ async function run(command: string, seed: number, count: number): Promise<void> 
         () => undefined,
       );
       break;
+    case "update": {
+      const { change } = await project.update();
+      check(change);
+      const updated = contentsOf(project);
+      const version = project.version;
+      const committed = await project.commit("updated");
+      check(committed.change);
+      if (project.version <= version + 1) {
+        compare(updated, "the commit after an update");
+      }
+      if (committed.overwritten.length > 0 && project.version <= version + 1) {
+        problems.push("the update left conflicts");
+      }
+      break;
+    }
+    case "merge":
+      check((await project.update()).change);
+      break;
+    case "revert": {
+      const kept = JSON.parse(JSON.stringify(project.keptEdits())) as KeptEdits;
+      const before = contentsOf(project);
+      makeEdits(seed, count);
+      project.revertTo(kept);
+      compare(before, "going back to the kept edits");
+      project.revertTo(null);
+      if (project.hasEdits) {
+        problems.push("there are edits after taking all back");
+      }
+      project.revertTo(kept);
+      compare(before, "going back to the kept edits from none");
+      if (kept.elements.length + kept.deleted.length > 0 !== project.hasEdits) {
+        problems.push("the edits aren't known any more");
+      }
+      break;
+    }
     case "discard":
       check(await project.discard());
       break;

@@ -68,12 +68,22 @@ const { change, overwritten } = await project.commit("Added the second edition")
 - **The server merges.** It uses the same code as desktop clients do when they update. Edits to different features are kept side
   by side. Where the user and somebody else changed the same, the user's edit wins, and `overwritten` names those elements.
 - **The copy stands still while there are edits.** `hasEdits` says whether there are any, and `onEdit` calls a function after
-  each. `follow` calls `onWaiting` when somebody else committed; the new version comes with the next `commit` or `discard`.
+  each. `follow` calls `onWaiting` when somebody else committed; the new version comes with the next `commit`, `update` or
+  `discard`.
 - **`discard`** gives up the edits and brings the newest version.
+- **`update`** brings the newest version and keeps the edits, without committing them. With `ask: true` it changes nothing if
+  there are conflicts, and `conflicts` lists the ids of the elements to decide, so that the user can choose. Call it again
+  with the ids where the others should win in `theirs` and those where the edits should win in `mine`. With `ask` still on,
+  it stops only for conflicts that came up since.
+- **`keptEdits` and `revertTo`** let a program go back to an earlier moment, or to no edits at all, without the server. Open
+  the project with `revertible: true` for this; the copy then also remembers the version from the server, which takes about as
+  much memory again. Edits can only be gone back to while the copy is still the same version.
 - **A failed commit loses nothing.** The edits stay in the copy, and the next `commit` sends them again. If the server had stored
   them and only its answer got lost, they aren't stored twice. If the session ended, call `logIn` and commit again.
 - **Editing goes on during a commit.** `change` is `null` then: the copy still shows what the user did, and gets the new version
   with the commit of the later edits.
+- **`commit(message, { onlyNewest: true })`** doesn't merge. If there is a newer version it fails with status 409 and keeps the
+  edits, so that the user can update first. With `hold: true`, `follow` tells about newer versions and leaves the copy alone.
 - **New objects get their ids** when they are put into the project. A removed object can be put back in and keeps its id.
 - **`reload` drops the edits.** So does `discard`, which is the only way on if a commit fails with status 410: the server
   no longer has the history from the copy's version on.
@@ -105,10 +115,12 @@ All addresses start with `/web/v1/`. Except for the login, each request needs th
 | `POST login` with `{"user", "password"}` as `application/json` | `{"session", "user"}` |
 | `GET projects` | The projects the user may read: `[{"id", "name", "description", "version"}]` |
 | `GET projects/ID/metamodel` | The packages the project uses, as Ecore documents: `[{"nsURI", "ecore"}]` |
+| `GET projects/ID/version` | The newest version's number and checksum |
 | `GET projects/ID/model` | The newest version, see below |
 | `GET projects/ID/changes?since=VERSION&checksum=CHECKSUM` | What changed since a version, in the same form |
 | `POST projects/ID/changes` with `{"version", "checksum", "elements"}` | The same, and also the elements with these ids. For a client that gives up its edits |
 | `POST projects/ID/commits` | Stores edits, see below |
+| `POST projects/ID/merges` | Merges edits with the newest version and stores nothing, see below |
 | `GET projects/ID/events` | An event stream with an event for each new version, and when the project is deleted |
 
 A model looks like this. The changes since a version name each new or changed element with everything it holds itself, so a
@@ -156,6 +168,17 @@ A commit names what the client changed since its version:
 - `committed`, with `elements` and `deleted`, is for a client that edited its copy during an earlier commit and still has the old
   version. It names what that commit held.
 
+A merge takes the same, without `id` and `message`, and two more:
+
+- `ask`: `true` to get only the conflicts if there are any that neither `theirs` nor `mine` decides. `theirs` in the answer then
+  holds their elements as they are in the newest version.
+- `theirs`: the ids of the elements where the others win a conflict.
+- `mine`: the ids of the elements where the edits win, as they do without it. It only matters for `ask`.
+
+The answer has `conflicts`, a list of the ids of the elements that are decided together for each conflict; `state`, what changed
+since the client's version; and `edits`, the elements where the edits still make a difference, with the edits. Elements in
+`edits` take the place of those in `state`.
+
 The answer is `{"overwritten": [ids], "state": {...}}`. The state has all changes since the client's version, and every element
 that the client named, as it is now.
 
@@ -164,9 +187,11 @@ that the client named, as it is now.
 | 400 | The edits don't fit the model. The error says why. |
 | 401 | No session, or it has ended. Log in again. |
 | 403, 404 | The user may not read or change the project, or there is none. |
+| 409 | There is a newer version, and the commit said `"onlyNewest": true`. |
 | 410 | The server can't say what changed since that version, because its history was trimmed or it was restored from a backup. Load the model again. |
 | 413 | The commit is larger than 32 MB. |
-| 503 | The project is busy, or the server is in maintenance. Try again. |
+| 423 | Another user's desktop client is syncing and holds the project. Try again. |
+| 503 | The server is in maintenance; the error has the operator's message. Or others commit all the time. Try again later. |
 
 Errors have the form `{"error": "..."}`.
 

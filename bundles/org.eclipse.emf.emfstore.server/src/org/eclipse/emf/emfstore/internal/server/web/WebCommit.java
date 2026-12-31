@@ -17,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import org.eclipse.emf.ecore.EClass;
@@ -44,8 +45,21 @@ import org.eclipse.emf.emfstore.server.ESCloseableIterable;
  */
 final class WebCommit {
 
-	/** The changes to store, and what they overwrite. */
-	record Merged(AbstractChangePackage changes, Set<String> overwritten) {
+	/**
+	 * What came out of a merge.
+	 *
+	 * @param changes the changes to store, or <code>null</code> if none are left
+	 * @param conflicts what both sides changed
+	 */
+	record Merged(AbstractChangePackage changes, List<SlotConflict> conflicts) {
+		/** @return the ids of the elements where the edits took the place of what somebody else committed */
+		Set<String> overwritten() {
+			final Set<String> overwritten = new LinkedHashSet<String>();
+			for (final SlotConflict conflict : conflicts) {
+				overwritten.addAll(conflict.elements());
+			}
+			return overwritten;
+		}
 	}
 
 	private static final String PREFIX = "web-"; //$NON-NLS-1$
@@ -66,7 +80,11 @@ final class WebCommit {
 	 * @throws InvalidEditException if a part is missing
 	 */
 	WebCommit(Map<String, Object> request) throws InvalidEditException {
-		if (!(request.get("id") instanceof String) || !ID.matcher((String) request.get("id")).matches()) { //$NON-NLS-1$ //$NON-NLS-2$
+		this(request, true);
+	}
+
+	private WebCommit(Map<String, Object> request, boolean isStored) throws InvalidEditException {
+		if (isStored && !(request.get("id") instanceof String && ID.matcher((String) request.get("id")).matches())) { //$NON-NLS-1$ //$NON-NLS-2$
 			throw new InvalidEditException("Give the commit an id of 16 to 64 letters and digits."); //$NON-NLS-1$
 		}
 		if (!(request.get("version") instanceof Number) || !(request.get("checksum") instanceof String)) { //$NON-NLS-1$ //$NON-NLS-2$
@@ -86,6 +104,17 @@ final class WebCommit {
 			? (Map<?, ?>) request.get("committed") : null; //$NON-NLS-1$
 		committedElements = committed == null ? List.of() : members(committed.get("elements")); //$NON-NLS-1$
 		committedDeleted = committed == null ? List.of() : members(committed.get("deleted")); //$NON-NLS-1$
+	}
+
+	/**
+	 * Reads edits that are only merged, and not stored.
+	 *
+	 * @param request what the client sent
+	 * @return the edits
+	 * @throws InvalidEditException if a part is missing
+	 */
+	static WebCommit forMerge(Map<String, Object> request) throws InvalidEditException {
+		return new WebCommit(request, false);
 	}
 
 	private static Collection<?> members(Object value) throws InvalidEditException {
@@ -158,10 +187,12 @@ final class WebCommit {
 	 * @param base the version the client has
 	 * @param head a copy of the newest version, which gets the edits
 	 * @param incoming what others changed between the two
-	 * @return the changes to store, or <code>null</code> if none are left
+	 * @param decision which side wins a conflict
+	 * @return the changes that lead from the newest version to the merged one
 	 * @throws InvalidEditException if the edits do not fit the model
 	 */
-	Merged merge(Project base, Project head, List<AbstractChangePackage> incoming) throws InvalidEditException {
+	Merged merge(Project base, Project head, List<AbstractChangePackage> incoming,
+		Function<SlotConflict, SlotConflict.Side> decision) throws InvalidEditException {
 		final SlotFeatures features = new SlotFeatures();
 		final Map<String, EClass> classes = new HashMap<String, EClass>();
 		final SlotState theirs = read(head, features, classes);
@@ -189,11 +220,11 @@ final class WebCommit {
 			}
 		}
 		final SlotMerge.Result merged = SlotMerge.merge(original, mine, theirs, List.of(), groups,
-			conflict -> SlotConflict.Side.MINE, getOrderMode());
+			decision, getOrderMode());
 		final List<AbstractOperation> operations = new RecordingWriter(head, features, classes, theirs, merged.state())
 			.record();
 		if (operations.isEmpty()) {
-			return null;
+			return new Merged(null, merged.conflicts());
 		}
 		final String difference = ProjectState.of(head, features).state().differenceTo(merged.state());
 		if (difference != null) {
@@ -204,11 +235,7 @@ final class WebCommit {
 		final AbstractChangePackage changes = ChangePackageUtil
 			.createChangePackage(!ServerConfiguration.useFileBasedChangePackageOnServer());
 		changes.addAll(operations);
-		final Set<String> overwritten = new LinkedHashSet<String>();
-		for (final SlotConflict conflict : merged.conflicts()) {
-			overwritten.addAll(conflict.elements());
-		}
-		return new Merged(changes, overwritten);
+		return new Merged(changes, merged.conflicts());
 	}
 
 	private static SlotState read(Project project, SlotFeatures features, Map<String, EClass> classes)

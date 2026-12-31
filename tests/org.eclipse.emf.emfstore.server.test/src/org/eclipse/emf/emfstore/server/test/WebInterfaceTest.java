@@ -25,6 +25,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.KeyStore;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -390,6 +391,84 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		project.update(new NullProgressMonitor());
 		assertEquals("web", one.getName());
 		assertEquals("web", one.getDescription());
+	}
+
+	/** A client can bring in what others committed before it commits, and decide about what both changed. */
+	@Test
+	public void editsCanBeMergedWithoutStoringThem() throws Exception {
+		final ESLocalProject project = share("undecided");
+		final TestElement one = Create.testElement("one");
+		final TestElement two = Create.testElement("two");
+		Add.toProject(project, one);
+		Add.toProject(project, two);
+		project.commit(new NullProgressMonitor());
+		final String oneId = project.getModelElementId(one).getId();
+		final String twoId = project.getModelElementId(two).getId();
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				one.setName("desktop");
+				two.setDescription("desktop");
+				return null;
+			}
+		});
+		project.commit(new NullProgressMonitor());
+		final Map<String, Object> request = new LinkedHashMap<String, Object>(edits("unused", model, List.of(
+			element(oneId, true, Map.of("name", "web")), element(twoId, true, Map.of("name", "web"))), List.of()));
+		request.remove("id");
+
+		request.put("ask", Boolean.TRUE);
+		Map<String, Object> answer = merge(path, request);
+		assertEquals(List.of(List.of(oneId)), answer.get("conflicts"));
+		assertFalse(answer.containsKey("state"));
+		@SuppressWarnings("unchecked")
+		final Map<String, Object> newest = (Map<String, Object>) answer.get("theirs");
+		assertEquals("desktop", values(newest, oneId).get("name"));
+		request.put("mine", List.of(oneId));
+		answer = merge(path, request);
+		assertEquals(List.of(), answer.get("conflicts"));
+		assertEquals("web", values(edited(answer), oneId).get("name"));
+		request.remove("mine");
+
+		request.put("ask", Boolean.FALSE);
+		answer = merge(path, request);
+		assertEquals(2L, version(state(answer)));
+		assertEquals("desktop", values(state(answer), oneId).get("name"));
+		assertEquals("web", values(edited(answer), oneId).get("name"));
+		assertEquals(Map.of("name", "web", "description", "desktop"), values(edited(answer), twoId));
+
+		request.put("theirs", List.of(oneId));
+		answer = merge(path, request);
+		assertEquals(List.of(twoId), elements(edited(answer)).stream().map(WebInterfaceTest::id).toList());
+		assertEquals(2L, version(getObject(path + "version")));
+
+		request.put("id", "commit-0000000001");
+		request.put("onlyNewest", Boolean.TRUE);
+		assertEquals(409, post(path + "commits", request).statusCode());
+		assertEquals(2L, version(getObject(path + "version")));
+	}
+
+	private Map<String, Object> merge(String path, Map<String, Object> edits) throws Exception {
+		final HttpResponse<String> answer = post(path + "merges", edits);
+		assertEquals(answer.body(), 200, answer.statusCode());
+		return Json.parseObject(answer.body());
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> edited(Map<String, Object> answer) {
+		return (Map<String, Object>) answer.get("edits");
+	}
+
+	private static Object id(Map<String, Object> element) {
+		return element.get("id");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> values(Map<String, Object> state, String id) {
+		return (Map<String, Object>) elements(state).stream().filter(each -> id.equals(id(each))).findFirst().get()
+			.get("values");
 	}
 
 	/** The server's setting decides whose order a list gets that both users changed. */

@@ -68,9 +68,10 @@ export class Copy {
   /**
    * Takes over a state. Objects of elements that stay are kept.
    *
+   * @param kept the ids of deleted elements that may come back, whose objects are still known
    * @throws if the state doesn't fit this copy, which is then incomplete and has to be replaced
    */
-  apply(state: ModelState): void {
+  apply(state: ModelState, kept: readonly string[] = []): void {
     const changed: [EObject, ElementState][] = [];
     for (const each of state.elements) {
       changed.push([this.#elements.get(each.id) ?? this.#create(each), each]);
@@ -82,7 +83,8 @@ export class Copy {
       }
       this.#setAll(element, each, true);
     }
-    this.#forget(state.deleted);
+    const comingBack = new Set(kept);
+    this.#forget(state.deleted.filter((id) => !comingBack.has(id)));
     let pass = 0;
     // the opposite ends of references follow by themselves, but not always in the right order
     for (let again = true; again; pass++) {
@@ -95,6 +97,23 @@ export class Copy {
       }
     }
     this.#identify(changed, moved);
+  }
+
+  /**
+   * The value a state from the server gives to a feature, as an array if the feature has many values. An element that
+   * this copy doesn't have is undefined.
+   */
+  valueOf(element: EObject, feature: EStructuralFeature, state: ElementState): unknown {
+    const value = state.values[feature.name ?? ""];
+    if (value === undefined) {
+      return feature.many ? [] : create(element.eClass()).eGet(feature);
+    }
+    const values = this.#entries(element, feature.name ?? "", value).map(([member, each]) => {
+      const isKnown = typeof each !== "string" || member.eType instanceof EDataType || this.#elements.has(each);
+      const converted = isKnown ? this.#convert(member, each) : undefined;
+      return member === feature || !isKnown ? converted : createFeatureMapEntry(member, converted);
+    });
+    return feature.many ? values : values[0];
   }
 
   #create(state: ElementState): EObject {

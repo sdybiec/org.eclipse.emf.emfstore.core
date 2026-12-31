@@ -29,6 +29,8 @@ export class EditTracker extends EContentAdapter {
   readonly #created = new Set<EObject>();
   /** All that left its place, whether it came back or not. */
   readonly #left = new Set<EObject>();
+  /** The ids of deleted elements that have no object any more. */
+  readonly #gone = new Set<string>();
 
   constructor(copy: Copy, resource: Resource, onEdit: () => void) {
     super();
@@ -46,7 +48,7 @@ export class EditTracker extends EContentAdapter {
   }
 
   get isEmpty(): boolean {
-    return this.#changed.size === 0 && this.#created.size === 0 && this.#left.size === 0;
+    return this.#changed.size === 0 && this.#created.size === 0 && this.#left.size === 0 && this.#gone.size === 0;
   }
 
   /** Runs a change that comes from the server, after which there are no edits. */
@@ -64,6 +66,38 @@ export class EditTracker extends EContentAdapter {
       this.#changed.clear();
       this.#created.clear();
       this.#left.clear();
+      this.#gone.clear();
+    }
+  }
+
+  /** Runs a change that comes from the server or from kept edits, after which there are these edits. */
+  replace(change: () => void, edits: Edits): void {
+    this.accept(change);
+    this.#revision++;
+    for (const each of edits.elements) {
+      const element = this.#copy.element(each.id);
+      if (element === null) {
+        continue;
+      }
+      if (each.isNew === true) {
+        this.#created.add(element);
+      } else {
+        const features = this.#note(element);
+        for (const name of [...Object.keys(each.values), ...(each.unset ?? [])]) {
+          const feature = element.eClass().getEStructuralFeature(name);
+          if (feature !== null) {
+            features.add(feature);
+          }
+        }
+      }
+    }
+    for (const id of edits.deleted) {
+      const element = this.#copy.element(id);
+      if (element === null) {
+        this.#gone.add(id);
+      } else {
+        this.#left.add(element);
+      }
     }
   }
 
@@ -76,6 +110,7 @@ export class EditTracker extends EContentAdapter {
         ids.add(id);
       }
     }
+    this.#gone.forEach((each) => ids.add(each));
     return [...ids];
   }
 
@@ -96,7 +131,7 @@ export class EditTracker extends EContentAdapter {
       .filter((each) => !this.#isPresent(each) && !this.#created.has(each))
       .map((each) => this.#copy.id(each))
       .filter((id) => id !== null);
-    return { elements, deleted };
+    return { elements, deleted: [...deleted, ...this.#gone] };
   }
 
   override notifyChanged(notification: Notification): void {
@@ -197,6 +232,7 @@ export class EditTracker extends EContentAdapter {
       ...(element.eContainer() === null ? { root: true } : {}),
       values,
       ...(unset.length === 0 ? {} : { unset }),
+      ...(isNew ? { isNew } : {}),
     };
   }
 
