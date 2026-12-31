@@ -2,7 +2,7 @@
 <feature
       id="org.eclipse.emf.emfstore.license.feature"
       label="EMFStore License"
-      version="2.13.3.qualifier"
+      version="2.14.0.qualifier"
       provider-name="Eclipse Modeling Project">
 
    <description>

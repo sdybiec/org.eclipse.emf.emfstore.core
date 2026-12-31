@@ -65,6 +65,7 @@ import org.eclipse.emf.emfstore.internal.server.connection.ConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpAdminConnectionHandler;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpConnectionHandler;
+import org.eclipse.emf.emfstore.internal.server.connection.http.HttpWebServer;
 import org.eclipse.emf.emfstore.internal.server.core.AdminEmfStoreImpl;
 import org.eclipse.emf.emfstore.internal.server.core.EMFStoreImpl;
 import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
@@ -90,6 +91,7 @@ import org.eclipse.emf.emfstore.internal.server.startup.ServerHrefMigrator;
 import org.eclipse.emf.emfstore.internal.server.startup.StartupListener;
 import org.eclipse.emf.emfstore.internal.server.storage.ServerXMIResourceSetProvider;
 import org.eclipse.emf.emfstore.internal.server.storage.XMIServerURIConverter;
+import org.eclipse.emf.emfstore.internal.server.web.WebServer;
 import org.eclipse.emf.emfstore.server.ESDynamicModelProvider;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
 import org.eclipse.emf.emfstore.server.auth.ESAuthenticationControlType;
@@ -134,6 +136,7 @@ public class EMFStoreController implements IApplication, Runnable {
 	private EMFStore emfStore;
 	private AdminEmfStore adminEmfStore;
 	private AdminServer adminServer;
+	private WebServer webServer;
 	private Timer trashTimer;
 	private AccessControl accessControl;
 	private Set<ConnectionHandler<? extends EMFStoreInterface>> connectionHandlers;
@@ -230,6 +233,8 @@ public class EMFStoreController implements IApplication, Runnable {
 			throw new FatalESException(ex.getMessage(), ex);
 		}
 		adminServer = AdminServer.start(this, adminEmfStore, EMFStoreImpl.getLeases(emfStore), audit);
+		webServer = WebServer
+			.start(HttpWebServer.getInstance().getEndpoint(HttpConnectionHandler.NAME_IN_PATH));
 
 		handlePostStartupListener();
 		registerShutdownHook();
@@ -758,6 +763,10 @@ public class EMFStoreController implements IApplication, Runnable {
 			adminServer.stop();
 			adminServer = null;
 		}
+		if (webServer != null) {
+			webServer.stop();
+			webServer = null;
+		}
 		BackupSchedule.stop();
 		if (trashTimer != null) {
 			trashTimer.cancel();
@@ -871,6 +880,13 @@ public class EMFStoreController implements IApplication, Runnable {
 			throw new FatalESException(e);
 		}
 		return emfStoreController;
+	}
+
+	/**
+	 * @return the interface for web clients, or <code>null</code> if it doesn't run
+	 */
+	public WebServer getWebServer() {
+		return webServer;
 	}
 
 	/**

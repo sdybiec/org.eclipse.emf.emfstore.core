@@ -291,6 +291,18 @@ public final class ServerConfiguration {
 	/** Default of {@link #EVENTS_HEARTBEAT}. A client gives up after three times as long. */
 	public static final String EVENTS_HEARTBEAT_DEFAULT = "20000"; //$NON-NLS-1$
 
+	/** The port of the interface for web clients. There is none if it is not set. */
+	public static final String WEB_PORT = "emfstore.web.port"; //$NON-NLS-1$
+
+	/** The address the interface for web clients listens on. */
+	public static final String WEB_ADDRESS = "emfstore.web.address"; //$NON-NLS-1$
+
+	/** By default only this machine reaches the interface for web clients. */
+	public static final String WEB_ADDRESS_DEFAULT = "127.0.0.1"; //$NON-NLS-1$
+
+	/** The sites whose pages may use the interface for web clients, separated by commas. */
+	public static final String WEB_ORIGINS = "emfstore.web.origins"; //$NON-NLS-1$
+
 	/** The port of the administration interface. There is none if it is not set. */
 	public static final String ADMIN_PORT = "emfstore.admin.port"; //$NON-NLS-1$
 

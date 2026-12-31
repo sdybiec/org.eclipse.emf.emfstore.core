@@ -232,6 +232,19 @@ public final class ProjectEvents {
 	 * @param sessionId the session, already checked
 	 */
 	void open(Request request, Response response, Callback callback, SessionId sessionId) {
+		open(request, response, callback, sessionId, Request.extractQueryParameters(request).getValue(PROJECT));
+	}
+
+	/**
+	 * Answers a request with events, until the client leaves or the project goes.
+	 *
+	 * @param request the request
+	 * @param response the answer
+	 * @param callback called when the answer ends
+	 * @param sessionId the session of the client, which has to be valid
+	 * @param project the id of the project
+	 */
+	public void open(Request request, Response response, Callback callback, SessionId sessionId, String project) {
 		final AccessControl access;
 		synchronized (this) {
 			access = accessControl;
@@ -245,7 +258,6 @@ public final class ProjectEvents {
 			Response.writeError(request, response, callback, HttpStatus.NOT_FOUND_404, "No events"); //$NON-NLS-1$
 			return;
 		}
-		final String project = Request.extractQueryParameters(request).getValue(PROJECT);
 		if (project == null || project.isEmpty()) {
 			Response.writeError(request, response, callback, HttpStatus.BAD_REQUEST_400, "No project"); //$NON-NLS-1$
 			return;

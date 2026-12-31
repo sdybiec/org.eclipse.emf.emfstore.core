@@ -1,0 +1,454 @@
+/*******************************************************************************
+ * Copyright (c) 2026 Contributors to this EMFStore fork.
+ *
+ * All rights reserved. This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License v1.0
+ * which accompanies this distribution, and is available at
+ * http://www.eclipse.org/legal/epl-v10.html
+ *
+ * Contributors: see the git history
+ ******************************************************************************/
+package org.eclipse.emf.emfstore.internal.server.web;
+
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.GZIPOutputStream;
+
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.emfstore.internal.admin.Json;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
+import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
+import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
+import org.eclipse.emf.emfstore.internal.server.connection.http.HttpEndpoint;
+import org.eclipse.emf.emfstore.internal.server.connection.http.HttpWebServer;
+import org.eclipse.emf.emfstore.internal.server.connection.http.ProjectEvents;
+import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
+import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
+import org.eclipse.emf.emfstore.internal.server.model.ClientVersionInfo;
+import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectInfo;
+import org.eclipse.emf.emfstore.internal.server.model.SessionId;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
+import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
+import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
+import org.eclipse.jetty.http.HttpHeader;
+import org.eclipse.jetty.http.HttpStatus;
+import org.eclipse.jetty.io.Content;
+import org.eclipse.jetty.server.Handler;
+import org.eclipse.jetty.server.Request;
+import org.eclipse.jetty.server.Response;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.util.Callback;
+import org.eclipse.jetty.util.Fields;
+import org.eclipse.jetty.util.thread.QueuedThreadPool;
+
+/**
+ * Lets programs in a browser read projects: over HTTPS, as JSON, on a port of its own. It only runs if that port is set.
+ * Users, rights, sessions and the counting of calls are those of EMFStore's own protocol, whose server methods it calls.
+ * <p>
+ * docs/web-clients.md describes the requests.
+ */
+public final class WebServer {
+
+	private static final String PREFIX = "/web/v1/"; //$NON-NLS-1$
+	private static final String BEARER = "Bearer "; //$NON-NLS-1$
+	private static final String ERROR = "error"; //$NON-NLS-1$
+	private static final String VERSION = "version"; //$NON-NLS-1$
+	private static final String CHECKSUM = "checksum"; //$NON-NLS-1$
+	private static final String GZIP = "gzip"; //$NON-NLS-1$
+	private static final int MAX_THREADS = 50;
+	private static final int MAX_BODY = 64 * 1024;
+
+	private final HttpEndpoint emfStore;
+	private final List<String> origins;
+	private Server server;
+	private int port;
+
+	private WebServer(HttpEndpoint emfStore) {
+		this.emfStore = emfStore;
+		origins = Arrays.stream(ServerConfiguration.getAdminSetting(ServerConfiguration.WEB_ORIGINS, "").split(",")) //$NON-NLS-1$ //$NON-NLS-2$
+			.map(String::trim).filter(origin -> !origin.isEmpty()).toList();
+	}
+
+	/**
+	 * Starts the interface if its port is set.
+	 *
+	 * @param emfStore the server's methods
+	 * @return the interface, or <code>null</code> if it doesn't run
+	 */
+	public static WebServer start(HttpEndpoint emfStore) {
+		final String configured = ServerConfiguration.getAdminSetting(ServerConfiguration.WEB_PORT, null);
+		if (configured == null) {
+			return null;
+		}
+		final WebServer result = new WebServer(emfStore);
+		// BEGIN SUPRESS CATCH EXCEPTION
+		try {
+			result.start(Integer.parseInt(configured));
+			return result;
+		} catch (final Exception ex) {
+			// END SUPRESS CATCH EXCEPTION
+			ModelUtil.logException("The interface for web clients did not start on port " + configured //$NON-NLS-1$
+				+ ". The server runs without it.", ex); //$NON-NLS-1$
+			result.stop();
+			return null;
+		}
+	}
+
+	// BEGIN SUPRESS CATCH EXCEPTION
+	private void start(int requestedPort) throws Exception {
+		final String address = ServerConfiguration.getAdminSetting(ServerConfiguration.WEB_ADDRESS,
+			ServerConfiguration.WEB_ADDRESS_DEFAULT);
+		final QueuedThreadPool threads = new QueuedThreadPool(MAX_THREADS);
+		threads.setName("emfstore-web"); //$NON-NLS-1$
+		server = new Server(threads);
+		final ServerConnector connector = HttpWebServer.createConnector(server);
+		connector.setHost(address);
+		connector.setPort(requestedPort);
+		server.addConnector(connector);
+		server.setHandler(new RequestHandler());
+		server.start();
+		port = connector.getLocalPort();
+		ModelUtil.logInfo("Interface for web clients listening on " + address + ':' + port); //$NON-NLS-1$
+	}
+	// END SUPRESS CATCH EXCEPTION
+
+	/**
+	 * Stops the interface.
+	 */
+	public void stop() {
+		// BEGIN SUPRESS CATCH EXCEPTION
+		try {
+			if (server != null) {
+				server.stop();
+			}
+		} catch (final Exception ex) {
+			// END SUPRESS CATCH EXCEPTION
+			ModelUtil.logException("Stopping the interface for web clients failed", ex); //$NON-NLS-1$
+		}
+	}
+
+	/**
+	 * Uses the certificate that the key store has now.
+	 *
+	 * @throws ESException if that fails
+	 */
+	public void reloadCertificate() throws ESException {
+		HttpWebServer.reloadCertificate(server);
+	}
+
+	/**
+	 * @return the port the interface listens on
+	 */
+	public int getPort() {
+		return port;
+	}
+
+	/** An answer that is no result. */
+	private static final class Refusal extends Exception {
+		private static final long serialVersionUID = 1L;
+		private final int status;
+
+		Refusal(int status, String message) {
+			super(message);
+			this.status = status;
+		}
+	}
+
+	/** Writes an answer's body. */
+	private interface Body {
+		void write(Writer out) throws IOException;
+	}
+
+	private final class RequestHandler extends Handler.Abstract {
+
+		@Override
+		public boolean handle(Request request, Response response, Callback callback) throws Exception {
+			response.getHeaders().put(HttpHeader.CACHE_CONTROL, "no-store"); //$NON-NLS-1$
+			response.getHeaders().put("X-Content-Type-Options", "nosniff"); //$NON-NLS-1$ //$NON-NLS-2$
+			allowOrigin(request, response);
+			final String path = Request.getPathInContext(request);
+			if ("OPTIONS".equals(request.getMethod())) { //$NON-NLS-1$
+				// a browser asks this way whether a page of another site may send the actual request
+				response.setStatus(HttpStatus.NO_CONTENT_204);
+				callback.succeeded();
+				return true;
+			}
+			// BEGIN SUPRESS CATCH EXCEPTION
+			try {
+				if (!path.startsWith(PREFIX)) {
+					throw new Refusal(HttpStatus.NOT_FOUND_404, "No such path."); //$NON-NLS-1$
+				}
+				final String[] parts = path.substring(PREFIX.length()).split("/"); //$NON-NLS-1$
+				if (parts.length == 1 && "login".equals(parts[0])) { //$NON-NLS-1$
+					requireMethod(request, "POST"); //$NON-NLS-1$
+					send(request, response, callback, HttpStatus.OK_200, text(logIn(request)));
+					return true;
+				}
+				requireMethod(request, "GET"); //$NON-NLS-1$
+				final SessionId session = getSession(request);
+				if (parts.length == 3 && "events".equals(parts[2]) && "projects".equals(parts[0])) { //$NON-NLS-1$ //$NON-NLS-2$
+					ProjectEvents.getInstance().open(request, response, callback, session,
+						URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+					return true;
+				}
+				send(request, response, callback, HttpStatus.OK_200, read(parts, session, request));
+			} catch (final Refusal ex) {
+				refuse(request, response, callback, ex.status, ex.getMessage());
+			} catch (final ESException ex) {
+				refuse(request, response, callback, getStatus(ex), ex.getMessage());
+			} catch (final Exception ex) {
+				// END SUPRESS CATCH EXCEPTION
+				ModelUtil.logException("Web client: " + path + " failed", ex); //$NON-NLS-1$ //$NON-NLS-2$
+				refuse(request, response, callback, HttpStatus.INTERNAL_SERVER_ERROR_500,
+					"The server could not answer. Its log says why."); //$NON-NLS-1$
+			}
+			return true;
+		}
+	}
+
+	private Body read(String[] parts, SessionId session, Request request) throws Exception {
+		if (parts.length == 1 && "projects".equals(parts[0])) { //$NON-NLS-1$
+			return text(listProjects(session));
+		} else if (parts.length == 3 && "projects".equals(parts[0])) { //$NON-NLS-1$
+			final ProjectId projectId = ModelFactory.eINSTANCE.createProjectId();
+			projectId.setId(URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+			switch (parts[2]) {
+			case "metamodel": //$NON-NLS-1$
+				return readMetamodel(session, projectId);
+			case "model": //$NON-NLS-1$
+				return readModel(session, projectId);
+			case "changes": //$NON-NLS-1$
+				return readChanges(session, projectId, Request.extractQueryParameters(request));
+			default:
+				break;
+			}
+		}
+		throw new Refusal(HttpStatus.NOT_FOUND_404, "No such path."); //$NON-NLS-1$
+	}
+
+	// ---- who asks
+
+	private void allowOrigin(Request request, Response response) {
+		if (origins.isEmpty()) {
+			return;
+		}
+		// the answer differs by this header, which a cache has to know
+		response.getHeaders().put(HttpHeader.VARY, "Origin"); //$NON-NLS-1$
+		final String origin = request.getHeaders().get(HttpHeader.ORIGIN);
+		if (origin != null && origins.contains(origin)) {
+			response.getHeaders().put(HttpHeader.ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+			response.getHeaders().put(HttpHeader.ACCESS_CONTROL_ALLOW_METHODS, "GET, POST"); //$NON-NLS-1$
+			response.getHeaders().put(HttpHeader.ACCESS_CONTROL_ALLOW_HEADERS, "Authorization, Content-Type"); //$NON-NLS-1$
+			response.getHeaders().put(HttpHeader.ACCESS_CONTROL_MAX_AGE, "3600"); //$NON-NLS-1$
+		}
+	}
+
+	private static void requireMethod(Request request, String method) throws Refusal {
+		if (!method.equals(request.getMethod())) {
+			throw new Refusal(HttpStatus.METHOD_NOT_ALLOWED_405, "Use " + method + '.'); //$NON-NLS-1$
+		}
+	}
+
+	private Object logIn(Request request) throws Exception {
+		final String type = request.getHeaders().get(HttpHeader.CONTENT_TYPE);
+		if (type == null || !type.toLowerCase(Locale.ROOT).startsWith("application/json")) { //$NON-NLS-1$
+			throw new Refusal(HttpStatus.UNSUPPORTED_MEDIA_TYPE_415, "Send application/json."); //$NON-NLS-1$
+		}
+		final byte[] sent;
+		try (InputStream in = Content.Source.asInputStream(request)) {
+			sent = in.readNBytes(MAX_BODY + 1);
+		}
+		if (sent.length > MAX_BODY) {
+			throw new Refusal(HttpStatus.PAYLOAD_TOO_LARGE_413, "The request is too large."); //$NON-NLS-1$
+		}
+		final Map<String, Object> body;
+		try {
+			body = Json.parseObject(new String(sent, StandardCharsets.UTF_8));
+		} catch (final IllegalArgumentException ex) {
+			throw new Refusal(HttpStatus.BAD_REQUEST_400, ex.getMessage());
+		}
+		if (!(body.get("user") instanceof String) || !(body.get("password") instanceof String)) { //$NON-NLS-1$ //$NON-NLS-2$
+			throw new Refusal(HttpStatus.BAD_REQUEST_400, "Send user and password."); //$NON-NLS-1$
+		}
+		final ClientVersionInfo version = ModelFactory.eINSTANCE.createClientVersionInfo();
+		version.setName("web"); //$NON-NLS-1$
+		version.setVersion(ServerConfiguration.getServerVersion());
+		final AuthenticationInformation information;
+		try {
+			information = (AuthenticationInformation) call("logIn", null, body.get("user"), //$NON-NLS-1$ //$NON-NLS-2$
+				ServerKeyStoreManager.getInstance().encryptForLogin((String) body.get("password")), version); //$NON-NLS-1$
+		} catch (final ESException ex) {
+			throw new Refusal(HttpStatus.UNAUTHORIZED_401, ex.getMessage());
+		}
+		return Json.object("session", information.getSessionId().getId(), //$NON-NLS-1$
+			"user", information.getResolvedACUser().getName()); //$NON-NLS-1$
+	}
+
+	private SessionId getSession(Request request) throws Refusal {
+		final String authorization = request.getHeaders().get(HttpHeader.AUTHORIZATION);
+		if (authorization == null || !authorization.startsWith(BEARER)) {
+			throw new Refusal(HttpStatus.UNAUTHORIZED_401, "Log in first."); //$NON-NLS-1$
+		}
+		final SessionId session = ModelFactory.eINSTANCE.createSessionId();
+		session.setId(authorization.substring(BEARER.length()).trim());
+		try {
+			emfStore.validateSession(session);
+		} catch (final ESException ex) {
+			throw new Refusal(HttpStatus.UNAUTHORIZED_401, ex.getMessage());
+		}
+		return session;
+	}
+
+	private Object call(String method, SessionId session, Object... arguments) throws ESException {
+		try {
+			return ServerCalls.getInstance().invoke(emfStore, method, session, Arrays.asList(arguments));
+		} catch (final InvocationTargetException ex) {
+			if (ex.getCause() instanceof ESException) {
+				throw (ESException) ex.getCause();
+			}
+			throw new IllegalStateException(ex.getCause());
+		}
+	}
+
+	private static int getStatus(ESException problem) {
+		if (problem instanceof SessionTimedOutException || problem instanceof UnknownSessionException) {
+			return HttpStatus.UNAUTHORIZED_401;
+		} else if (problem instanceof InvalidProjectIdException || problem instanceof InvalidVersionSpecException) {
+			return HttpStatus.NOT_FOUND_404;
+		} else if (problem instanceof ESAccessDeniedException) {
+			return HttpStatus.FORBIDDEN_403;
+		} else if (problem instanceof ESHistoryTrimmedException || problem instanceof ESDifferentBaseVersionException) {
+			// the client's copy can't be brought up to date, but it can load the model again
+			return HttpStatus.GONE_410;
+		}
+		return HttpStatus.INTERNAL_SERVER_ERROR_500;
+	}
+
+	// ---- what the client reads
+
+	private Object listProjects(SessionId session) throws ESException {
+		final List<Object> result = new ArrayList<Object>();
+		for (final Object project : (Collection<?>) call("getProjectList", session)) { //$NON-NLS-1$
+			final ProjectInfo info = (ProjectInfo) project;
+			result.add(Json.object("id", info.getProjectId().getId(), "name", info.getName(), //$NON-NLS-1$ //$NON-NLS-2$
+				"description", info.getDescription(), VERSION, info.getVersion().getIdentifier())); //$NON-NLS-1$
+		}
+		return result;
+	}
+
+	private PrimaryVersionSpec getHead(SessionId session, ProjectId projectId) throws ESException {
+		return (PrimaryVersionSpec) call("resolveVersionSpec", session, projectId, Versions.createHEAD()); //$NON-NLS-1$
+	}
+
+	private Body readMetamodel(SessionId session, ProjectId projectId) throws ESException {
+		final Project project = (Project) call("getProject", session, projectId, getHead(session, projectId)); //$NON-NLS-1$
+		return out -> {
+			synchronized (project) {
+				out.write(Json.write(WebMetamodel.write(WebMetamodel.getPackages(project))));
+			}
+		};
+	}
+
+	private Body readModel(SessionId session, ProjectId projectId) throws ESException {
+		final PrimaryVersionSpec head = getHead(session, projectId);
+		final Project project = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
+		return out -> {
+			synchronized (project) {
+				final WebModel model = new WebModel(project);
+				write(head, project, model, model.getAllIds(), out);
+			}
+		};
+	}
+
+	private Body readChanges(SessionId session, ProjectId projectId, Fields query) throws ESException, Refusal {
+		final PrimaryVersionSpec since;
+		try {
+			since = Versions.createPRIMARY(Integer.parseInt(query.getValue("since"))); //$NON-NLS-1$
+			since.setProjectStateChecksum(Long.parseLong(query.getValue(CHECKSUM)));
+		} catch (final NumberFormatException ex) {
+			throw new Refusal(HttpStatus.BAD_REQUEST_400, "Send the version and checksum of the copy."); //$NON-NLS-1$
+		}
+		final PrimaryVersionSpec head = getHead(session, projectId);
+		if (since.getIdentifier() > head.getIdentifier()) {
+			// the server was restored from a backup
+			throw new Refusal(HttpStatus.GONE_410, "The server doesn't know version " + since.getIdentifier() + '.'); //$NON-NLS-1$
+		}
+		@SuppressWarnings("unchecked")
+		final List<AbstractChangePackage> changes = (List<AbstractChangePackage>) call("getChanges", session, projectId, //$NON-NLS-1$
+			since, head);
+		final Project project = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
+		return out -> {
+			synchronized (project) {
+				final WebModel model = new WebModel(project);
+				write(head, project, model, model.getAffectedIds(changes), out);
+			}
+		};
+	}
+
+	private static void write(PrimaryVersionSpec version, Project project, WebModel model, Collection<String> ids,
+		Writer out) throws IOException {
+		out.write("{\"version\":" + version.getIdentifier()); //$NON-NLS-1$
+		// as text, because it has more digits than a number in a browser
+		out.write(",\"checksum\":\"" + version.getProjectStateChecksum() + "\",\"packages\":"); //$NON-NLS-1$ //$NON-NLS-2$
+		out.write(Json.write(WebMetamodel.getPackages(project).stream().map(EPackage::getNsURI).toList()));
+		out.write(',');
+		model.write(ids, out);
+		out.write('}');
+	}
+
+	// ---- answers
+
+	private static Body text(Object value) {
+		return out -> out.write(Json.write(value));
+	}
+
+	private static void refuse(Request request, Response response, Callback callback, int status, String message)
+		throws IOException {
+		send(request, response, callback, status, text(Json.object(ERROR, message == null ? "Refused." : message))); //$NON-NLS-1$
+	}
+
+	/* The whole answer is built first: a failure can still be reported then, and a slow client holds no lock. */
+	private static void send(Request request, Response response, Callback callback, int status, Body body)
+		throws IOException {
+		final String accept = request.getHeaders().get(HttpHeader.ACCEPT_ENCODING);
+		final boolean gzip = accept != null && accept.contains(GZIP);
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final OutputStream encoded = gzip ? new GZIPOutputStream(bytes) : bytes;
+		try (Writer out = new OutputStreamWriter(new BufferedOutputStream(encoded), StandardCharsets.UTF_8)) {
+			body.write(out);
+		}
+		response.setStatus(status);
+		response.getHeaders().put(HttpHeader.CONTENT_TYPE, "application/json; charset=utf-8"); //$NON-NLS-1$
+		if (gzip) {
+			response.getHeaders().put(HttpHeader.CONTENT_ENCODING, GZIP);
+		}
+		response.write(true, ByteBuffer.wrap(bytes.toByteArray()), callback);
+	}
+}

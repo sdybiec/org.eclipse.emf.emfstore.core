@@ -136,10 +136,25 @@ jobs:
             sudo mount -t tmpfs -o "size=4g,uid=$(id -u),gid=$(id -g)" tmpfs "$bundle/target"
           done
 
+      - name: Set up Node.js for the web client
+        if: matrix.tests == 'server.test plain'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/client/package-lock.json
+
+      - name: Test the web client by itself
+        # The server's tests run it against a server.
+        if: matrix.tests == 'server.test plain'
+        working-directory: web/client
+        run: npm ci && npm run check && npm test
+
       - name: Test
         # The UI test harness needs a display.
         env:
           TESTS: ${{ matrix.tests }}
+          EMFSTORE_WEB_CLIENT_REQUIRED: "true"
         run: xvfb-run -a releng/ci/tests.py run "$TESTS"
 
       - name: Upload test reports
