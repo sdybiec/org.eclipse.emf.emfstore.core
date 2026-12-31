@@ -9,7 +9,7 @@
  * Contributors:
  * chodnick
  ******************************************************************************/
-package org.eclipse.emf.emfstore.internal.client.model.changeTracking;
+package org.eclipse.emf.emfstore.internal.server.merge;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -25,7 +25,6 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.util.InternalEList;
-import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
@@ -323,7 +322,7 @@ public final class NotificationToOperationConverter {
 			if (id == null) {
 				if (element != null && ModelUtil.getProject(element) == collection) {
 					throw new IllegalStateException(
-						Messages.NotificationToOperationConverter_Element_Has_No_ID + element);
+						"The changed element has no id: " + element); //$NON-NLS-1$
 				}
 				return;
 			}
@@ -473,7 +472,7 @@ public final class NotificationToOperationConverter {
 				referencedModelElements.add(id);
 			} else if (ModelUtil.getProject(valueElement) == collection) {
 				throw new IllegalStateException(
-					Messages.NotificationToOperationConverter_Element_Has_No_ID + valueElement);
+					"The changed element has no id: " + valueElement); //$NON-NLS-1$
 			}
 			// ignore value elements outside of the current project, they are
 			// not tracked
@@ -645,9 +644,7 @@ public final class NotificationToOperationConverter {
 			id = collection.getDeletedModelElementId(modelElement);
 		}
 		if (id == null) {
-			WorkspaceUtil.handleException(new IllegalStateException(
-				Messages.NotificationToOperationConverter_Element_Has_No_ID
-					+ modelElement));
+			throw new IllegalStateException("The changed element has no id: " + modelElement); //$NON-NLS-1$
 		}
 		operation.setModelElementId(id);
 	}

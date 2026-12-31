@@ -6,6 +6,7 @@ import {
   EDataType,
   EReference,
   EStructuralFeature,
+  generateUUID,
   isFeatureMapEntry,
   type EList,
   type EObject,
@@ -39,6 +40,29 @@ export class Copy {
 
   id(element: EObject): string | null {
     return this.#ids.get(element) ?? null;
+  }
+
+  /**
+   * Gives an object that came into the copy its id, the one it had before if it was there already.
+   *
+   * @returns whether the object is new
+   */
+  enter(element: EObject): boolean {
+    const known = this.#ids.get(element);
+    const id = known ?? generateUUID();
+    if (known === undefined) {
+      this.#ids.set(element, id);
+      this.#elements.set(id, element);
+    }
+    if (this.#resource.getID(element) !== id) {
+      this.#resource.setID(element, id);
+    }
+    return known === undefined;
+  }
+
+  /** Forgets an object that never became part of the project. */
+  forget(element: EObject): void {
+    this.#forget([this.#ids.get(element) ?? ""]);
   }
 
   /**
@@ -237,7 +261,7 @@ export class Copy {
   }
 }
 
-function isShared(feature: EStructuralFeature): boolean {
+export function isShared(feature: EStructuralFeature): boolean {
   return (
     !feature.transient &&
     !feature.derived &&
@@ -246,7 +270,7 @@ function isShared(feature: EStructuralFeature): boolean {
   );
 }
 
-function isFeatureMap(feature: EStructuralFeature): boolean {
+export function isFeatureMap(feature: EStructuralFeature): boolean {
   const type = feature.eType;
   return type instanceof EDataType && type.name === "EFeatureMapEntry";
 }

@@ -27,7 +27,9 @@ import java.util.TreeSet;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.server.merge.ProjectState;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotFeatures;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotState;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotState.Element;
 

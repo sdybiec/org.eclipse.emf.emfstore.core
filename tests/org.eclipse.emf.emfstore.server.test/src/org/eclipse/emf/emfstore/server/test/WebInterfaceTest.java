@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.security.KeyStore;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
@@ -36,6 +37,7 @@ import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Add;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.admin.Json;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
@@ -226,7 +228,7 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		assertEquals(Boolean.TRUE, container.get("root"));
 		assertEquals(Map.of("name", "two", "containedElements", List.of(childId)), container.get("values"));
 
-		org.eclipse.emf.emfstore.client.util.RunESCommand.run(new java.util.concurrent.Callable<Void>() {
+		RunESCommand.run(new Callable<Void>() {
 			public Void call() {
 				org.eclipse.emf.ecore.util.EcoreUtil.delete(child, true);
 				return null;
@@ -277,5 +279,271 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 			assertEquals("event: version", line);
 			assertTrue(lines.readLine().startsWith("data: version=1&"));
 		}
+	}
+
+	// ---- edits
+
+	private static final String TEST_ELEMENT = "http://eclipse.org/emf/emfstore/test/model#//TestElement";
+
+	private static Map<String, Object> element(String id, boolean isRoot, Map<String, Object> values) {
+		final Map<String, Object> result = new java.util.HashMap<String, Object>(
+			Map.of("id", id, "class", TEST_ELEMENT, "values", values));
+		if (isRoot) {
+			result.put("root", Boolean.TRUE);
+		}
+		return result;
+	}
+
+	private static Map<String, Object> edits(String id, Map<String, Object> base, List<?> elements,
+		List<String> deleted) {
+		return new java.util.HashMap<String, Object>(Map.of("id", id, "version", base.get("version"), "checksum",
+			base.get("checksum"), "message", "from the web", "elements", elements, "deleted", deleted));
+	}
+
+	private HttpResponse<String> post(String path, Object content) throws Exception {
+		return send(request(path).header("Content-Type", "application/json")
+			.POST(HttpRequest.BodyPublishers.ofString(Json.write(content))));
+	}
+
+	private Map<String, Object> commit(String path, Map<String, Object> edits) throws Exception {
+		final HttpResponse<String> answer = post(path + "commits", edits);
+		assertEquals(answer.body(), 200, answer.statusCode());
+		return Json.parseObject(answer.body());
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> state(Map<String, Object> answer) {
+		return (Map<String, Object>) answer.get("state");
+	}
+
+	private static long version(Map<String, Object> state) {
+		return ((Number) state.get("version")).longValue();
+	}
+
+	/** What a web client commits is a version like any other, with its author, for a desktop client. */
+	@Test
+	public void aDesktopClientGetsWhatAWebClientCommits() throws Exception {
+		final ESLocalProject project = share("edited");
+		final TestElement one = Create.testElement("one");
+		final TestElement two = Create.testElement("two");
+		final TestElement child = Create.testElement("child");
+		Add.toProject(project, one);
+		Add.toProject(project, two);
+		Add.toContainedElements(one, child);
+		project.commit(new NullProgressMonitor());
+		final String oneId = project.getModelElementId(one).getId();
+		final String twoId = project.getModelElementId(two).getId();
+		final String childId = project.getModelElementId(child).getId();
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		final Map<String, Object> answer = commit(path, edits("commit-0000000001", model, List.of(
+			element("_new", false, Map.of("name", "new", "references", List.of(childId))),
+			element(twoId, true, Map.of("containedElements", List.of("_new", childId), "strings", List.of("b", "a")))),
+			List.of(oneId)));
+		assertEquals(List.of(), answer.get("overwritten"));
+		assertEquals(2L, version(state(answer)));
+		assertEquals(List.of(oneId), state(answer).get("deleted"));
+
+		project.update(new NullProgressMonitor());
+		assertEquals(2, project.getBaseVersion().getIdentifier());
+		assertEquals(1, project.getModelElements().size());
+		assertEquals(List.of("new", "child"), two.getContainedElements().stream().map(TestElement::getName).toList());
+		assertEquals("_new", project.getModelElementId(two.getContainedElements().get(0)).getId());
+		assertEquals(List.of(child), two.getContainedElements().get(0).getReferences());
+		assertEquals(List.of("b", "a"), two.getStrings());
+		final org.eclipse.emf.emfstore.server.model.ESHistoryInfo info = project.getHistoryInfos(
+			org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery.FACTORY.rangeQuery(project.getBaseVersion(), 1, 0,
+				false, false, false, false),
+			new NullProgressMonitor()).get(0);
+		assertEquals("from the web", info.getLogMessage().getMessage());
+		assertEquals(ServerUtil.superUser(), info.getLogMessage().getAuthor());
+	}
+
+	/** Edits to different features are kept side by side. Where both changed the same, the web client's edit wins. */
+	@Test
+	public void editsAreMergedWithWhatOthersCommitted() throws Exception {
+		final ESLocalProject project = share("merged");
+		final TestElement one = Create.testElement("one");
+		Add.toProject(project, one);
+		project.commit(new NullProgressMonitor());
+		final String id = project.getModelElementId(one).getId();
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				one.setDescription("desktop");
+				return null;
+			}
+		});
+		project.commit(new NullProgressMonitor());
+		Map<String, Object> answer = commit(path,
+			edits("commit-0000000001", model, List.of(element(id, true, Map.of("name", "web"))), List.of()));
+		assertEquals(List.of(), answer.get("overwritten"));
+		assertEquals(Map.of("name", "web", "description", "desktop"), elements(state(answer)).get(0).get("values"));
+
+		// the client still has the first version
+		answer = commit(path,
+			edits("commit-0000000002", model, List.of(element(id, true, Map.of("description", "web"))), List.of()));
+		assertEquals(List.of(id), answer.get("overwritten"));
+		project.update(new NullProgressMonitor());
+		assertEquals("web", one.getName());
+		assertEquals("web", one.getDescription());
+	}
+
+	/** The server's setting decides whose order a list gets that both users changed. */
+	@Test
+	public void theOrderOfAListFollowsTheSetting() throws Exception {
+		final ESLocalProject project = share("ordered");
+		final TestElement one = Create.testElement("one");
+		one.getStrings().addAll(List.of("a", "b", "c"));
+		Add.toProject(project, one);
+		project.commit(new NullProgressMonitor());
+		final String id = project.getModelElementId(one).getId();
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				one.getStrings().move(2, 0);
+				return null;
+			}
+		});
+		project.commit(new NullProgressMonitor());
+		final List<Map<String, Object>> edit = List
+			.of(element(id, true, Map.of("strings", List.of("c", "b", "a"))));
+		final Map<String, Object> theirs = commit(path, edits("commit-0000000001", model, edit, List.of()));
+		assertEquals(Map.of("name", "one", "strings", List.of("b", "c", "a")),
+			elements(state(theirs)).get(0).get("values"));
+		System.setProperty(ServerConfiguration.WEB_MERGE_ORDER, "mine-first");
+		try {
+			final Map<String, Object> mine = commit(path, edits("commit-0000000002", model, edit, List.of()));
+			assertEquals(Map.of("name", "one", "strings", List.of("c", "b", "a")),
+				elements(state(mine)).get(0).get("values"));
+		} finally {
+			System.clearProperty(ServerConfiguration.WEB_MERGE_ORDER);
+		}
+	}
+
+	/** A client that didn't get the answer sends its commit again. */
+	@Test
+	public void aRepeatedCommitIsStoredOnce() throws Exception {
+		final ESLocalProject project = share("repeated");
+		commitElement(project);
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		final Map<String, Object> edits = edits("commit-0000000001", model,
+			List.of(element("_new", true, Map.of("name", "new"))), List.of());
+		assertEquals(2L, version(state(commit(path, edits))));
+		assertEquals(2L, version(state(commit(path, edits))));
+		commitElement(project(project));
+		assertEquals(3L, version(state(commit(path, edits))));
+		// also when the server was restarted in between
+		final String port = String.valueOf(EMFStoreController.getInstance().getWebServer().getPort());
+		ServerUtil.stopServer();
+		System.setProperty(ServerConfiguration.WEB_PORT, port);
+		start();
+		logInAsSuperUser();
+		assertEquals(3L, version(state(commit(path, edits))));
+		assertEquals(3, elements(getObject(path + "model")).size());
+		// nothing is stored for edits that change nothing
+		final Map<String, Object> now = getObject(path + "model");
+		assertEquals(3L, version(state(commit(path, edits("commit-0000000002", now,
+			List.of(element("_new", true, Map.of("name", "new"))), List.of())))));
+	}
+
+	private static ESLocalProject project(ESLocalProject project) throws Exception {
+		project.update(new NullProgressMonitor());
+		return project;
+	}
+
+	/** Reading isn't enough for a commit. */
+	@Test
+	public void onlyWritersCommit() throws Exception {
+		createAlice();
+		connect();
+		final ESLocalProject project = share("read only");
+		commitElement(project);
+		final String path = "projects/" + projectId(project).getId() + '/';
+		logInAsSuperUser();
+		final Map<String, Object> edits = edits("commit-0000000001", getObject(path + "model"),
+			List.of(element("_new", true, Map.of())), List.of());
+		session = null;
+		assertEquals(401, post(path + "commits", edits).statusCode());
+		assertEquals(200, logIn("alice", PASSWORD).statusCode());
+		assertEquals(403, post(path + "commits", edits).statusCode());
+		cli("user-role", "alice", "reader", projectId(project).getId());
+		assertEquals(403, post(path + "commits", edits).statusCode());
+		cli("user-role", "alice", "writer", projectId(project).getId());
+		assertEquals(200, post(path + "commits", edits).statusCode());
+	}
+
+	/** Whatever a client sends, only sound versions are stored. */
+	@Test
+	public void editsThatDoNotFitTheModelAreRefused() throws Exception {
+		final ESLocalProject project = share("strict");
+		final TestElement one = Create.testElement("one");
+		final TestElement child = Create.testElement("child");
+		Add.toProject(project, one);
+		Add.toContainedElements(one, child);
+		project.commit(new NullProgressMonitor());
+		final String a = project.getModelElementId(one).getId();
+		final String b = project.getModelElementId(child).getId();
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		final Map<String, Object> unknownClass = element("_new", true, Map.of());
+		unknownClass.put("class", "http://eclipse.org/emf/emfstore/test/model#//Nothing");
+		final Map<String, List<?>> wrong = new java.util.LinkedHashMap<String, List<?>>();
+		wrong.put("no feature nothing", List.of(element(a, true, Map.of("nothing", "x"))));
+		wrong.put("no elements of the class", List.of(unknownClass));
+		wrong.put("which doesn't exist", List.of(element(a, true, Map.of("reference", "_missing"))));
+		wrong.put("is named twice", List.of(element(a, true, Map.of()), element(a, true, Map.of())));
+		wrong.put("contain each other", List.of(element(a, false, Map.of()),
+			element(b, false, Map.of("containedElements", List.of(a)))));
+		wrong.put("is in two places", List.of(element("_new", true, Map.of("containedElements2", List.of(b)))));
+		wrong.put("has no place", List.of(element("_new", false, Map.of())));
+		wrong.put("is not allowed", List.of(element("<new>", true, Map.of())));
+		wrong.put("holds a value twice", List.of(element(a, true, Map.of("references", List.of(b, b)))));
+		wrong.put("outside the project", List.of(element(a, true,
+			Map.of("reference", Map.of("href", "file:/etc/passwd#/", "class", TEST_ELEMENT)))));
+		wrong.put("text for", List.of(element(a, true, Map.of("name", 7))));
+		wrong.put("A list is missing", List.of(element(a, true, Map.of("strings", "x"))));
+		for (final Map.Entry<String, List<?>> each : wrong.entrySet()) {
+			final HttpResponse<String> answer = post(path + "commits",
+				edits("commit-0000000001", model, each.getValue(), List.of()));
+			assertEquals(each.getKey() + ": " + answer.body(), 400, answer.statusCode());
+			assertTrue(each.getKey() + ": " + answer.body(), answer.body().contains(each.getKey()));
+		}
+		// a child of a deleted element isn't left without a place
+		assertEquals(400, post(path + "commits", edits("commit-0000000001", model, List.of(), List.of(a))).statusCode());
+		assertEquals(400, post(path + "commits", edits("short", model, List.of(), List.of())).statusCode());
+		assertEquals(400, post(path + "commits", Map.of()).statusCode());
+		final Map<String, Object> stale = edits("commit-0000000001", model, List.of(), List.of(a, b));
+		stale.put("checksum", "42");
+		assertEquals(410, post(path + "commits", stale).statusCode());
+		assertEquals(405, status(path + "commits"));
+		assertEquals(1L, version(getObject(path + "model")));
+	}
+
+	/** The elements a client edited come back as they are, though nobody else changed them. */
+	@Test
+	public void editsCanBeGivenUp() throws Exception {
+		final ESLocalProject project = share("discarded");
+		final TestElement one = Create.testElement("one");
+		Add.toProject(project, one);
+		project.commit(new NullProgressMonitor());
+		final String id = project.getModelElementId(one).getId();
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		final HttpResponse<String> answer = post(path + "changes",
+			Map.of("version", model.get("version"), "checksum", model.get("checksum"), "elements", List.of(id, "_new")));
+		assertEquals(answer.body(), 200, answer.statusCode());
+		final Map<String, Object> state = Json.parseObject(answer.body());
+		assertEquals(Map.of("name", "one"), elements(state).get(0).get("values"));
+		assertEquals(List.of("_new"), state.get("deleted"));
 	}
 }

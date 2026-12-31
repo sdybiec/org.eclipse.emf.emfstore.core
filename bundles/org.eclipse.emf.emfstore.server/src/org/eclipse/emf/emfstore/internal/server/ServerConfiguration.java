@@ -303,6 +303,12 @@ public final class ServerConfiguration {
 	/** The sites whose pages may use the interface for web clients, separated by commas. */
 	public static final String WEB_ORIGINS = "emfstore.web.origins"; //$NON-NLS-1$
 
+	/**
+	 * Which order a list gets when a web client and somebody else both changed it: THEIRS_FIRST (the default),
+	 * MINE_FIRST or REPORT, as in the client's setting <code>emfstore.merge.order</code>.
+	 */
+	public static final String WEB_MERGE_ORDER = "emfstore.web.merge.order"; //$NON-NLS-1$
+
 	/** The port of the administration interface. There is none if it is not set. */
 	public static final String ADMIN_PORT = "emfstore.admin.port"; //$NON-NLS-1$
 

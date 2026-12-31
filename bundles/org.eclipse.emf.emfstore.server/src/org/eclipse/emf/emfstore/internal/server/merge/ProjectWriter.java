@@ -8,7 +8,7 @@
  *
  * Contributors: see the git history
  ******************************************************************************/
-package org.eclipse.emf.emfstore.internal.client.model.merge;
+package org.eclipse.emf.emfstore.internal.server.merge;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -31,18 +31,16 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.util.FeatureMapUtil;
-import org.eclipse.emf.emfstore.internal.client.model.merge.ProjectState.OutsideTarget;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
-import org.eclipse.emf.emfstore.internal.server.merge.SlotState;
+import org.eclipse.emf.emfstore.internal.server.merge.ProjectState.OutsideTarget;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotState.Place;
 
 /**
  * Turns a project from one state into another, changing only what differs.
  */
-final class ProjectWriter {
+public class ProjectWriter {
 
 	private final Project project;
 	private final SlotFeatures features;
@@ -62,7 +60,7 @@ final class ProjectWriter {
 	 * @param from the project's state; elements left out here and in the target state stay as they are
 	 * @param to the target state
 	 */
-	ProjectWriter(Project project, SlotFeatures features, Map<String, EClass> classes, SlotState from,
+	public ProjectWriter(Project project, SlotFeatures features, Map<String, EClass> classes, SlotState from,
 		SlotState to) {
 		this.project = project;
 		this.features = features;
@@ -72,7 +70,7 @@ final class ProjectWriter {
 	}
 
 	/** Changes the project. */
-	void write() {
+	public void write() {
 		for (final String id : to.elements()) {
 			final Place place = to.place(id);
 			for (final SlotFeature feature : to.features(id)) {
@@ -105,12 +103,30 @@ final class ProjectWriter {
 		for (final String id : from.elements()) {
 			final EObject element = object(id);
 			if (!to.exists(id) && project.contains(element)) {
-				EcoreUtil.remove(element);
+				delete(element);
 			}
 		}
 	}
 
 	/** Finds an element of the project, which may be one the states leave out because the merge does not change it. */
+	/**
+	 * Called for a new element that has its ids, attributes and new contents, before it is put into its place.
+	 *
+	 * @param element the element
+	 */
+	protected void created(EObject element) {
+		// nothing to do
+	}
+
+	/**
+	 * Deletes an element with its contents.
+	 *
+	 * @param element the element
+	 */
+	protected void delete(EObject element) {
+		EcoreUtil.remove(element);
+	}
+
 	private EObject object(Object id) {
 		final EObject element = createdObjects.get(id);
 		return element != null ? element : project.getIdToEObjectMapping().get(id);
@@ -138,6 +154,7 @@ final class ProjectWriter {
 			final Map<EObject, ModelElementId> ids = new LinkedHashMap<EObject, ModelElementId>();
 			final EObject created = create(id, ids);
 			project.allocateModelElementIds(ids);
+			created(created);
 			put(created, container, feature, store, predecessor);
 		} else if (container == null ? element.eContainer() != project
 			: element.eContainer() != container || element.eContainingFeature() != feature) {
