@@ -1,6 +1,6 @@
 # Change log
 
-## 2.14.0 (not released yet)
+## 2.14.0 (2027-01-01)
 
 ### Added
 
