@@ -660,7 +660,7 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		options.setFolder(temporary.getRoot());
 		commit("first"); //$NON-NLS-1$
 		open().close();
-		final File file = new File(temporary.getRoot(), "replica.bin"); //$NON-NLS-1$
+		final File file = new File(temporary.getRoot(), "replica.xmi.gz"); //$NON-NLS-1$
 		final byte[] bytes = Files.readAllBytes(file.toPath());
 		bytes[bytes.length / 2] ^= 1;
 		Files.write(file.toPath(), bytes);
@@ -674,7 +674,7 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 	public void aFileThatIsNoReplicaIsNotLeftOpen() throws Exception {
 		options.setFolder(temporary.getRoot());
 		commit("first"); //$NON-NLS-1$
-		final File file = new File(temporary.getRoot(), "replica.bin"); //$NON-NLS-1$
+		final File file = new File(temporary.getRoot(), "replica.xmi.gz"); //$NON-NLS-1$
 		Files.write(file.toPath(), new byte[] { 1, 2, 3 });
 		open().close();
 		assertEquals(Collections.emptyList(), openFiles(file.getName()));
@@ -706,7 +706,7 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		options.setFolder(temporary.getRoot()).setSaveIntervalMs(0);
 		final ESReplica replica = open();
 		await("connected", replica::isConnected); //$NON-NLS-1$
-		final File file = new File(temporary.getRoot(), "replica.bin"); //$NON-NLS-1$
+		final File file = new File(temporary.getRoot(), "replica.xmi.gz"); //$NON-NLS-1$
 		await("first save", file::isFile); //$NON-NLS-1$
 		final byte[] before = Files.readAllBytes(file.toPath());
 		commit("second"); //$NON-NLS-1$
@@ -981,7 +981,7 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		commit("saved"); //$NON-NLS-1$
 		options.setFolder(temporary.getRoot()).setSaveIntervalMs(0);
 		final ESReplica replica = openWithFaults();
-		await("saved", new File(temporary.getRoot(), "replica.bin")::isFile); //$NON-NLS-1$ //$NON-NLS-2$
+		await("saved", new File(temporary.getRoot(), "replica.xmi.gz")::isFile); //$NON-NLS-1$ //$NON-NLS-2$
 		final int before = replica.getVersion().getIdentifier();
 		faults.unreachableAfterBrokenChanges = true;
 		faults.brokenChanges = true;
@@ -1069,9 +1069,9 @@ public class ReplicaTest extends AbstractHttpSyncTest {
 		options.setVerifyIntervalMs(0).setSaveIntervalMs(0).setFolder(temporary.newFolder());
 		final ESReplica replica = openWithFaults();
 		await("connected", replica::isConnected); //$NON-NLS-1$
-		await("saved", new File(options.getFolder(), "replica.bin")::isFile); //$NON-NLS-1$ //$NON-NLS-2$
+		await("saved", new File(options.getFolder(), "replica.xmi.gz")::isFile); //$NON-NLS-1$ //$NON-NLS-2$
 		// from now on, it can't be saved
-		assertTrue(new File(options.getFolder(), "replica.bin.new").mkdir()); //$NON-NLS-1$
+		assertTrue(new File(options.getFolder(), "replica.xmi.gz.new").mkdir()); //$NON-NLS-1$
 		final int version = commit("first"); //$NON-NLS-1$
 		assertEquals(version, heard.next().getVersion().getIdentifier());
 		faults.unreachable = true;

@@ -453,7 +453,7 @@ public final class HttpWebServer {
 				: null;
 			try {
 				for (int i = 0; i < count; i++) {
-					arguments.add(WireFormat.readValue(in, files));
+					arguments.add(WireFormat.readUntrustedValue(in, files));
 				}
 				// Read to the end of the body, gzip trailer included. Jetty closes a connection whose request
 				// was not read to its end, so without this every call would need a new TCP and TLS handshake.

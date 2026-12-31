@@ -85,6 +85,25 @@ called have to stay compatible as well, and need tests.
 
 Its warnings list the places where the API still uses internal types. Don't add new ones.
 
+## Change EMFStore's own models
+
+Servers, clients and replicas store and send EMFStore's own models: `common.ecore`, `server.ecore`, `client.ecore` and
+`replica.ecore`. Their nsURIs are the version of the format. The first three have no version in them, which counts as 1.0.0.
+
+- **You can add** classes, optional features and literals under the same nsURI. Older data still fits.
+- **Anything else needs new nsURIs:** removing or renaming something, changing a type or moving a feature. Then all packages change
+  together, for example from `http://eclipse.org/emf/emfstore/server/model` to `http://eclipse.org/emf/emfstore/server/model/2.0.0`.
+  Server and clients have to be updated together, so do this only in a new major version.
+- **A new package** gets its version right away, like `http://eclipse.org/emf/emfstore/client/replica/1.0.0`.
+
+`StoredModelsBaselineTest` compares the models with the frozen version in `model/1.0.0` of the bundle
+`org.eclipse.emf.emfstore.migration.cambium`, and fails for changes of the second kind.
+
+For new nsURIs, freeze the new models in a folder next to it and write the upgrade step for Cambium. `StoredModelVersions` in the tests
+does this for an invented version 2.0.0, on a server's folder, a client's workspace and a replica. **No release upgrades EMFStore's own
+models yet:** that code has to move from the tests to the bundle, and has to run before the server's `MigrationManager` and the
+client's `WorkspaceMigrator`, because those already read the files with today's models.
+
 ## Write
 
 - Follow the code around you. Checkstyle runs in the build and fails it.

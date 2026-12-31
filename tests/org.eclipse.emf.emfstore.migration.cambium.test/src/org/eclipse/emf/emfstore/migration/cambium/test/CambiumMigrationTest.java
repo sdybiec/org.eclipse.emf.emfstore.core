@@ -28,7 +28,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import com.humanfactor.emf.upgrade.IModelUpgrader;
@@ -51,6 +54,10 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
+import org.eclipse.emf.emfstore.client.ESReplica;
+import org.eclipse.emf.emfstore.client.ESReplicaChange;
+import org.eclipse.emf.emfstore.client.ESReplicaListener;
+import org.eclipse.emf.emfstore.client.ESReplicaOptions;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
@@ -76,6 +83,7 @@ import org.eclipse.emf.emfstore.internal.common.CommonUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
+import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -890,6 +898,180 @@ public class CambiumMigrationTest {
 			deleteLocalProjects();
 			remote().delete(admin, MONITOR);
 		}
+	}
+
+	/**
+	 * A replica starts without the server, with the model it saved with the old version of the application, and then
+	 * receives only the changes.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void openingAReplicaUpgradesItsModel() throws Exception {
+		final Path folder = Files.createTempDirectory("emfstore-replica");
+		final String password = new String(Files.readAllBytes(passwordFile().toPath()), StandardCharsets.US_ASCII).trim();
+		final BlockingQueue<ESReplicaChange> changes = new LinkedBlockingQueue<ESReplicaChange>();
+		final ESReplicaOptions options = new ESReplicaOptions().setFolder(folder.toFile()).setCollectMs(0)
+			.setListener(new ESReplicaListener() {
+				@Override
+				public void changed(ESReplica replica, ESReplicaChange change) {
+					changes.add(change);
+				}
+			});
+		final ESLocalProject project = share("One", "Two");
+		edit(() -> {
+			issue(project, 0).eSet(old.title(), "First");
+			log(issue(project, 0), "comment", "text");
+			log(issue(project, 0), "children", old.newIssue("child"));
+		});
+		project.commit(MONITOR);
+		final String id = project.getRemoteProject().getGlobalProjectId().getId();
+		try {
+			server.openReplica(id, ServerUtil.superUser(), password, options, MONITOR).close();
+			deleteLocalProjects();
+			ServerUtil.stopServer();
+			assertEquals(1, migrate().size());
+
+			upgradeClients();
+			final ESReplica replica = server.openReplica(id, ServerUtil.superUser(), password, options, MONITOR);
+			try {
+				assertEquals(1, replica.getVersion().getIdentifier());
+				replica.read(model -> {
+					final EObject board = model.getModelElements().get(0);
+					assertEquals(TrackerEvolution.NEW, board.eClass().getEPackage().getNsURI());
+					assertEquals(Arrays.asList("First", "Two"), current.titlesOf(board));
+					assertEquals(Arrays.asList("remark=text", "subtasks=child"),
+						entries(current.issuesOf(board).get(0)));
+					return null;
+				});
+				start();
+				final ESLocalProject copy = checkout(1);
+				edit(() -> current.issuesOf(copy.getModelElements().get(0)).get(1).eSet(current.title(), "Second"));
+				copy.commit(MONITOR);
+				final ESReplicaChange change = changes.poll(60, TimeUnit.SECONDS);
+				assertFalse("only the changes were received", change.isReloaded());
+				assertEquals(Arrays.asList("First", "Second"),
+					replica.read(model -> current.titlesOf(model.getModelElements().get(0))));
+			} finally {
+				replica.close();
+			}
+		} finally {
+			FileUtils.deleteDirectory(folder.toFile());
+		}
+	}
+
+	/**
+	 * A server and a client keep their data in an older version of EMFStore's own models, with an application's elements
+	 * in it. After the upgrade, history, checksums, uncommitted changes and a replica's file are as they were.
+	 *
+	 * @throws Exception if the test fails
+	 */
+	@Test
+	public void emfStoresOwnModelsCanBeUpgraded() throws Exception {
+		final String user = "stored";
+		final Path replica = Files.createTempDirectory("emfstore-replica");
+		final String password = new String(Files.readAllBytes(passwordFile().toPath()), StandardCharsets.US_ASCII).trim();
+		final ESLocalProject project = share("One", "Two");
+		edit(() -> {
+			issue(project, 0).eSet(old.title(), "First");
+			log(issue(project, 0), "children", old.newIssue("child"));
+			old.links(issue(project, 0), "related").add(issue(project, 1));
+		});
+		project.commit(MONITOR);
+		edit(() -> old.issuesOf(project.getModelElements().get(0)).remove(1));
+		project.commit(MONITOR);
+		final ESReplicaOptions options = new ESReplicaOptions().setFolder(replica.toFile());
+		final String id = project.getRemoteProject().getGlobalProjectId().getId();
+		server.openReplica(id, ServerUtil.superUser(), password, options, MONITOR).close();
+		final ESWorkspaceProviderImpl before = open(user);
+		try {
+			inside(before, () -> {
+				final ESUsersession session = login(before);
+				final ESLocalProject copy = session.getServer().getRemoteProjects(session).get(0).checkout("copy",
+					session, MONITOR);
+				edit(() -> {
+					issue(copy, 0).eSet(old.title(), "Offline");
+					old.issuesOf(copy.getModelElements().get(0)).add(old.newIssue("Three"));
+				});
+				return null;
+			});
+			before.dispose();
+			deleteLocalProjects();
+			ServerUtil.stopServer();
+			final List<Path> folders = Arrays.asList(home().toPath(), folder(user), replica);
+			try (StoredModelVersions versions = new StoredModelVersions()) {
+				for (final Path folder : folders) {
+					final Map<String, String> original = content(folder);
+					final List<Path> upgraded = versions.upgrade(folder, StoredModelVersions.TODAY,
+						StoredModelVersions.NEXT);
+					assertFalse(folder + " has " + original.keySet(), upgraded.isEmpty());
+					refusesNewerData(folder);
+					StoredModelVersions.relabel(folder, StoredModelVersions.NEXT, StoredModelVersions.BEFORE);
+					assertEquals(upgraded,
+						versions.upgrade(folder, StoredModelVersions.BEFORE, StoredModelVersions.TODAY));
+				}
+			}
+
+			final ESReplica opened = server.openReplica(id, ServerUtil.superUser(), password, options, MONITOR);
+			assertEquals("read from its file, without the server", Arrays.asList("First"),
+				opened.read(model -> old.titlesOf(model.getModelElements().get(0))));
+			opened.close();
+			start();
+			for (int version = 0; version <= 2; version++) {
+				assertEquals(Arrays.asList(Arrays.asList("One", "Two"), Arrays.asList("First", "Two"),
+					Arrays.asList("First")).get(version), old.titlesOf(checkout(version).getModelElements().get(0)));
+			}
+			final ESLocalProject first = checkout(0);
+			first.update(MONITOR);
+			assertEquals(Arrays.asList("children=child"), entries(issue(first, 0)));
+			final ESWorkspaceProviderImpl after = open(user);
+			inside(after, () -> {
+				final ESLocalProject copy = after.getWorkspace().getLocalProjects().get(0);
+				assertEquals(Arrays.asList("Offline", "Three"), old.titlesOf(copy.getModelElements().get(0)));
+				assertTrue(copy.hasUncommitedChanges());
+				final ESUsersession session = login(after);
+				edit(() -> ((ESLocalProjectImpl) copy).toInternalAPI()
+					.setUsersession(((ESUsersessionImpl) session).toInternalAPI()));
+				assertEquals(3, copy.commit(MONITOR).getIdentifier());
+				return null;
+			});
+			first.update(MONITOR);
+			assertEquals(Arrays.asList("Offline", "Three"), old.titlesOf(first.getModelElements().get(0)));
+		} finally {
+			open(user).dispose();
+			FileUtils.deleteDirectory(folder(user).toFile());
+			FileUtils.deleteDirectory(replica.toFile());
+		}
+	}
+
+	/* neither a server nor a client starts with data of a newer version, and both say why */
+	private void refusesNewerData(Path folder) throws Exception {
+		final Map<String, String> newer = content(folder);
+		try {
+			if (folder.equals(home().toPath())) {
+				final EMFStoreController controller = new EMFStoreController();
+				try {
+					controller.run(false);
+				} finally {
+					controller.stop();
+				}
+			} else if (Files.exists(folder.resolve("replica.xmi.gz"))) {
+				// a replica loads the model from the server instead
+				return;
+			} else {
+				open(folder.getFileName().toString());
+			}
+			fail("the data of a newer version was read");
+		} catch (final FatalESException | IllegalStateException ex) {
+			String message = "";
+			for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+				message += cause.getMessage() + '\n';
+			}
+			assertTrue(message, message.contains("from a newer version of EMFStore: this one doesn't know"));
+		}
+		final Map<String, String> after = content(folder);
+		after.keySet().retainAll(newer.keySet());
+		assertEquals("nothing is changed", newer, after);
 	}
 
 	/** Upgrades nothing, and fails for one local copy. */

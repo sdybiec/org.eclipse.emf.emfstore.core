@@ -51,6 +51,7 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESPriorityComparator;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.FileUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.StoredModels;
 import org.eclipse.emf.emfstore.internal.common.SerializationFilter;
 import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.admin.AdminServer;
@@ -515,7 +516,9 @@ public class EMFStoreController implements IApplication, Runnable {
 		try {
 			resource.load(ModelUtil.getResourceLoadOptions());
 		} catch (final IOException e) {
-			throw new FatalESException(StorageException.NOLOAD, e);
+			final String newer = StoredModels.explainNewer(e);
+			throw new FatalESException(newer == null ? StorageException.NOLOAD
+				: newer + " Start that version of the server, or restore a backup from before it was installed.", e); //$NON-NLS-1$
 		}
 
 		ServerSpace result = null;

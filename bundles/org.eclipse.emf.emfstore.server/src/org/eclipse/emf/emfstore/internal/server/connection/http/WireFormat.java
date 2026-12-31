@@ -45,9 +45,11 @@ import java.util.zip.GZIPOutputStream;
 
 import org.eclipse.emf.common.util.BasicEList;
 import org.eclipse.emf.common.util.TreeIterator;
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EFactory;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
@@ -67,6 +69,7 @@ import org.eclipse.emf.emfstore.internal.common.model.IdEObjectCollection;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.StoredModels;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
@@ -377,6 +380,24 @@ public final class WireFormat {
 	 * @throws IOException if reading fails or the data is malformed
 	 */
 	public static Object readValue(DataInputStream in, ChangePackageFiles files) throws IOException {
+		return readValue(in, files, true);
+	}
+
+	/**
+	 * Reads a value that comes from somebody the receiver doesn't trust. It never opens an address in the value: a
+	 * package has to be registered, and a reference to something outside the value stays unresolved.
+	 *
+	 * @param in the stream
+	 * @param files where to receive change packages, or {@code null} to receive them in memory
+	 * @return the value
+	 * @throws IOException if reading fails
+	 */
+	public static Object readUntrustedValue(DataInputStream in, ChangePackageFiles files) throws IOException {
+		return readValue(in, files, false);
+	}
+
+	private static Object readValue(DataInputStream in, ChangePackageFiles files, boolean trusted)
+		throws IOException {
 		final byte tag = in.readByte();
 		switch (tag) {
 		case NULL:
@@ -398,13 +419,13 @@ public final class WireFormat {
 			}
 			final List<Object> list = new ArrayList<Object>(Math.min(size, 1024));
 			for (int i = 0; i < size; i++) {
-				list.add(readValue(in, files));
+				list.add(readValue(in, files, trusted));
 			}
 			return list;
 		case EOBJECT:
-			return readEObject(in, files);
+			return readEObject(in, files, trusted);
 		case EOBJECT_XMI:
-			return toFileIfLarge(readEObjectXmi(in), files);
+			return toFileIfLarge(readEObjectXmi(in, trusted), files);
 		case CHANGE_PACKAGE_FILE:
 			return ChangePackageFileTransfer.read(in, files);
 		case FILE_CHUNK:
@@ -604,10 +625,11 @@ public final class WireFormat {
 		}
 	}
 
-	private static EObject readEObject(final DataInputStream in, final ChangePackageFiles files) throws IOException {
+	private static EObject readEObject(final DataInputStream in, final ChangePackageFiles files,
+		final boolean trusted) throws IOException {
 		return onDeepStack(new DeepStackTask<EObject>() {
 			public EObject call() throws IOException {
-				return readEObjectOnThisThread(in, files);
+				return readEObjectOnThisThread(in, files, trusted);
 			}
 		});
 	}
@@ -675,16 +697,27 @@ public final class WireFormat {
 		}
 	}
 
-	private static EObject readEObjectOnThisThread(DataInputStream in, ChangePackageFiles files) throws IOException {
+	private static EObject readEObjectOnThisThread(DataInputStream in, ChangePackageFiles files, boolean trusted)
+		throws IOException {
 		final ChunkedInputStream frames = new ChunkedInputStream(in);
 		final StreamingResource resource = new StreamingResource(files);
-		new ResourceSetImpl().getResources().add(resource);
+		new ReceivingResourceSet(trusted).getResources().add(resource);
 		boolean loaded = false;
 		try {
 			// EMF's binary reader takes one byte at a time when loaded without a buffer; the frames end at their
 			// end marker, so the buffer cannot read past the object
 			resource.load(new BufferedInputStream(frames, BUFFER_SIZE), null);
 			loaded = true;
+		} catch (final NotLoadedException ex) {
+			throw new IOException(ex.getMessage(), ex);
+		} catch (final RuntimeException ex) {
+			// SUPPRESS CHECKSTYLE IllegalCatch: how EMF's binary reader fails for a class it doesn't find
+			if (trusted) {
+				// a client's application may want to know which package or class is missing
+				throw ex;
+			}
+			throw new IOException("The data can't be read. It is damaged, or it contains a class that is not known here, " //$NON-NLS-1$
+				+ "for example from a newer version.", ex); //$NON-NLS-1$
 		} finally {
 			if (!loaded) {
 				resource.deleteReceived();
@@ -772,11 +805,57 @@ public final class WireFormat {
 	 * can be read in the text. XMI needs the object in a resource of its own, so it is copied first.
 	 */
 	private static void writeEObjectXmi(DataOutputStream out, EObject value) throws IOException {
-		final EObject source = value;
+		final ChunkedOutputStream frames = new ChunkedOutputStream(out);
+		saveXmi(frames, value, null, null);
+		frames.finish();
+	}
+
+	/**
+	 * Writes an object that contains a project, or another collection of elements, as an XMI document. The collection
+	 * isn't changed, and stays where it is.
+	 *
+	 * @param out where to write; it is not closed
+	 * @param envelope the object, without the collection
+	 * @param containment the reference to write the collection in
+	 * @param collection the collection
+	 * @throws IOException if that fails
+	 */
+	public static void writeXmi(final OutputStream out, final EObject envelope, final EReference containment,
+		final IdEObjectCollection collection) throws IOException {
+		onDeepStack(new DeepStackTask<Void>() {
+			public Void call() throws IOException {
+				saveXmi(out, collection, envelope, containment);
+				return null;
+			}
+		});
+	}
+
+	/**
+	 * Reads what {@link #writeXmi} wrote.
+	 *
+	 * @param in where to read
+	 * @return the object; the collections of elements that it contains know the ids of their elements
+	 * @throws IOException if that fails
+	 */
+	public static EObject readXmi(final InputStream in) throws IOException {
+		return onDeepStack(new DeepStackTask<EObject>() {
+			public EObject call() throws IOException {
+				return loadXmi(in, true, true);
+			}
+		});
+	}
+
+	private static void saveXmi(OutputStream out, EObject source, EObject envelope, EReference containment)
+		throws IOException {
 		final XMIResource resource = new FeatureMapResource(ModelUtil.VIRTUAL_URI);
 		new ResourceSetImpl().getResources().add(resource);
 		final EObject copy = ModelUtil.clone(source);
-		resource.getContents().add(copy);
+		if (envelope == null) {
+			resource.getContents().add(copy);
+		} else {
+			resource.getContents().add(envelope);
+			envelope.eSet(containment, copy);
+		}
 		try {
 			if (source instanceof IdEObjectCollection) {
 				final IdEObjectCollection collection = (IdEObjectCollection) source;
@@ -793,16 +872,27 @@ public final class WireFormat {
 					}
 				}
 			}
-			final ChunkedOutputStream frames = new ChunkedOutputStream(out);
-			resource.save(frames, XMI_SAVE_OPTIONS);
-			frames.finish();
+			resource.save(out, XMI_SAVE_OPTIONS);
 		} finally {
 			resource.getContents().clear();
 		}
 	}
 
-	private static EObject readEObjectXmi(DataInputStream in) throws IOException {
+	private static EObject readEObjectXmi(DataInputStream in, boolean trusted) throws IOException {
 		final ChunkedInputStream frames = new ChunkedInputStream(in);
+		final EObject result;
+		try {
+			result = loadXmi(frames, false, trusted);
+		} finally {
+			frames.drain();
+		}
+		if (result instanceof FileBasedChangePackage) {
+			throw new IOException("A file based change package must be sent as its file"); //$NON-NLS-1$
+		}
+		return result;
+	}
+
+	private static EObject loadXmi(InputStream in, boolean inEnvelope, boolean trusted) throws IOException {
 		final XMIResource resource = new FeatureMapResource(ModelUtil.VIRTUAL_URI) {
 			@Override
 			protected XMLHelper createXMLHelper() {
@@ -824,22 +914,32 @@ public final class WireFormat {
 				};
 			}
 		};
-		new ResourceSetImpl().getResources().add(resource);
+		new ReceivingResourceSet(trusted).getResources().add(resource);
 		try {
-			resource.load(frames, XMI_LOAD_OPTIONS);
-		} finally {
-			frames.drain();
+			resource.load(in, XMI_LOAD_OPTIONS);
+		} catch (final NotLoadedException ex) {
+			throw new IOException(ex.getMessage(), ex);
+		} catch (final IOException ex) {
+			final String newer = StoredModels.explainNewer(ex);
+			throw newer == null ? ex : new IOException(newer, ex);
 		}
 		if (resource.getContents().size() != 1) {
 			throw new IOException("Expected exactly one object"); //$NON-NLS-1$
 		}
 		final EObject result = resource.getContents().get(0);
-		if (result instanceof FileBasedChangePackage) {
-			throw new IOException("A file based change package must be sent as its file"); //$NON-NLS-1$
-		}
+		final List<IdEObjectCollection> collections = new ArrayList<IdEObjectCollection>();
 		if (result instanceof IdEObjectCollection) {
+			collections.add((IdEObjectCollection) result);
+		} else if (inEnvelope) {
+			for (final EObject child : result.eContents()) {
+				if (child instanceof IdEObjectCollection) {
+					collections.add((IdEObjectCollection) child);
+				}
+			}
+		}
+		for (final IdEObjectCollection collection : collections) {
 			final Map<EObject, String> sentIds = new IdentityHashMap<EObject, String>();
-			final TreeIterator<EObject> contents = EcoreUtil.getAllContents(result, false);
+			final TreeIterator<EObject> contents = EcoreUtil.getAllContents(collection, false);
 			while (contents.hasNext()) {
 				final EObject element = contents.next();
 				final String id = resource.getID(element);
@@ -847,7 +947,7 @@ public final class WireFormat {
 					sentIds.put(element, id);
 				}
 			}
-			initIds((IdEObjectCollection) result, sentIds);
+			initIds(collection, sentIds);
 		}
 		EcoreUtil.resolveAll(result);
 		resource.getContents().remove(result);
@@ -1254,6 +1354,39 @@ public final class WireFormat {
 				out.writeSegmentedString(
 					EcoreFactory.eINSTANCE.convertToString(EcorePackage.Literals.EJAVA_OBJECT, value));
 			}
+		}
+	}
+
+	/** Thrown where EMF would open an address to go on. */
+	private static final class NotLoadedException extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		NotLoadedException(String message) {
+			super(message);
+		}
+	}
+
+	/**
+	 * EMF opens the address of a package that isn't registered, and of an element that is somewhere else. Both are up to
+	 * the sender.
+	 */
+	private static final class ReceivingResourceSet extends ResourceSetImpl {
+		private final boolean trusted;
+
+		ReceivingResourceSet(boolean trusted) {
+			this.trusted = trusted;
+		}
+
+		@Override
+		protected Resource demandCreateResource(URI uri) {
+			final String newer = StoredModels.explainNewer(uri.trimFragment().toString());
+			if (newer != null) {
+				throw new NotLoadedException(newer);
+			}
+			if (!trusted) {
+				throw new NotLoadedException("Not known, and not opened: " + uri); //$NON-NLS-1$
+			}
+			return super.demandCreateResource(uri);
 		}
 	}
 

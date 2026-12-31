@@ -161,7 +161,7 @@ public class ReplicaPerformanceTest extends ESTestWithServer {
 			replica[0].close();
 			return null;
 		}));
-		System.out.println("REPLICA file size: " + folder.listFiles((dir, name) -> name.endsWith(".bin"))[0].length()); //$NON-NLS-1$ //$NON-NLS-2$
+		System.out.println("REPLICA file size: " + folder.listFiles((dir, name) -> name.endsWith(".xmi.gz"))[0].length()); //$NON-NLS-1$ //$NON-NLS-2$
 		print("replica: open from its folder", time(open)); //$NON-NLS-1$
 		replica[0].close();
 		options.setCollectMs(0);

@@ -63,6 +63,8 @@ before you change one or add it to a resource.
 written to the stream as they are visited, so a large project isn't held in memory a second time. Large change packages
 go from file to file. Java objects in attribute values go through `SerializationFilter`.
 
+Whatever the server receives goes through `WireFormat.readUntrustedValue`, which never opens an address in the data.
+
 The only `GET` is `/emfstore/v1/EmfStore/events?project=<id>`, a stream of server-sent events for
 [news](features.md#news-from-the-server). `ProjectEvents` announces a version after it was stored. An event only names the version:
 the client fetches the changes with an ordinary call. So a lost event does no harm, and a newer one replaces one that a slow

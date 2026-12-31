@@ -22,25 +22,37 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
-import java.io.IOException;
-import java.nio.file.Paths;
-import java.nio.charset.StandardCharsets;
-import java.lang.ref.WeakReference;
 import java.io.File;
+import java.io.IOException;
+import java.lang.ref.WeakReference;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Paths;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
-import java.util.concurrent.TimeUnit;
-import java.math.BigDecimal;
-import java.sql.Timestamp;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.common.util.WrappedException;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.emf.ecore.InternalEObject;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.PackageNotFoundException;
+import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.dsl.Create;
@@ -49,9 +61,9 @@ import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImp
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat.ObjectEncoding;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat.StreamingWriter;
+import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileChunk;
 import org.eclipse.emf.emfstore.internal.server.filetransfer.FileTransferInformation;
@@ -70,10 +82,11 @@ import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.test.model.TestElement;
+import org.eclipse.emf.emfstore.test.model.TestmodelPackage;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
 import org.junit.runners.Parameterized.Parameters;
+import org.junit.runners.Parameterized;
 
 /**
  * Tests the value encoding of the HTTP transport, with model objects in each encoding.
@@ -765,5 +778,117 @@ public class WireFormatTest {
 		} catch (final IOException expected) {
 			// expected: the stream ends long before the claimed length
 		}
+	}
+
+	/** A receiver must not open the addresses that a sender puts into an object. */
+	@Test
+	public void addressesFromTheSenderAreNotOpened() throws Exception {
+		final File file = File.createTempFile("addressed", ".ecore"); //$NON-NLS-1$ //$NON-NLS-2$
+		final URI uri = URI.createFileURI(file.getAbsolutePath());
+		Resource.Factory.Registry.INSTANCE.getExtensionToFactoryMap().putIfAbsent("ecore", //$NON-NLS-1$
+			new EcoreResourceFactoryImpl());
+		try {
+			final ResourceSet resourceSet = new ResourceSetImpl();
+			final EPackage unknown = EcoreFactory.eINSTANCE.createEPackage();
+			unknown.setName("unknown"); //$NON-NLS-1$
+			unknown.setNsPrefix("unknown"); //$NON-NLS-1$
+			unknown.setNsURI("http://emfstore.test/unknown"); //$NON-NLS-1$
+			final EClass secret = EcoreFactory.eINSTANCE.createEClass();
+			secret.setName("Secret"); //$NON-NLS-1$
+			unknown.getEClassifiers().add(secret);
+			final Resource resource = resourceSet.createResource(uri);
+			resource.getContents().add(unknown);
+			resource.save(null);
+
+			try {
+				receive(EcoreUtil.create(secret));
+				fail("the package was read from its address"); //$NON-NLS-1$
+			} catch (final IOException expected) {
+				assertTrue(expected.getMessage(), expected.getMessage().contains("unknown") //$NON-NLS-1$
+					|| expected.getMessage().contains(file.getName()));
+			}
+
+			final EClass proxy = EcoreFactory.eINSTANCE.createEClass();
+			((InternalEObject) proxy).eSetProxyURI(uri.appendFragment("//Secret")); //$NON-NLS-1$
+			final EReference reference = EcoreFactory.eINSTANCE.createEReference();
+			reference.setName("reference"); //$NON-NLS-1$
+			reference.setEType(proxy);
+			final EReference received = (EReference) receive(reference);
+			assertTrue("the element was read from its address", //$NON-NLS-1$
+				((EObject) received.eGet(EcorePackage.Literals.ETYPED_ELEMENT__ETYPE, false)).eIsProxy());
+		} finally {
+			file.delete();
+		}
+	}
+
+	@Test
+	public void dataOfANewerVersionIsExplained() throws Exception {
+		final EPackage newer = EcoreFactory.eINSTANCE.createEPackage();
+		newer.setName("model"); //$NON-NLS-1$
+		newer.setNsPrefix("model"); //$NON-NLS-1$
+		newer.setNsURI("http://eclipse.org/emf/emfstore/server/model/2.0.0"); //$NON-NLS-1$
+		final EClass session = EcoreFactory.eINSTANCE.createEClass();
+		session.setName("SessionId"); //$NON-NLS-1$
+		newer.getEClassifiers().add(session);
+		// as EMF writes a registered package
+		new EcoreResourceFactoryImpl().createResource(URI.createURI(newer.getNsURI())).getContents().add(newer);
+		try {
+			receive(EcoreUtil.create(session));
+			fail();
+		} catch (final IOException expected) {
+			assertEquals("The data comes from a newer version of EMFStore: this one doesn't know " + newer.getNsURI() //$NON-NLS-1$
+				+ '.', expected.getMessage().replace("#/", "")); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+	}
+
+	@Test
+	public void anUnknownClassIsAnError() throws Exception {
+		final EPackage known = EcoreUtil.copy(TestmodelPackage.eINSTANCE);
+		final EClass added = EcoreFactory.eINSTANCE.createEClass();
+		added.setName("AddedLater"); //$NON-NLS-1$
+		known.getEClassifiers().add(added);
+		new EcoreResourceFactoryImpl().createResource(URI.createURI(known.getNsURI())).getContents().add(known);
+		try {
+			receive(EcoreUtil.create(added));
+			fail();
+		} catch (final IOException expected) {
+			assertNotNull(expected.getMessage());
+		}
+	}
+
+	/** Applications tell their users from this which metamodel they need. */
+	@Test
+	public void aClientLearnsWhichPackageIsUnknown() throws Exception {
+		final EPackage unknown = EcoreFactory.eINSTANCE.createEPackage();
+		unknown.setName("unknown"); //$NON-NLS-1$
+		unknown.setNsPrefix("unknown"); //$NON-NLS-1$
+		unknown.setNsURI("http://localhost:1/unknown"); //$NON-NLS-1$
+		final EClass eClass = EcoreFactory.eINSTANCE.createEClass();
+		eClass.setName("Unknown"); //$NON-NLS-1$
+		unknown.getEClassifiers().add(eClass);
+		new EcoreResourceFactoryImpl().createResource(URI.createURI(unknown.getNsURI())).getContents().add(unknown);
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		WireFormat.writeValue(new DataOutputStream(bytes), EcoreUtil.create(eClass), encoding);
+		try {
+			WireFormat.readValue(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())), null);
+			fail();
+		} catch (final IOException | WrappedException expected) {
+			String location = null;
+			for (Throwable cause = expected; cause != null; cause = cause.getCause()) {
+				if (cause instanceof PackageNotFoundException) {
+					location = ((PackageNotFoundException) cause).uri();
+				} else if (cause instanceof WrappedException && cause instanceof Resource.Diagnostic) {
+					location = ((Resource.Diagnostic) cause).getLocation();
+				}
+			}
+			assertNotNull(expected.toString(), location);
+			assertTrue(location, location.contains(unknown.getNsURI()));
+		}
+	}
+
+	private Object receive(EObject value) throws IOException {
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		WireFormat.writeValue(new DataOutputStream(bytes), value, encoding);
+		return WireFormat.readUntrustedValue(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())), null);
 	}
 }

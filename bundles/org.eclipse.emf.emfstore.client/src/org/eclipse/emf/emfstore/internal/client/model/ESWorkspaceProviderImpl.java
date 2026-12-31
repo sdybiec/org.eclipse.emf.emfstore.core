@@ -70,6 +70,7 @@ import org.eclipse.emf.emfstore.internal.common.ESRunnableWrapperProvider;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.StoredModels;
 import org.eclipse.emf.emfstore.internal.common.observer.ObserverBus;
 import org.eclipse.emf.emfstore.server.ESServerURIUtil;
 import org.eclipse.emf.emfstore.server.model.ESChangePackage;
@@ -731,6 +732,11 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 			try {
 				resource.load(ModelUtil.getResourceLoadOptions());
 			} catch (final IOException e) {
+				final String newer = StoredModels.explainNewer(e);
+				if (newer != null) {
+					throw new IllegalStateException("The workspace " + normalizedWorkspaceURI //$NON-NLS-1$
+						+ " can't be opened. " + newer + " Nothing was changed; open it with that version.", e); //$NON-NLS-1$ //$NON-NLS-2$
+				}
 				WorkspaceUtil.logException(Messages.ESWorkspaceProviderImpl_Workspace_Loading_Failed, e);
 			}
 
