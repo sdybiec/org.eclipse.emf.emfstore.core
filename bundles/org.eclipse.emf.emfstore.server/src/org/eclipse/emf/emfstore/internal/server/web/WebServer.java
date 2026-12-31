@@ -24,9 +24,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.GZIPOutputStream;
 
 import org.eclipse.emf.ecore.EPackage;
@@ -50,12 +53,18 @@ import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectInfo;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
+import org.eclipse.emf.emfstore.internal.server.web.WebVersion.InvalidEditException;
 import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESHistoryTrimmedException;
+import org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException;
+import org.eclipse.emf.emfstore.server.exceptions.ESServerMaintenanceException;
+import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.io.Content;
@@ -69,7 +78,7 @@ import org.eclipse.jetty.util.Fields;
 import org.eclipse.jetty.util.thread.QueuedThreadPool;
 
 /**
- * Lets programs in a browser read projects: over HTTPS, as JSON, on a port of its own. It only runs if that port is set.
+ * Lets programs in a browser read and edit projects: over HTTPS, as JSON, on a port of its own. It only runs if that port is set.
  * Users, rights, sessions and the counting of calls are those of EMFStore's own protocol, whose server methods it calls.
  * <p>
  * docs/web-clients.md describes the requests.
@@ -84,6 +93,9 @@ public final class WebServer {
 	private static final String GZIP = "gzip"; //$NON-NLS-1$
 	private static final int MAX_THREADS = 50;
 	private static final int MAX_BODY = 64 * 1024;
+	private static final int MAX_COMMIT = 32 * 1024 * 1024;
+	/** How often a commit is merged again because others were faster. */
+	private static final int MAX_ATTEMPTS = 10;
 
 	private final HttpEndpoint emfStore;
 	private final List<String> origins;
@@ -211,6 +223,16 @@ public final class WebServer {
 					send(request, response, callback, HttpStatus.OK_200, text(logIn(request)));
 					return true;
 				}
+				if (parts.length == 3 && "projects".equals(parts[0]) && ("commits".equals(parts[2]) //$NON-NLS-1$ //$NON-NLS-2$
+					|| "changes".equals(parts[2]) && "POST".equals(request.getMethod()))) { //$NON-NLS-1$ //$NON-NLS-2$
+					requireMethod(request, "POST"); //$NON-NLS-1$
+					// before the body is read
+					final SessionId editor = getSession(request);
+					final Map<String, Object> sent = readJson(request, MAX_COMMIT);
+					send(request, response, callback, HttpStatus.OK_200, "commits".equals(parts[2]) //$NON-NLS-1$
+						? commit(editor, projectId(parts[1]), sent) : readChanges(editor, projectId(parts[1]), sent));
+					return true;
+				}
 				requireMethod(request, "GET"); //$NON-NLS-1$
 				final SessionId session = getSession(request);
 				if (parts.length == 3 && "events".equals(parts[2]) && "projects".equals(parts[0])) { //$NON-NLS-1$ //$NON-NLS-2$
@@ -221,6 +243,8 @@ public final class WebServer {
 				send(request, response, callback, HttpStatus.OK_200, read(parts, session, request));
 			} catch (final Refusal ex) {
 				refuse(request, response, callback, ex.status, ex.getMessage());
+			} catch (final InvalidEditException ex) {
+				refuse(request, response, callback, HttpStatus.BAD_REQUEST_400, ex.getMessage());
 			} catch (final ESException ex) {
 				refuse(request, response, callback, getStatus(ex), ex.getMessage());
 			} catch (final Exception ex) {
@@ -237,8 +261,7 @@ public final class WebServer {
 		if (parts.length == 1 && "projects".equals(parts[0])) { //$NON-NLS-1$
 			return text(listProjects(session));
 		} else if (parts.length == 3 && "projects".equals(parts[0])) { //$NON-NLS-1$
-			final ProjectId projectId = ModelFactory.eINSTANCE.createProjectId();
-			projectId.setId(URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+			final ProjectId projectId = projectId(parts[1]);
 			switch (parts[2]) {
 			case "metamodel": //$NON-NLS-1$
 				return readMetamodel(session, projectId);
@@ -251,6 +274,31 @@ public final class WebServer {
 			}
 		}
 		throw new Refusal(HttpStatus.NOT_FOUND_404, "No such path."); //$NON-NLS-1$
+	}
+
+	private static ProjectId projectId(String part) {
+		final ProjectId projectId = ModelFactory.eINSTANCE.createProjectId();
+		projectId.setId(URLDecoder.decode(part, StandardCharsets.UTF_8));
+		return projectId;
+	}
+
+	private static Map<String, Object> readJson(Request request, int limit) throws IOException, Refusal {
+		final String type = request.getHeaders().get(HttpHeader.CONTENT_TYPE);
+		if (type == null || !type.toLowerCase(Locale.ROOT).startsWith("application/json")) { //$NON-NLS-1$
+			throw new Refusal(HttpStatus.UNSUPPORTED_MEDIA_TYPE_415, "Send application/json."); //$NON-NLS-1$
+		}
+		final byte[] sent;
+		try (InputStream in = Content.Source.asInputStream(request)) {
+			sent = in.readNBytes(limit + 1);
+		}
+		if (sent.length > limit) {
+			throw new Refusal(HttpStatus.PAYLOAD_TOO_LARGE_413, "The request is too large."); //$NON-NLS-1$
+		}
+		try {
+			return Json.parseObject(new String(sent, StandardCharsets.UTF_8));
+		} catch (final IllegalArgumentException ex) {
+			throw new Refusal(HttpStatus.BAD_REQUEST_400, ex.getMessage());
+		}
 	}
 
 	// ---- who asks
@@ -277,23 +325,7 @@ public final class WebServer {
 	}
 
 	private Object logIn(Request request) throws Exception {
-		final String type = request.getHeaders().get(HttpHeader.CONTENT_TYPE);
-		if (type == null || !type.toLowerCase(Locale.ROOT).startsWith("application/json")) { //$NON-NLS-1$
-			throw new Refusal(HttpStatus.UNSUPPORTED_MEDIA_TYPE_415, "Send application/json."); //$NON-NLS-1$
-		}
-		final byte[] sent;
-		try (InputStream in = Content.Source.asInputStream(request)) {
-			sent = in.readNBytes(MAX_BODY + 1);
-		}
-		if (sent.length > MAX_BODY) {
-			throw new Refusal(HttpStatus.PAYLOAD_TOO_LARGE_413, "The request is too large."); //$NON-NLS-1$
-		}
-		final Map<String, Object> body;
-		try {
-			body = Json.parseObject(new String(sent, StandardCharsets.UTF_8));
-		} catch (final IllegalArgumentException ex) {
-			throw new Refusal(HttpStatus.BAD_REQUEST_400, ex.getMessage());
-		}
+		final Map<String, Object> body = readJson(request, MAX_BODY);
 		if (!(body.get("user") instanceof String) || !(body.get("password") instanceof String)) { //$NON-NLS-1$ //$NON-NLS-2$
 			throw new Refusal(HttpStatus.BAD_REQUEST_400, "Send user and password."); //$NON-NLS-1$
 		}
@@ -347,6 +379,8 @@ public final class WebServer {
 		} else if (problem instanceof ESHistoryTrimmedException || problem instanceof ESDifferentBaseVersionException) {
 			// the client's copy can't be brought up to date, but it can load the model again
 			return HttpStatus.GONE_410;
+		} else if (problem instanceof ESLockTimeoutException || problem instanceof ESServerMaintenanceException) {
+			return HttpStatus.SERVICE_UNAVAILABLE_503;
 		}
 		return HttpStatus.INTERNAL_SERVER_ERROR_500;
 	}
@@ -395,7 +429,28 @@ public final class WebServer {
 		} catch (final NumberFormatException ex) {
 			throw new Refusal(HttpStatus.BAD_REQUEST_400, "Send the version and checksum of the copy."); //$NON-NLS-1$
 		}
-		final PrimaryVersionSpec head = getHead(session, projectId);
+		return answer(session, projectId, since, Set.of(), null);
+	}
+
+	/* For a client that gives up its edits: the elements it changed are part of the answer, too. */
+	private Body readChanges(SessionId session, ProjectId projectId, Map<String, Object> request)
+		throws ESException, Refusal {
+		final Set<String> edited = new LinkedHashSet<String>();
+		if (request.get("elements") instanceof Collection<?>) { //$NON-NLS-1$
+			((Collection<?>) request.get("elements")).forEach(each -> edited.add(String.valueOf(each))); //$NON-NLS-1$
+		}
+		final PrimaryVersionSpec since;
+		try {
+			since = Versions.createPRIMARY(Integer.parseInt(String.valueOf(request.get(VERSION))));
+			since.setProjectStateChecksum(Long.parseLong(String.valueOf(request.get(CHECKSUM))));
+		} catch (final NumberFormatException ex) {
+			throw new Refusal(HttpStatus.BAD_REQUEST_400, "Send the version and checksum of the copy."); //$NON-NLS-1$
+		}
+		return answer(session, projectId, since, edited, null);
+	}
+
+	private List<AbstractChangePackage> getChanges(SessionId session, ProjectId projectId, PrimaryVersionSpec since,
+		PrimaryVersionSpec head) throws ESException, Refusal {
 		if (since.getIdentifier() > head.getIdentifier()) {
 			// the server was restored from a backup
 			throw new Refusal(HttpStatus.GONE_410, "The server doesn't know version " + since.getIdentifier() + '.'); //$NON-NLS-1$
@@ -403,11 +458,27 @@ public final class WebServer {
 		@SuppressWarnings("unchecked")
 		final List<AbstractChangePackage> changes = (List<AbstractChangePackage>) call("getChanges", session, projectId, //$NON-NLS-1$
 			since, head);
+		return changes;
+	}
+
+	/* What brings a copy up to date that has a version, and maybe edits of its own. */
+	private Body answer(SessionId session, ProjectId projectId, PrimaryVersionSpec since, Collection<String> edited,
+		Collection<String> overwritten) throws ESException, Refusal {
+		final PrimaryVersionSpec head = getHead(session, projectId);
+		final List<AbstractChangePackage> changes = getChanges(session, projectId, since, head);
 		final Project project = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
 		return out -> {
 			synchronized (project) {
 				final WebModel model = new WebModel(project);
-				write(head, project, model, model.getAffectedIds(changes), out);
+				final Set<String> ids = new LinkedHashSet<String>(model.getAffectedIds(changes));
+				ids.addAll(edited);
+				if (overwritten != null) {
+					out.write("{\"overwritten\":" + Json.write(new ArrayList<String>(overwritten)) + ",\"state\":"); //$NON-NLS-1$ //$NON-NLS-2$
+				}
+				write(head, project, model, ids, out);
+				if (overwritten != null) {
+					out.write('}');
+				}
 			}
 		};
 	}
@@ -421,6 +492,45 @@ public final class WebServer {
 		out.write(',');
 		model.write(ids, out);
 		out.write('}');
+	}
+
+	// ---- what the client writes
+
+	/*
+	 * No lease is taken between the merge and the commit: a user's programs share a session, so it could end the one that
+	 * the desktop client of the same user holds. When somebody else commits in between, the merge is done again.
+	 */
+	private Body commit(SessionId session, ProjectId projectId, Map<String, Object> request) throws Exception {
+		final WebCommit commit = new WebCommit(request);
+		final PrimaryVersionSpec base = Versions.createPRIMARY(commit.getVersion());
+		base.setProjectStateChecksum(commit.getChecksum());
+		for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+			final PrimaryVersionSpec head = getHead(session, projectId);
+			final List<AbstractChangePackage> incoming = getChanges(session, projectId, base, head);
+			Set<String> overwritten = Set.of();
+			if (!commit.isIn(incoming)) {
+				final Project baseProject = (Project) call("getProject", session, projectId, base); //$NON-NLS-1$
+				final Project headProject = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
+				final Project copy;
+				synchronized (headProject) {
+					copy = ModelUtil.clone(headProject);
+				}
+				final WebCommit.Merged merged = commit.merge(baseProject, copy, incoming);
+				if (merged != null) {
+					final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
+					message.setMessage(commit.getMessage());
+					message.setClientDate(new Date());
+					try {
+						call("createVersion", session, projectId, head, merged.changes(), null, null, message); //$NON-NLS-1$
+					} catch (final ESUpdateRequiredException ex) {
+						continue;
+					}
+					overwritten = merged.overwritten();
+				}
+			}
+			return answer(session, projectId, base, commit.getSentIds(), overwritten);
+		}
+		throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "Others commit all the time. Try again."); //$NON-NLS-1$
 	}
 
 	// ---- answers

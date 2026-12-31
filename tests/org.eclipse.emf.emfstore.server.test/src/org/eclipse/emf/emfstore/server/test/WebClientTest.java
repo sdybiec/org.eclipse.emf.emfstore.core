@@ -30,7 +30,9 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.common.util.URI;
@@ -39,8 +41,9 @@ import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMapUtil;
-import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
+import org.eclipse.emf.ecore.xmi.XMLResource;
+import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.test.common.util.ServerUtil;
@@ -50,13 +53,18 @@ import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
-import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
+import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.server.ESConflict;
+import org.eclipse.emf.emfstore.server.ESConflictSet;
+import org.eclipse.emf.emfstore.server.model.ESChangePackage;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.emf.emfstore.test.model.TestElement;
-import org.eclipse.emf.emfstore.test.model.TestType;
 import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
 import org.eclipse.emf.emfstore.test.model.TestmodelPackage;
+import org.eclipse.emf.emfstore.test.model.TestType;
 import org.eclipse.emf.emfstore.test.model.TypeWithFeatureMapContainment;
 import org.eclipse.emf.emfstore.test.model.TypeWithFeatureMapNonContainment;
 import org.junit.After;
@@ -107,6 +115,10 @@ public class WebClientTest extends AbstractAdministrationTest {
 	}
 
 	private void startWebClient() throws Exception {
+		startWebClient(System.getProperty("emfstore.web.follower", "test/follow.ts"));
+	}
+
+	private void startWebClient(String program) throws Exception {
 		// the variants of the test run leave it out
 		Assume.assumeTrue(System.getProperty(CLIENT) != null);
 		final File client = new File(System.getProperty(CLIENT));
@@ -118,8 +130,7 @@ public class WebClientTest extends AbstractAdministrationTest {
 		Files.writeString(certificate, "-----BEGIN CERTIFICATE-----\n" + java.util.Base64.getMimeEncoder()
 			.encodeToString(ServerKeyStoreManager.getInstance().getServerCertificate().getEncoded())
 			+ "\n-----END CERTIFICATE-----\n");
-		final ProcessBuilder builder = new ProcessBuilder("node",
-			System.getProperty("emfstore.web.follower", "test/follow.ts"),
+		final ProcessBuilder builder = new ProcessBuilder("node", program,
 			"https://localhost:" + EMFStoreController.getInstance().getWebServer().getPort(),
 			projectId(project).getId(), temp.toString()).directory(client).redirectErrorStream(true);
 		builder.environment().put("NODE_EXTRA_CA_CERTS", certificate.toString());
@@ -167,10 +178,18 @@ public class WebClientTest extends AbstractAdministrationTest {
 			lines.drainTo(history);
 			fail(String.join("\n", history));
 		}
+		assertSameContents(version);
+	}
+
+	private void assertSameContents(int version) throws Exception {
 		final Project expected = ((ESLocalProjectImpl) project).toInternalAPI().getProject();
 		final Project actual = load(temp.resolve(version + ".xmi"));
 		if (ModelUtil.computeChecksum(expected) != ModelUtil.computeChecksum(actual)) {
-			assertEquals(describe(expected), describe(actual));
+			// only the lines that differ
+			final List<String> wanted = List.of(describe(expected).split("\n(?=_)"));
+			final List<String> found = List.of(describe(actual).split("\n(?=_)"));
+			assertEquals(wanted.stream().filter(each -> !found.contains(each)).collect(Collectors.joining("\n")),
+				found.stream().filter(each -> !wanted.contains(each)).collect(Collectors.joining("\n")));
 			fail("The checksums of version " + version + " differ");
 		}
 	}
@@ -288,6 +307,100 @@ public class WebClientTest extends AbstractAdministrationTest {
 		assertEquals("deleted", next());
 	}
 
+	/** Has the editor do something, and returns its answer. */
+	private String tell(String command) throws Exception {
+		history.add("> " + command);
+		process.getOutputStream().write((command + '\n').getBytes(StandardCharsets.UTF_8));
+		process.getOutputStream().flush();
+		final String answer = next();
+		if (answer == null || !answer.startsWith("done ") || !answer.endsWith(" ok")) {
+			Thread.sleep(500);
+			lines.drainTo(history);
+			fail(String.join("\n", history.subList(Math.max(0, history.size() - 40), history.size())));
+		}
+		return answer;
+	}
+
+	private void updateDesktop() throws Exception {
+		project.update(ESVersionSpec.FACTORY.createHEAD(), new ESUpdateCallback() {
+			public void noChangesOnServer() {
+				// fine
+			}
+
+			public boolean inspectChanges(ESLocalProject updated, List<ESChangePackage> changes,
+				ESModelElementIdToEObjectMapping idToEObjectMapping) {
+				return true;
+			}
+
+			public boolean conflictOccurred(ESConflictSet conflicts, IProgressMonitor monitor) {
+				for (final ESConflict conflict : conflicts.getConflicts()) {
+					conflict.keepLocal();
+				}
+				return true;
+			}
+		}, new NullProgressMonitor());
+	}
+
+	/**
+	 * A web client and a desktop client edit the same project at the same time. After each round both have the same
+	 * elements, values and orders. The desktop client compares checksums with the server in each update, too.
+	 */
+	@Test
+	public void webAndDesktopClientsEditTheSameProject() throws Exception {
+		final long seed = Long.getLong("emfstore.web.seed", 1);
+		final Random random = new Random(seed);
+		project = share("edited");
+		change(random, 60);
+		project.commit(new NullProgressMonitor());
+		startWebClient(System.getProperty("emfstore.web.editor", "test/editor.ts"));
+		assertEquals("ready", next());
+		for (int round = 0; round < Integer.getInteger("emfstore.web.rounds", 60); round++) {
+			try {
+				editOnce(random);
+			} catch (final AssertionError ex) {
+				throw new AssertionError("Round " + round + " with seed " + seed + ", which ended with "
+					+ history.subList(Math.max(0, history.size() - 12), history.size()) + ": " + ex.getMessage(), ex);
+			}
+		}
+	}
+
+	private void editOnce(Random random) throws Exception {
+		tell("edit " + random.nextInt(1000000) + ' ' + random.nextInt(10));
+		if (random.nextBoolean()) {
+			// the web client has to merge
+			change(random, 1 + random.nextInt(8));
+			if (project.hasUncommitedChanges()) {
+				project.commit(new NullProgressMonitor());
+			}
+		}
+		final int kind = random.nextInt(8);
+		if (kind == 0) {
+			assertTrue(tell("discard").contains(" same "));
+		} else {
+			if (kind == 1) {
+				tell("lose");
+				tell("edit " + random.nextInt(1000000) + ' ' + random.nextInt(3));
+			}
+			final int during = random.nextInt(3) == 0 ? 1 + random.nextInt(5) : 0;
+			assertTrue(tell("commit " + random.nextInt(1000000) + ' ' + during).contains(" same "));
+		}
+		final int version = Integer.parseInt(history.get(history.size() - 1).split(" ")[1]);
+		if (!project.hasUncommitedChanges() && random.nextBoolean()) {
+			updateDesktop();
+			assertEquals(version, project.getBaseVersion().getIdentifier());
+			assertSameContents(version);
+		} else {
+			// the desktop client has to merge
+			change(random, 1 + random.nextInt(8));
+		}
+		updateDesktop();
+		if (project.hasUncommitedChanges()) {
+			project.commit(new NullProgressMonitor());
+		}
+		assertTrue(tell("refresh").startsWith("done " + project.getBaseVersion().getIdentifier() + " same"));
+		assertSameContents(project.getBaseVersion().getIdentifier());
+	}
+
 	// ---- random changes
 
 	private void change(Random random, int steps) {
@@ -350,10 +463,15 @@ public class WebClientTest extends AbstractAdministrationTest {
 			element.getNonContained_1ToN().add(other);
 			break;
 		case 14:
-			element.getNonContained_NToM().add(other);
+			// EMF loads such a list in another order if the element refers to itself
+			if (other != element) {
+				element.getNonContained_NToM().add(other);
+			}
 			break;
 		case 15:
-			other.getNonContained_MToN().add(element);
+			if (other != element) {
+				other.getNonContained_MToN().add(element);
+			}
 			break;
 		case 16:
 			shuffle(random, random.nextBoolean() ? element.getNonContained_NToM() : element.getNonContained_1ToN());

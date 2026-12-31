@@ -26,6 +26,7 @@ import org.eclipse.emf.emfstore.internal.common.model.ModelElementIdToEObjectMap
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ConflictBucket;
+import org.eclipse.emf.emfstore.internal.server.merge.OperationSlots;
 import org.eclipse.emf.emfstore.internal.server.merge.Slot;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotMergeRounds.Question;

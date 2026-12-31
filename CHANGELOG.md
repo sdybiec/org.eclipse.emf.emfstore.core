@@ -4,10 +4,11 @@
 
 ### Added
 
-- Programs in a browser can read projects and follow their changes. The server offers them an HTTPS interface with JSON on its
+- Programs in a browser can open projects, edit them and follow the changes of others. The server offers them an HTTPS interface with JSON on its
   own port, with the users and rights that desktop clients have. It is off until `emfstore.web.port` is set. The TypeScript
-  package in `web/client` keeps a project as a live [Sapwood](https://github.com/sdybiec/sapwood) model. Changing models in the
-  browser isn't possible yet. See [Web clients](docs/web-clients.md).
+  package in `web/client` keeps a project as a live [Sapwood](https://github.com/sdybiec/sapwood) model, sends the
+  edits and gets the merged result. The server merges with the code that desktop clients use. Editing without a connection isn't
+  possible yet. See [Web clients](docs/web-clients.md).
 
 ## 2.13.2 (2026-12-31)
 

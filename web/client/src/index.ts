@@ -1,8 +1,9 @@
-import { EPackage, keepUnknownDataTypesAsText, Resource, ResourceSet, type EObject } from "@emf-sapwood/core";
+import { EPackage, generateUUID, keepUnknownDataTypesAsText, Resource, ResourceSet, type EObject } from "@emf-sapwood/core";
 import { loadXmi } from "@emf-sapwood/xmi";
 import { Copy } from "./apply.ts";
+import { EditTracker } from "./edits.ts";
 import { readEvents } from "./events.ts";
-import type { ModelState, PackageDocument, ProjectInfo } from "./protocol.ts";
+import type { CommitAnswer, CommitRequest, Edits, ModelState, PackageDocument, ProjectInfo } from "./protocol.ts";
 
 export type { ProjectInfo } from "./protocol.ts";
 
@@ -53,6 +54,11 @@ export interface OpenOptions {
 }
 
 export interface FollowOptions {
+  /**
+   * Called when there is a newer version that isn't shown yet, because the copy has edits. It comes with the next
+   * commit, or when the edits are discarded.
+   */
+  readonly onWaiting?: () => void;
   /** Called after the copy was brought to a newer version. */
   readonly onChange?: (change: Change) => void;
   /** Called when the project was deleted on the server. The copy stays as it is. */
@@ -74,6 +80,17 @@ export interface Change {
   readonly elements: readonly EObject[];
   /** The ids of deleted elements. */
   readonly deleted: readonly string[];
+}
+
+export interface Commit {
+  /**
+   * What the copy got from the server together with the commit: the edits as they were stored, and what others
+   * committed. It is null if the copy was edited while the commit was under way: then it still shows what it did, until
+   * those edits are committed, too.
+   */
+  readonly change: Change | null;
+  /** The ids of the elements where the edits took the place of what somebody else committed. */
+  readonly overwritten: readonly string[];
 }
 
 /** Talks to one server for one user. The session is only kept in memory. */
@@ -153,8 +170,9 @@ async function reason(answer: Response): Promise<string> {
 }
 
 /**
- * A copy of a project. It is for reading: changes to it aren't sent, and the next change from the server may overwrite
- * them or fail because of them.
+ * A copy of a project. A program edits it by changing the objects; new objects belong to the project once they are in
+ * another element or in the resource. Edits stay here until they are committed. While there are any, the copy doesn't
+ * change by itself.
  */
 export class Project {
   readonly id: string;
@@ -165,6 +183,12 @@ export class Project {
   #copy!: Copy;
   #version = -1;
   #checksum = "";
+  #tracker!: EditTracker;
+  /** The edits that the server has, while the copy still is the version from before them. */
+  #committed: Edits | null = null;
+  /** A commit that the server may have stored without the answer coming through. */
+  #unanswered: CommitRequest | null = null;
+  readonly #listeners = new Set<() => void>();
   #busy: Promise<unknown> = Promise.resolve();
 
   /** @internal Use {@link EmfStoreClient.open}. */
@@ -198,46 +222,155 @@ export class Project {
     return this.#copy.id(element);
   }
 
+  /** Whether there are edits that weren't committed, or whose commit wasn't confirmed. */
+  get hasEdits(): boolean {
+    return !this.#tracker.isEmpty;
+  }
+
+  /**
+   * Calls a function after each edit, which must not change the model itself.
+   *
+   * @returns a function that ends this
+   */
+  onEdit(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /**
+   * Sends the edits. The server merges them with what others committed since; where both changed the same, the edits
+   * win. Afterwards the copy is the newest version.
+   *
+   * If this fails, the edits are kept, and the next call sends them again. They are stored only once, even if the
+   * server had stored them and only the answer was lost.
+   *
+   * @param message what the history says about the change
+   */
+  commit(message = ""): Promise<Commit> {
+    return this.#oneAtATime(async () => {
+      const overwritten = new Set<string>();
+      if (this.#unanswered !== null) {
+        const first = await this.#send(this.#unanswered);
+        first.overwritten.forEach((each) => overwritten.add(each));
+        if (first.change !== null) {
+          return first;
+        }
+      }
+      const edits = this.#tracker.edits();
+      if (this.#committed === null && edits.elements.length === 0 && edits.deleted.length === 0) {
+        this.#tracker.accept(() => undefined);
+        return { change: await this.#catchUp(), overwritten: [] };
+      }
+      const last = await this.#send({
+        id: generateUUID(),
+        version: this.#version,
+        checksum: this.#checksum,
+        message,
+        ...edits,
+        ...(this.#committed === null ? {} : { committed: this.#committed }),
+      });
+      last.overwritten.forEach((each) => overwritten.add(each));
+      return { change: last.change, overwritten: [...overwritten] };
+    });
+  }
+
+  /** Gives up all edits that weren't committed and brings the copy to the newest version. */
+  discard(): Promise<Change | null> {
+    return this.#oneAtATime(async () => {
+      let state: ModelState;
+      try {
+        state = await this.#post<ModelState>("changes", {
+          version: this.#version,
+          checksum: this.#checksum,
+          elements: this.#tracker.ids(),
+        });
+      } catch (error) {
+        if (error instanceof ServerError && error.status === 410) {
+          return this.#load(error);
+        }
+        throw error;
+      }
+      this.#unanswered = null;
+      await this.#knowPackages(state);
+      return this.#accept(state);
+    });
+  }
+
   /**
    * Brings the copy to the newest version. If the server can't say what changed, because it no longer has the history
    * or was restored from a backup, the whole model is loaded again.
    *
-   * @returns what changed, or null if the copy was up to date
+   * @returns what changed, or null if the copy was up to date or has edits, which have to be committed or discarded first
    */
   refresh(): Promise<Change | null> {
-    return this.#oneAtATime(async () => {
-      let reason: Error | undefined;
-      const state = await this.#get<ModelState>(
-        `changes?since=${this.#version}&checksum=${encodeURIComponent(this.#checksum)}`,
-      ).catch((error: unknown) => {
-        if (error instanceof ServerError && error.status === 410) {
-          reason = error;
-          return null;
-        }
-        throw error;
-      });
-      if (state === null) {
-        return this.#load(reason);
-      }
-      if (state.version === this.#version) {
-        return null;
-      }
-      await this.#knowPackages(state);
-      try {
-        this.#copy.apply(state);
-      } catch (error) {
-        // the copy may be half changed now
-        return this.#load(error instanceof Error ? error : new Error(String(error)));
-      }
-      this.#version = state.version;
-      this.#checksum = state.checksum;
-      return this.#describe(state, false);
-    });
+    return this.#oneAtATime(() => this.#catchUp());
   }
 
-  /** Loads the whole model again, into new objects. */
+  async #catchUp(): Promise<Change | null> {
+    if (this.hasEdits) {
+      return null;
+    }
+    let reason: Error | undefined;
+    const state = await this.#get<ModelState>(
+      `changes?since=${this.#version}&checksum=${encodeURIComponent(this.#checksum)}`,
+    ).catch((error: unknown) => {
+      if (error instanceof ServerError && error.status === 410) {
+        reason = error;
+        return null;
+      }
+      throw error;
+    });
+    if (state === null) {
+      return this.#load(reason, true);
+    }
+    if (state.version === this.#version) {
+      return null;
+    }
+    await this.#knowPackages(state);
+    // the program may have made edits meanwhile
+    return this.hasEdits ? null : this.#accept(state);
+  }
+
+  /** Makes the copy what the server says, without edits. */
+  async #accept(state: ModelState): Promise<Change | null> {
+    try {
+      this.#tracker.accept(() => this.#copy.apply(state));
+    } catch (error) {
+      // the copy may be half changed now
+      return this.#load(error instanceof Error ? error : new Error(String(error)));
+    }
+    this.#committed = null;
+    this.#version = state.version;
+    this.#checksum = state.checksum;
+    return this.#describe(state, false);
+  }
+
+  async #send(request: CommitRequest): Promise<Commit> {
+    const again = this.#unanswered === request;
+    this.#unanswered = request;
+    const revision = again ? -1 : this.#tracker.revision;
+    let answer: CommitAnswer;
+    try {
+      answer = await this.#post<CommitAnswer>("commits", request);
+    } catch (error) {
+      if (error instanceof ServerError && error.status >= 400 && error.status < 500 && error.status !== 408) {
+        // it was refused, so it isn't stored
+        this.#unanswered = null;
+      }
+      throw error;
+    }
+    this.#unanswered = null;
+    this.#committed = { elements: request.elements, deleted: request.deleted };
+    await this.#knowPackages(answer.state);
+    const isSame = again
+      ? sameEdits(this.#tracker.edits(), this.#committed)
+      : revision === this.#tracker.revision;
+    return { change: isSame ? await this.#accept(answer.state) : null, overwritten: answer.overwritten };
+  }
+
+  /** Loads the whole model again, into new objects. Edits are lost. */
   reload(): Promise<Change> {
-    return this.#oneAtATime(() => this.#load());
+    return this.#oneAtATime(async () => (await this.#load()) as Change);
   }
 
   /**
@@ -251,12 +384,18 @@ export class Project {
         options.onChange?.(change);
       }
     };
+    const newVersion = async (): Promise<void> => {
+      await refresh();
+      if (this.hasEdits && !stop.signal.aborted) {
+        options.onWaiting?.();
+      }
+    };
     void readEvents({
       open: (signal) => this.#client.request(`projects/${encodeURIComponent(this.id)}/events`, { signal }),
       signal: stop.signal,
       // a version may have come before the server began to tell
       onOpen: refresh,
-      onVersion: refresh,
+      onVersion: newVersion,
       onDeleted: () => options.onDeleted?.(),
       onError: (error) => {
         const refused = error instanceof ServerError && [401, 403, 404].includes(error.status);
@@ -279,7 +418,17 @@ export class Project {
     return answer.json() as Promise<T>;
   }
 
-  async #load(reason?: Error): Promise<Change> {
+  async #post<T>(what: string, body: unknown): Promise<T> {
+    const answer = await this.#client.request(`projects/${encodeURIComponent(this.id)}/${what}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return answer.json() as Promise<T>;
+  }
+
+  /** @param unlessEdited whether edits made meanwhile are worth more than the new copy */
+  async #load(reason?: Error, unlessEdited = false): Promise<Change | null> {
     const state = await this.#get<ModelState>("model");
     // the old copy stays in use if this fails
     const set = new ResourceSet();
@@ -290,6 +439,12 @@ export class Project {
     const resource = set.createResource(`emfstore:/${encodeURIComponent(this.id)}`);
     const copy = new Copy(resource, set.packageRegistry);
     copy.apply(state);
+    if (unlessEdited && this.hasEdits) {
+      return null;
+    }
+    this.#committed = null;
+    this.#unanswered = null;
+    this.#tracker = new EditTracker(copy, resource, () => this.#listeners.forEach((each) => each()));
     this.#set = set;
     this.#resource = resource;
     this.#copy = copy;
@@ -317,6 +472,10 @@ export class Project {
       ...(reason === undefined ? {} : { reason }),
     };
   }
+}
+
+function sameEdits(one: Edits, other: Edits): boolean {
+  return JSON.stringify([one.elements, one.deleted]) === JSON.stringify([other.elements, other.deleted]);
 }
 
 function register(set: ResourceSet, ePackage: EPackage): void {

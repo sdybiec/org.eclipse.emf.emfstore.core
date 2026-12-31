@@ -8,7 +8,7 @@
  *
  * Contributors: see the git history
  ******************************************************************************/
-package org.eclipse.emf.emfstore.internal.client.model.merge;
+package org.eclipse.emf.emfstore.internal.server.merge;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -31,8 +31,6 @@ import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
-import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
-import org.eclipse.emf.emfstore.internal.server.merge.SlotState;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotState.Element;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotState.Place;
 
@@ -44,10 +42,10 @@ import org.eclipse.emf.emfstore.internal.server.merge.SlotState.Place;
  * @param objects the elements by id, containers before their contents
  * @param unsupported a feature with a value that the merge does not support, or {@code null}
  */
-record ProjectState(SlotState state, Map<String, EObject> objects, String unsupported) {
+public record ProjectState(SlotState state, Map<String, EObject> objects, String unsupported) {
 
 	/** The value of a feature that is set to {@code null}, which is not the same as unset. */
-	static final Object NULL = new Object() {
+	public static final Object NULL = new Object() {
 		@Override
 		public String toString() {
 			return "null"; //$NON-NLS-1$
@@ -55,7 +53,7 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 	};
 
 	/** An array as an attribute value, compared by its content. */
-	record ArrayValue(Object array) {
+	public record ArrayValue(Object array) {
 		@Override
 		public boolean equals(Object other) {
 			return other instanceof ArrayValue && Objects.deepEquals(array, ((ArrayValue) other).array);
@@ -68,7 +66,7 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 	}
 
 	/** The target of a reference to something outside the project, compared by its address if it has one. */
-	record OutsideTarget(EObject target) {
+	public record OutsideTarget(EObject target) {
 		@Override
 		public boolean equals(Object other) {
 			if (!(other instanceof OutsideTarget)) {
@@ -96,7 +94,7 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 	 * @param features the features read
 	 * @return its state
 	 */
-	static ProjectState of(Project project, SlotFeatures features) {
+	public static ProjectState of(Project project, SlotFeatures features) {
 		final Reader reader = new Reader(project, features);
 		reader.indexIds();
 		final List<EObject> roots = new ArrayList<EObject>();
@@ -125,16 +123,16 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 	 * @param value a value from a state
 	 * @return the attribute value it stands for
 	 */
-	static Object attributeValue(Object value) {
+	public static Object attributeValue(Object value) {
 		return value == NULL ? null : value instanceof ArrayValue ? ((ArrayValue) value).array : value;
 	}
 
-	static Object fromAttribute(Object value) {
+	public static Object fromAttribute(Object value) {
 		return value == null ? NULL : value.getClass().isArray() ? new ArrayValue(value) : value;
 	}
 
 	/** Reads one project, which must not change meanwhile. */
-	static final class Reader {
+	public static final class Reader {
 		private final Project project;
 		private final SlotFeatures features;
 		private final Map<String, EObject> objects = new LinkedHashMap<String, EObject>();
@@ -146,13 +144,13 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		private final SlotState.Builder builder = new SlotState.Builder();
 		private String unsupported;
 
-		Reader(Project project, SlotFeatures features) {
+		public Reader(Project project, SlotFeatures features) {
 			this.project = project;
 			this.features = features;
 		}
 
 		/** Prepares for reading most of the project. */
-		void indexIds() {
+		public void indexIds() {
 			for (final Map.Entry<String, EObject> entry : project.getIdToEObjectMapping().entrySet()) {
 				ids.put(entry.getValue(), entry.getKey());
 			}
@@ -164,7 +162,7 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		 * @param id its id
 		 * @return the element, or {@code null} if the project does not have it
 		 */
-		Element read(String id) {
+		public Element read(String id) {
 			final EObject element = project.getIdToEObjectMapping().get(id);
 			final Place place = element == null ? null : place(element);
 			if (place == null) {
@@ -225,11 +223,11 @@ record ProjectState(SlotState state, Map<String, EObject> objects, String unsupp
 		}
 
 		/** @return a feature with a value that the merge does not support in an element read, or {@code null} */
-		String unsupported() {
+		public String unsupported() {
 			return unsupported;
 		}
 
-		String id(EObject element) {
+		public String id(EObject element) {
 			final String known = ids.get(element);
 			if (known != null) {
 				return known;

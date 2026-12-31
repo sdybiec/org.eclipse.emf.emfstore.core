@@ -39,6 +39,7 @@ import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
 import org.eclipse.emf.emfstore.test.model.TestmodelPackage;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -203,6 +204,33 @@ public class ProjectChecksumTest {
 		eClass.getEStructuralFeatures().add(feature);
 		ePackage.getEClassifiers().add(eClass);
 		return eClass;
+	}
+
+	/**
+	 * EMF loads a two-way list in another order than it was saved in, if the element is in its own list and one from before
+	 * it in the file is, too. The project's checksum then differs from the server's.
+	 */
+	@Ignore("EMF changes the order when it loads the file")
+	@Test
+	public void aListThatHoldsItsOwnerIsLoadedInOrder() throws Exception {
+		newProject();
+		final TestElement one = element("one"); //$NON-NLS-1$
+		final TestElement two = element("two"); //$NON-NLS-1$
+		project.addModelElement(one);
+		project.addModelElement(two);
+		two.getNonContained_MToN().add(one);
+		two.getNonContained_MToN().add(two);
+		final java.io.File file = java.io.File.createTempFile("project", ".xmi"); //$NON-NLS-1$ //$NON-NLS-2$
+		try {
+			final org.eclipse.emf.common.util.URI uri = org.eclipse.emf.common.util.URI
+				.createFileURI(file.getAbsolutePath());
+			final long checksum = ModelUtil.computeChecksum(project);
+			ModelUtil.saveEObjectToResource(ModelUtil.clone(project), uri);
+			assertEquals(checksum, ModelUtil.computeChecksum(ModelUtil.loadEObjectFromResource(
+				org.eclipse.emf.emfstore.internal.common.model.ModelPackage.eINSTANCE.getProject(), uri, false)));
+		} finally {
+			file.delete();
+		}
 	}
 
 	private long assertComputedDirectly() throws SerializationException {

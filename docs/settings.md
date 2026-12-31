@@ -65,6 +65,7 @@ rights of project administrators.
 | `emfstore.web.port` | none | HTTPS port of the [interface for web clients](web-clients.md). |
 | `emfstore.web.address` | `127.0.0.1` | The address it listens on. `0.0.0.0` lets other machines in. |
 | `emfstore.web.origins` | none | The sites whose pages may use it, such as `https://models.example.com`, separated by commas. |
+| `emfstore.web.merge.order` | `theirs-first` | What happens to a list that a web client and somebody else reordered: `theirs-first`, `mine-first` or `report`. |
 | `emfstore.admin.port` | `8090` in a new file, otherwise none | HTTPS port of the [administration interface](administration.md). |
 | `emfstore.admin.address` | `127.0.0.1` | The address it listens on. `0.0.0.0` lets other machines in. |
 | `emfstore.admin.operators` | none | Users, separated by commas, who may operate the server but not change users. |

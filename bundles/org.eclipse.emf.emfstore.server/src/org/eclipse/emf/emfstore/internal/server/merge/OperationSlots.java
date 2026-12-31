@@ -8,7 +8,7 @@
  *
  * Contributors: see the git history
  ******************************************************************************/
-package org.eclipse.emf.emfstore.internal.client.model.merge;
+package org.eclipse.emf.emfstore.internal.server.merge;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -25,8 +25,6 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.server.merge.Slot;
-import org.eclipse.emf.emfstore.internal.server.merge.SlotFeature;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AttributeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
@@ -47,7 +45,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.Sing
  * Finds the slots operations change, to carry composite operations through a merge: a composite's changes win or lose
  * together, and what is left of it is a composite again.
  */
-final class OperationSlots {
+public final class OperationSlots {
 
 	private final SlotFeatures features;
 	private final Map<String, EClass> classes;
@@ -56,7 +54,7 @@ final class OperationSlots {
 	 * @param features the features
 	 * @param classes the class of every element, by id
 	 */
-	OperationSlots(SlotFeatures features, Map<String, EClass> classes) {
+	public OperationSlots(SlotFeatures features, Map<String, EClass> classes) {
 		this.features = features;
 		this.classes = classes;
 	}
@@ -65,7 +63,7 @@ final class OperationSlots {
 	 * @param operations operations
 	 * @return the slots of each composite among them that changes more than one
 	 */
-	List<Set<Slot>> groups(Iterable<AbstractOperation> operations) {
+	public List<Set<Slot>> groups(Iterable<AbstractOperation> operations) {
 		final List<Set<Slot>> groups = new ArrayList<Set<Slot>>();
 		for (final AbstractOperation operation : operations) {
 			if (operation instanceof CompositeOperation) {
@@ -82,7 +80,7 @@ final class OperationSlots {
 	 * @param operation an operation
 	 * @return the slots it changes
 	 */
-	Set<Slot> of(AbstractOperation operation) {
+	public Set<Slot> of(AbstractOperation operation) {
 		final Set<Slot> slots = new LinkedHashSet<Slot>();
 		add(operation, slots);
 		return slots;
@@ -233,7 +231,7 @@ final class OperationSlots {
 	 * @param groups the slots of each group
 	 * @return the operations, in an order with the same result
 	 */
-	List<AbstractOperation> regroup(List<AbstractOperation> operations, Collection<? extends Set<Slot>> groups) {
+	public List<AbstractOperation> regroup(List<AbstractOperation> operations, Collection<? extends Set<Slot>> groups) {
 		List<AbstractOperation> result = operations;
 		for (final Set<Slot> group : groups) {
 			result = regroup(result, group);

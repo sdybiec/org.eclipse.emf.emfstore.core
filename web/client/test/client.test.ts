@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { EObject } from "@emf-sapwood/core";
+import { create, type EList, type EObject } from "@emf-sapwood/core";
 import { EmfStoreClient, ServerError, UnknownModelError, type Change } from "../src/index.ts";
 import type { ElementState, ModelState } from "../src/protocol.ts";
 
@@ -135,4 +135,119 @@ test("errors have the server's reason, or the status if something else answered"
     return true;
   });
   await assert.rejects(client.logIn("a", "b"), /answered 404/);
+});
+
+/** A project whose posted requests are noted, and answered by a function. */
+async function edited(answer: (request: any, path: string) => unknown) {
+  const sent: any[] = [];
+  const client = new EmfStoreClient({
+    url: "https://server/",
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/.*\/projects\/p\//, "").replace(/\?.*/, "");
+      if (init?.method === "POST") {
+        const request = JSON.parse(String(init.body));
+        sent.push(request);
+        const result = answer(request, path);
+        return result instanceof Response ? result : Response.json(result);
+      }
+      return Response.json(path === "model" ? START : path === "metamodel" ? metamodel : state(2, [book("b", { title: "theirs" })]));
+    }) as typeof fetch,
+  });
+  const project = await client.open("p");
+  return { project, sent, a: project.element("a") as EObject, b: project.element("b") as EObject, s: project.element("s") as EObject };
+}
+
+test("only what was edited is sent", async () => {
+  const { project, sent, a, s } = await edited((request) => ({
+    overwritten: ["a"],
+    state: state(2, [...request.elements.filter((each: any) => each.id !== "s"), shelf("s", { books: ["a", request.elements[2].id] })], request.deleted),
+  }));
+  let calls = 0;
+  const stop = project.onEdit(() => calls++);
+  assert.equal(project.hasEdits, false);
+  a.eSet("title", "mine");
+  a.eUnset("sequel");
+  const books = s.eGet("books") as EList<EObject>;
+  books.removeAt(1);
+  const created = create(a.eClass());
+  created.eSet("title", "new");
+  books.add(created);
+  assert.equal(project.hasEdits, true);
+  assert.ok(calls >= 4);
+  stop();
+  const id = project.elementId(created) as string;
+  assert.match(id, /^_/);
+  const commit = await project.commit("why");
+  assert.equal(sent[0].message, "why");
+  assert.equal(sent[0].version, 1);
+  assert.deepEqual(sent[0].deleted, ["b"]);
+  assert.deepEqual(
+    Object.fromEntries(sent[0].elements.map((each: any) => [each.id, [each.values, each.unset]])),
+    { a: [{ title: "mine" }, ["sequel"]], s: [{ books: ["a", id] }, undefined], [id]: [{ title: "new" }, undefined] },
+  );
+  assert.deepEqual(commit.overwritten, ["a"]);
+  assert.equal(commit.change?.version, 2);
+  assert.equal(project.hasEdits, false);
+  assert.equal(project.element(id), created);
+  assert.equal(project.element("b"), null);
+});
+
+test("newer versions wait while there are edits", async () => {
+  const { project, a, b } = await edited(() => state(2, [book("a", { title: "A", sequel: "b" }), book("b", { title: "theirs", prequel: "a" })]));
+  a.eSet("title", "mine");
+  assert.equal(await project.refresh(), null);
+  assert.equal(project.version, 1);
+  assert.equal(b.eGet("title"), "B");
+  const change = await project.discard();
+  assert.equal(change?.version, 2);
+  assert.equal(a.eGet("title"), "A");
+  assert.equal(b.eGet("title"), "theirs");
+  assert.equal(project.hasEdits, false);
+});
+
+test("a commit without an answer is sent again as it was, and later edits follow", async () => {
+  let isLost = true;
+  const { project, sent, a, b } = await edited((request) => {
+    if (isLost) {
+      isLost = false;
+      throw new TypeError("connection lost");
+    }
+    return { overwritten: [], state: state(sent.length, request.elements) };
+  });
+  a.eSet("title", "mine");
+  await assert.rejects(project.commit("one"), ServerError);
+  assert.equal(project.hasEdits, true);
+  b.eSet("title", "later");
+  await project.commit("two");
+  assert.equal(sent.length, 3);
+  assert.equal(sent[1].id, sent[0].id);
+  assert.notEqual(sent[2].id, sent[0].id);
+  assert.equal(sent[2].message, "two");
+  assert.deepEqual(sent[2].committed.elements, sent[0].elements);
+  assert.equal(project.hasEdits, false);
+  assert.equal(b.eGet("title"), "later");
+});
+
+test("refused edits are kept, and can be corrected", async () => {
+  let status = 400;
+  const { project, sent, a } = await edited((request) =>
+    status === 200 ? { overwritten: [], state: state(2, request.elements) } : Response.json({ error: "no" }, { status }),
+  );
+  a.eSet("title", "wrong");
+  await assert.rejects(project.commit(), ServerError);
+  assert.equal(a.eGet("title"), "wrong");
+  a.eSet("title", "right");
+  status = 200;
+  await project.commit();
+  assert.equal(sent.length, 2);
+  assert.notEqual(sent[1].id, sent[0].id);
+  assert.equal(sent[1].committed, undefined);
+  assert.equal(a.eGet("title"), "right");
+});
+
+test("a reference to an object that isn't in the project is an error", async () => {
+  const { project, sent, a } = await edited(() => null);
+  a.eSet("sequel", create(a.eClass()));
+  await assert.rejects(project.commit(), /Book.sequel refers to an object that isn't in the project/);
+  assert.equal(sent.length, 0);
 });

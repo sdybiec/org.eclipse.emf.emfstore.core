@@ -1,7 +1,8 @@
 # Web clients
 
-A program in a browser can open EMFStore projects and see changes as soon as desktop users commit them. It uses the same
-projects, users and rights as desktop clients. It can only read: changing models in the browser isn't possible yet.
+A program in a browser can open EMFStore projects, edit them, and see changes as soon as others commit them. It uses the same
+projects, users and rights as desktop clients, and what it commits is a version like any other. Editing needs a connection for
+each commit; edits aren't kept when the page is closed.
 
 There are two parts: an interface on the server that is off by default, and a TypeScript package, `web/client`, that keeps a
 project as a live model of [Sapwood](https://github.com/sdybiec/sapwood), an implementation of EMF for browsers. The package
@@ -50,9 +51,38 @@ const stop = project.follow({
   longer read the project, or uses a program that is too old for the model.
 - **The metamodel comes from the server.** A program with generated classes passes its packages to `open` instead. If the project
   uses others, `open` fails with an `UnknownModelError`.
-- **Don't change the copy.** Changes aren't sent, and the next version overwrites them.
 - **`forget` only forgets the session in the browser.** All programs of a user share one session on the server, so ending it would
   log out the user's desktop client, too. Disabling the user ends it everywhere.
+
+## Editing
+
+Change the objects as in any Sapwood model, and commit:
+
+```typescript
+book.eSet("title", "EMF, second edition");
+library.eGet("books").add(newBook);
+
+const { change, overwritten } = await project.commit("Added the second edition");
+```
+
+- **The server merges.** It uses the same code as desktop clients do when they update. Edits to different features are kept side
+  by side. Where the user and somebody else changed the same, the user's edit wins, and `overwritten` names those elements.
+- **The copy stands still while there are edits.** `hasEdits` says whether there are any, and `onEdit` calls a function after
+  each. `follow` calls `onWaiting` when somebody else committed; the new version comes with the next `commit` or `discard`.
+- **`discard`** gives up the edits and brings the newest version.
+- **A failed commit loses nothing.** The edits stay in the copy, and the next `commit` sends them again. If the server had stored
+  them and only its answer got lost, they aren't stored twice. If the session ended, call `logIn` and commit again.
+- **Editing goes on during a commit.** `change` is `null` then: the copy still shows what the user did, and gets the new version
+  with the commit of the later edits.
+- **New objects get their ids** when they are put into the project. A removed object can be put back in and keeps its id.
+- **`reload` drops the edits.** So does `discard`, which is the only way on if a commit fails with status 410: the server
+  no longer has the history from the copy's version on.
+
+`emfstore.web.merge.order` on the server sets what happens when two users reorder the same list. It has the same values as the
+[setting of desktop clients](settings.md), `emfstore.merge.order`, and should be set to the same.
+
+A commit isn't a group: if somebody else later changes a part of it, only that part gives way. Desktop clients can mark commands
+as belonging together; web clients can't yet.
 
 The session is kept in memory, so a page that is loaded again needs a new login. Think twice before you store it: any script
 on the page could read it and use it as the user.
@@ -60,7 +90,9 @@ on the page could read it and use it as the user.
 ## Limits
 
 - Reading needs memory for the whole project, in the browser and for a moment on the server.
-- Only the newest version of the main branch can be read.
+- Only the newest version of the main branch can be read and edited.
+- References to objects outside the project can't be added, because EMFStore doesn't share them.
+- A project can't be edited if it uses a reference that may hold the same element twice. It can still be read.
 - Text between the elements of a feature map (XML's mixed content) isn't supported.
 - Values of data types that only Java knows are given as text.
 
@@ -75,6 +107,8 @@ All addresses start with `/web/v1/`. Except for the login, each request needs th
 | `GET projects/ID/metamodel` | The packages the project uses, as Ecore documents: `[{"nsURI", "ecore"}]` |
 | `GET projects/ID/model` | The newest version, see below |
 | `GET projects/ID/changes?since=VERSION&checksum=CHECKSUM` | What changed since a version, in the same form |
+| `POST projects/ID/changes` with `{"version", "checksum", "elements"}` | The same, and also the elements with these ids. For a client that gives up its edits |
+| `POST projects/ID/commits` | Stores edits, see below |
 | `GET projects/ID/events` | An event stream with an event for each new version, and when the project is deleted |
 
 A model looks like this. The changes since a version name each new or changed element with everything it holds itself, so a
@@ -98,11 +132,41 @@ client replaces an element's values and never has to know how they changed.
 - A feature that isn't named has its default value. An element may name another one that comes later.
 - `root` elements stand in the order of the project.
 
+A commit names what the client changed since its version:
+
+```json
+{
+  "id": "_kT3nW0aBcDeFgHiJkLmNoP",
+  "version": 12,
+  "checksum": "8237423",
+  "message": "Added the second edition",
+  "elements": [
+    {"id": "_a1", "class": "http://example.com/library#//Library", "root": true, "values": {"books": ["_b2", "_c3"]}},
+    {"id": "_b2", "class": "http://example.com/library#//Book", "values": {}, "unset": ["tags"]},
+    {"id": "_c3", "class": "http://example.com/library#//Book", "values": {"title": "EMF, second edition"}}
+  ],
+  "deleted": []
+}
+```
+
+- The commit's `id` has 16 to 64 letters, digits, `_` or `-`. A second request with the same id and version stores nothing.
+- `values` has the changed features only, `unset` those that have no value any more. A new element also needs its class.
+- `deleted` has to name every element that is gone, also those in a deleted one. References to them end by themselves.
+- `root` has to be there for each named element at the top of the project.
+- `committed`, with `elements` and `deleted`, is for a client that edited its copy during an earlier commit and still has the old
+  version. It names what that commit held.
+
+The answer is `{"overwritten": [ids], "state": {...}}`. The state has all changes since the client's version, and every element
+that the client named, as it is now.
+
 | Status | Meaning |
 |---|---|
+| 400 | The edits don't fit the model. The error says why. |
 | 401 | No session, or it has ended. Log in again. |
-| 403, 404 | The user may not read the project, or there is none. |
+| 403, 404 | The user may not read or change the project, or there is none. |
 | 410 | The server can't say what changed since that version, because its history was trimmed or it was restored from a backup. Load the model again. |
+| 413 | The commit is larger than 32 MB. |
+| 503 | The project is busy, or the server is in maintenance. Try again. |
 
 Errors have the form `{"error": "..."}`.
 
@@ -116,5 +180,5 @@ npm ci
 npm run check && npm test
 ```
 
-`WebClientTest` in the server's tests runs the package against a server: a desktop client commits random changes, and each
-version of the browser's copy must have the same checksum as the project. It is skipped without `npm ci`.
+`WebClientTest` in the server's tests runs the package against a server: a desktop client and the package edit the same project
+at random, and after each round both copies must have the same checksum. It is skipped without `npm ci`.

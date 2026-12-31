@@ -1,4 +1,4 @@
-// What the server sends. docs/web-clients.md describes the requests.
+// What the server and the client send each other. docs/web-clients.md describes the requests.
 
 export interface ProjectInfo {
   readonly id: string;
@@ -45,4 +45,32 @@ export interface ModelState {
 export interface PackageDocument {
   readonly nsURI: string;
   readonly ecore: string;
+}
+
+/** What an edited element has now. */
+export interface EditedElement extends ElementState {
+  /** The changed features that have no value any more. Those that didn't change are named nowhere. */
+  readonly unset?: readonly string[];
+}
+
+export interface Edits {
+  readonly elements: readonly EditedElement[];
+  readonly deleted: readonly string[];
+}
+
+export interface CommitRequest extends Edits {
+  /** Chosen by the client. The server stores a commit with the same id only once. */
+  readonly id: string;
+  /** The version the client has, without its edits. */
+  readonly version: number;
+  readonly checksum: string;
+  readonly message: string;
+  /** Those of the edits that were committed before. The client still has the old version if it was edited meanwhile. */
+  readonly committed?: Edits;
+}
+
+export interface CommitAnswer {
+  /** The ids of the elements where the edits took the place of what somebody else committed. */
+  readonly overwritten: readonly string[];
+  readonly state: ModelState;
 }

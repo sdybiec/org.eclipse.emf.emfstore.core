@@ -151,7 +151,7 @@ final class WebModel {
 		return result;
 	}
 
-	private static boolean isWritten(EStructuralFeature feature) {
+	static boolean isWritten(EStructuralFeature feature) {
 		return !feature.isTransient() && !feature.isDerived() && feature.isChangeable()
 			&& !(feature instanceof EReference && ((EReference) feature).isContainer());
 	}
