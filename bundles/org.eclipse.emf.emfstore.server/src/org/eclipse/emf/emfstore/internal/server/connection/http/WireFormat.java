@@ -712,6 +712,10 @@ public final class WireFormat {
 			throw new IOException(ex.getMessage(), ex);
 		} catch (final RuntimeException ex) {
 			// SUPPRESS CHECKSTYLE IllegalCatch: how EMF's binary reader fails for a class it doesn't find
+			if (trusted) {
+				// a client's application may want to know which package or class is missing
+				throw ex;
+			}
 			throw new IOException("The data can't be read. It is damaged, or it contains a class that is not known here, " //$NON-NLS-1$
 				+ "for example from a newer version.", ex); //$NON-NLS-1$
 		} finally {

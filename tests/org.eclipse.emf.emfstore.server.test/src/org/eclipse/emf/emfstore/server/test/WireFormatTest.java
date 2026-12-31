@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.common.util.WrappedException;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
@@ -50,6 +51,7 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.PackageNotFoundException;
 import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
@@ -851,6 +853,36 @@ public class WireFormatTest {
 			fail();
 		} catch (final IOException expected) {
 			assertNotNull(expected.getMessage());
+		}
+	}
+
+	/** Applications tell their users from this which metamodel they need. */
+	@Test
+	public void aClientLearnsWhichPackageIsUnknown() throws Exception {
+		final EPackage unknown = EcoreFactory.eINSTANCE.createEPackage();
+		unknown.setName("unknown"); //$NON-NLS-1$
+		unknown.setNsPrefix("unknown"); //$NON-NLS-1$
+		unknown.setNsURI("http://localhost:1/unknown"); //$NON-NLS-1$
+		final EClass eClass = EcoreFactory.eINSTANCE.createEClass();
+		eClass.setName("Unknown"); //$NON-NLS-1$
+		unknown.getEClassifiers().add(eClass);
+		new EcoreResourceFactoryImpl().createResource(URI.createURI(unknown.getNsURI())).getContents().add(unknown);
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		WireFormat.writeValue(new DataOutputStream(bytes), EcoreUtil.create(eClass), encoding);
+		try {
+			WireFormat.readValue(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())), null);
+			fail();
+		} catch (final IOException | WrappedException expected) {
+			String location = null;
+			for (Throwable cause = expected; cause != null; cause = cause.getCause()) {
+				if (cause instanceof PackageNotFoundException) {
+					location = ((PackageNotFoundException) cause).uri();
+				} else if (cause instanceof WrappedException && cause instanceof Resource.Diagnostic) {
+					location = ((Resource.Diagnostic) cause).getLocation();
+				}
+			}
+			assertNotNull(expected.toString(), location);
+			assertTrue(location, location.contains(unknown.getNsURI()));
 		}
 	}
 
