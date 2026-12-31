@@ -1,7 +1,7 @@
 # Prototype: a large project in parts, with Tessera
 
 This prototype asks whether an EMFStore server could keep a project of 50 MB in parts, so that a commit loads and saves only the
-parts it changes. [Tessera](https://github.com/sdybiec/Tessera) 2.6.0 splits the model, loads parts on demand and drops them
+parts it changes. [Tessera](https://github.com/sdybiec/Tessera) 2.6.1 splits the model, loads parts on demand and drops them
 again. Nothing here is part of EMFStore.
 
 ## Result
@@ -10,20 +10,21 @@ It works: EMFStore's own operations run unchanged on the split project, and the 
 
 | 50 MB, 250,560 elements in 720 documents | Whole, as today | In parts |
 |---|---|---|
-| Commit, median | 2,590 ms | 26 ms |
-| Commit, 95% are faster than | 3,230 ms | 78 ms |
+| Commit, median | 2,590 to 2,800 ms | 27 to 32 ms |
+| Commit, 95% are faster than | 3,230 to 3,410 ms | 72 to 102 ms |
 | Written per commit | 150 MB | 0.5 MB |
 | Memory in use after 100 commits | 197 MB | 26 MB |
-| Smallest heap tried that was enough | 450 MB (300 failed) | 48 MB (40 failed) |
-| Opening the project | 2.2 s | 0.3 s |
-| Reading everything, as for a checkout | 0.6 s | 3.8 s |
+| Smallest heap tried that was enough | 450 MB (300 failed) | 52 MB (48 failed) |
+| Opening the project | 2.2 to 2.8 s | 0.3 s |
+| Reading everything, as for a checkout | 0.6 s | 3.7 to 4.4 s |
 
 - "Whole" does what the server does for a commit: copy the project, apply the changes, compute the checksum, save the project. It
   leaves out the network, the change package and the version's file. A real server with a project of 56 MB took 1.7 to 2.0 s per
   commit by its own log; with the client's part a commit took 3.2 s and an update 1.3 s (`LongHistoryTest`).
 - Each commit has about 10 operations: attributes, a two-way link to another document, a new element and a feature map entry. Some
   move an element to another document or delete one. A commit changed 2.4 parts on average.
-- At most 20 parts were allowed in memory. Each side ran once, one after the other, on four cores and a local disk.
+- At most 20 parts were allowed in memory. The whole project ran twice and the parts four times, one after the other, on
+  four cores and a local disk. Tessera 2.6.0 is as fast here and needs the same heap; only links in feature maps differ (see below).
 
 ## How it fits together
 
@@ -35,10 +36,10 @@ It works: EMFStore's own operations run unchanged on the split project, and the 
 
 ## What stands in the way
 
-1. **Links in feature maps** loaded other parts in Tessera 2.6.0, because EMF follows such a link while it saves a part. With 16
-   of them per document, a commit took 114 ms and reading everything 30 s. The release after 2.6.0 saves them without following
-   them: 32 ms and 4.8 s in the same test, with the same content. Code that goes through a feature map, or uses `eContents()` or
-   `eAllContents()`, still loads what it links to. An element that a feature map contains can't be split off.
+1. **Links in feature maps** need Tessera 2.6.1 or later. Tessera 2.6.0 loaded the parts they lead to, because EMF follows such a
+   link while it saves a part. With 16 of them per document, a commit took 114 ms and reading everything 30 s; with 2.6.1 it is
+   29 ms and 3.8 s, with the same content. Code that goes through a feature map, or uses `eContents()` or `eAllContents()`, still
+   loads what it links to. An element that a feature map contains can't be split off.
 2. **Clients still need the whole project,** and they compute the checksum over all of it. They need the new checksum, and older
    clients the old one, which reads everything.
 3. **Checkout gets slower,** because all parts are read. The server could send the parts' files as they are.
@@ -48,7 +49,7 @@ It works: EMFStore's own operations run unchanged on the split project, and the 
 
 ## Run it
 
-Put these jars into one directory: `partitioning` 2.6.0 from Maven Central, the bundles `common`, `common.model`, `server` and
+Put these jars into one directory: `partitioning` 2.6.1 from Maven Central, the bundles `common`, `common.model`, `server` and
 `server.model` of EMFStore, EMF (`common`, `ecore`, `ecore.xmi`, `ecore.change`, `edit`, `transaction`), and from Eclipse
 `equinox.common`, `equinox.registry`, `equinox.preferences`, `core.runtime`, `core.jobs`, `core.contenttype`, `osgi` and
 `osgi.service.prefs`.
