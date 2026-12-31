@@ -12,12 +12,12 @@ package org.eclipse.emf.emfstore.internal.client.model.impl;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
@@ -27,13 +27,26 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.text.MessageFormat;
+import java.util.Collections;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
+import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.client.exceptions.ESReplicaFolderException;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
+import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
+import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
+import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigratorUtil;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
@@ -41,15 +54,24 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 /**
  * The folder in which a replica saves its model, so that it can start without loading everything from the server. The
- * file is only a cache: one that can't be read is ignored.
+ * file is only a cache: one that can't be read is ignored. It is compressed XMI, whose metamodel is
+ * <code>model/replica.ecore</code>.
  */
 final class ReplicaFile implements AutoCloseable {
 
 	/** The name of the file. */
-	static final String NAME = "replica.bin"; //$NON-NLS-1$
+	static final String NAME = "replica.xmi.gz"; //$NON-NLS-1$
 	private static final String NEW_NAME = NAME + ".new"; //$NON-NLS-1$
+	/** What earlier versions of EMFStore wrote. */
+	private static final String OLD_NAME = "replica.bin"; //$NON-NLS-1$
 	private static final String LOCK_NAME = "replica.lock"; //$NON-NLS-1$
-	private static final String FORMAT = "EMFStore replica 1"; //$NON-NLS-1$
+
+	private static final String NS_URI = "http://eclipse.org/emf/emfstore/client/replica/1.0.0"; //$NON-NLS-1$
+	private static final String PROJECT_ID = "projectId"; //$NON-NLS-1$
+	private static final String BRANCH = "branch"; //$NON-NLS-1$
+	private static final String VERSION = "version"; //$NON-NLS-1$
+	private static final String CHECKSUM = "checksum"; //$NON-NLS-1$
+	private static final String PROJECT = "project"; //$NON-NLS-1$
 
 	/** A model with its version. */
 	record Saved(Project project, PrimaryVersionSpec version) {
@@ -106,28 +128,62 @@ final class ReplicaFile implements AutoCloseable {
 	 */
 	Saved load() {
 		final File file = new File(folder, NAME);
-		if (!file.isFile()) {
-			return null;
-		}
-		// the file by itself, because GZIPInputStream throws, and closes nothing, if it isn't compressed
-		try (FileInputStream bytes = new FileInputStream(file);
-			DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(bytes)))) {
-			if (!FORMAT.equals(in.readUTF()) || !projectId.equals(in.readUTF())) {
+		try {
+			// finishes or discards an upgrade that a crash interrupted
+			AtomicFileGroup.recover(folder);
+			if (!file.isFile()) {
 				return null;
 			}
-			final PrimaryVersionSpec version = Versions.createPRIMARY(in.readUTF(), in.readInt());
-			version.setProjectStateChecksum(in.readLong());
-			final Project project = (Project) WireFormat.readValue(in);
-			if (!hasChecksum(project, version)) {
-				// for example because the application has another version of its metamodel now
-				return null;
+			upgrade(file);
+			// the file by itself, because GZIPInputStream throws, and closes nothing, if it isn't compressed
+			try (FileInputStream bytes = new FileInputStream(file);
+				InputStream in = new BufferedInputStream(new GZIPInputStream(bytes))) {
+				final EObject replica = WireFormat.readXmi(in);
+				if (replica.eClass() != replicaClass() || !projectId.equals(get(replica, PROJECT_ID))) {
+					return null;
+				}
+				final PrimaryVersionSpec version = Versions.createPRIMARY((String) get(replica, BRANCH),
+					(Integer) get(replica, VERSION));
+				version.setProjectStateChecksum((Long) get(replica, CHECKSUM));
+				final Project project = (Project) get(replica, PROJECT);
+				if (!hasChecksum(project, version)) {
+					// for example because the application has another version of its metamodel now
+					return null;
+				}
+				EcoreUtil.remove(project);
+				return new Saved(project, version);
 			}
-			return new Saved(project, version);
-		} catch (final IOException | RuntimeException | SerializationException ex) {
+		} catch (final IOException | RuntimeException | SerializationException | EMFStoreMigrationException ex) {
 			// SUPPRESS CHECKSTYLE IllegalCatch: whatever is wrong with the file, the server has the model
 			ModelUtil.logWarning(MessageFormat.format("The saved replica in {0} is not used: {1}", folder, ex)); //$NON-NLS-1$
 			return null;
 		}
+	}
+
+	/* The application may have a newer version of its metamodel than the file. */
+	private static void upgrade(File file) throws EMFStoreMigrationException {
+		if (!EMFStoreMigratorUtil.isMigratorAvailable()) {
+			return;
+		}
+		final EMFStoreMigrator migrator = EMFStoreMigratorUtil.getEMFStoreMigrator();
+		final Set<URI> files = Collections.singleton(URI.createFileURI(file.getAbsolutePath()));
+		if (migrator.upgradesLocalCopies() && migrator.canHandle(files).isEmpty()
+			&& !migrator.needsMigration(files).isEmpty()) {
+			migrator.migrate(files, new NullProgressMonitor());
+			ModelUtil.logInfo("Upgraded the saved replica in " + file.getParent() + '.'); //$NON-NLS-1$
+		}
+	}
+
+	private static EClass replicaClass() {
+		return (EClass) EPackage.Registry.INSTANCE.getEPackage(NS_URI).getEClassifier("Replica"); //$NON-NLS-1$
+	}
+
+	private static Object get(EObject replica, String feature) {
+		return replica.eGet(replica.eClass().getEStructuralFeature(feature));
+	}
+
+	private static void set(EObject replica, String feature, Object value) {
+		replica.eSet(replica.eClass().getEStructuralFeature(feature), value);
 	}
 
 	/**
@@ -159,21 +215,22 @@ final class ReplicaFile implements AutoCloseable {
 	void save(Project project, PrimaryVersionSpec version) throws IOException {
 		final Path target = folder.toPath().resolve(NAME);
 		final Path written = folder.toPath().resolve(NEW_NAME);
+		final EObject replica = EcoreUtil.create(replicaClass());
+		set(replica, PROJECT_ID, projectId);
+		set(replica, BRANCH, version.getBranch());
+		set(replica, VERSION, version.getIdentifier());
+		set(replica, CHECKSUM, version.getProjectStateChecksum());
 		try (FileOutputStream file = new FileOutputStream(written.toFile())) {
 			final GZIPOutputStream zip = WireFormat.gzip(new BufferedOutputStream(file), 1, false);
-			final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(zip));
-			out.writeUTF(FORMAT);
-			out.writeUTF(projectId);
-			out.writeUTF(version.getBranch());
-			out.writeInt(version.getIdentifier());
-			out.writeLong(version.getProjectStateChecksum());
-			WireFormat.writeValue(out, project);
+			final OutputStream out = new BufferedOutputStream(zip);
+			WireFormat.writeXmi(out, replica, (EReference) replica.eClass().getEStructuralFeature(PROJECT), project);
 			out.flush();
 			zip.finish();
 			zip.flush();
 			file.getFD().sync();
 		}
 		Files.move(written, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+		Files.deleteIfExists(folder.toPath().resolve(OLD_NAME));
 	}
 
 	/**

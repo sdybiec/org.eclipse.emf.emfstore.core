@@ -30,6 +30,7 @@ An administrator of the server machine, and a super user of EMFStore, are truste
 | Medium | Anybody could make the server read a request of any size into memory. | 64 KB without a login. `emfstore.connection.maxrequestsize` can limit logged in users. |
 | Low | Removed users could log in until the server restarted. | The password file is read at each login. |
 | Medium | A session stayed open after its user was deleted or got a new password. Fixed after 2.0.0. | Both end the sessions of the user. |
+| High | Not checked in the review: the server opened addresses in a request, for example of an unknown package, so it could be made to read files or call other servers in its network, even without an account. Fixed in 2.13.2. | Packages have to be registered. References to anything outside the request stay unresolved. |
 | Low | Error answers named the registered interfaces and internal messages. | They don't. |
 
 ## Checked, no problem found
@@ -66,4 +67,4 @@ An administrator of the server machine, and a super user of EMFStore, are truste
 - **The user interface** was not reviewed.
 
 Tests cover each fix: `NewServerTest`, `PasswordStorageTest`, `FileManagerTest`, `HttpTransportTest`,
-`SerializationFilterTest` and `ServerAdministrationTest` in the server tests.
+`WireFormatTest`, `SerializationFilterTest` and `ServerAdministrationTest` in the server tests.

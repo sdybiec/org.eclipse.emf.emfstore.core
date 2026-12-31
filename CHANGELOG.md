@@ -2,6 +2,20 @@
 
 ## 2.13.2 (not released yet)
 
+### Security
+
+- The server no longer opens addresses that a request contains. For an object of an unknown package, or a reference to another
+  file, it opened the address that the sender wrote, such as a web address in the server's network or a file on the server. A
+  login is enough of a request, so no account was needed. All 2.x versions before this one are affected.
+
+### Changed
+
+- A replica saves its model as a compressed XMI file, `replica.xmi.gz`, instead of `replica.bin`. With the migrator for Cambium
+  in the application, the saved model is upgraded when the replica is opened. The old file isn't read: the first start after the
+  update loads the model from the server, so the server has to be reachable then.
+- A server or client that finds data of a newer version of EMFStore says so, in the log or in the error it throws. A server used
+  to report only that it couldn't load its data, and a client failed later with an unrelated error.
+
 ## 2.13.1 (2026-12-30)
 
 ### Fixed

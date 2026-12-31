@@ -141,7 +141,8 @@ server.
 - **It survives an outage.** Readers go on with the last version. `getLastCurrent()` tells when that was known to be the newest,
   and `getProblem()` why it may not be now. The replica reconnects and catches up by itself.
 - **With a folder, it also starts without the server.** It saves the model every five minutes (`setSaveIntervalMs`) and when it is
-  closed. Without a folder, it loads the whole model at each start. Each replica needs a folder of its own.
+  closed, as a compressed XMI file, `replica.xmi.gz`. Without a folder, it loads the whole model at each start. Each replica needs a
+  folder of its own.
 - **It signs in by itself** with the password that it keeps in memory. Give it an account that can only read this project.
 - **Whatever goes wrong with the model, it loads it again.** That happens if a change can't be applied, if the server was restored
   from a backup or no longer has the history since the replica's version, if your code changed the model by mistake, or if the
@@ -159,6 +160,9 @@ new ESReplicaOptions().setAcceptedPackages(ePackage -> ShopPackage.eNS_URI.equal
 Readers then go on with the last version before the upgrade, and `getProblem()` is an `ESPackageNotAcceptedException` with the
 namespace URIs that were not accepted. `openReplica` fails with the same exception, and doesn't use a saved model with such a
 package. So update the application soon after the server: until then it shows old data.
+
+A saved model of an older version is [upgraded with Cambium](#upgrading-models-with-cambium) when the replica is opened, if the migrator is
+installed in the application. Otherwise the replica loads the model from the server.
 
 - The replica looks again every 15 minutes, because it has to load the whole model for that. `refresh()` looks at once.
 - It notices an upgrade by the model's checksum, or else when a commit creates an element of the new version. The first version of a

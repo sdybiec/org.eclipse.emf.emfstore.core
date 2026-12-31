@@ -34,6 +34,8 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.Monitor;
@@ -108,6 +110,8 @@ final class ProjectFiles {
 	private static final String CLIENT_STATE = "project.ecp";
 	private static final String CLIENT_CHANGES = "operations.eoc";
 	private static final String CLIENT_PROJECT_SPACE = "projectspace.esp";
+	/** What a read-only replica saves: its project in an object with the project's version, compressed. */
+	private static final String REPLICA = "replica.xmi.gz";
 	private static final Pattern NAMESPACE = Pattern.compile("xmlns:[\\w.\\-]+=\"([^\"]+)\"");
 	private static final Pattern VERSION_NUMBER = Pattern.compile("(\\d+)(\\.\\w+)?$");
 	private static final URI SCRATCH = URI.createURI("emfstore-migration.xmi");
@@ -125,6 +129,8 @@ final class ProjectFiles {
 	private final Map<AbstractOperation, Resource> operationFiles = new LinkedHashMap<>();
 	/** Whether the uncommitted changes of a client's local copy were read from {@link #localOperations()}. */
 	private boolean changesInFile;
+	/** What a read-only replica saved, or {@code null}. */
+	private EObject replica;
 	/** Each element's class as stored, by element ID. */
 	private final Map<String, EClass> classes = new HashMap<>();
 	private final Map<String, CambiumUpgraders.Upgrade> upgrades = new HashMap<>();
@@ -140,7 +146,18 @@ final class ProjectFiles {
 				new XMIResourceFactoryImpl());
 		resourceSet.setURIConverter(new ExtensibleURIConverterImpl() {
 			@Override
+			public InputStream createInputStream(URI uri, Map<?, ?> options) throws IOException {
+				return REPLICA.equals(uri.lastSegment()) ? open(Path.of(uri.toFileString()))
+						: super.createInputStream(uri, options);
+			}
+
+			@Override
 			public OutputStream createOutputStream(URI uri, Map<?, ?> options) throws IOException {
+				OutputStream out = createFile(uri, options);
+				return REPLICA.equals(uri.lastSegment()) ? new GZIPOutputStream(out) : out;
+			}
+
+			private OutputStream createFile(URI uri, Map<?, ?> options) throws IOException {
 				if (uri.isFile()) {
 					File file = new File(uri.toFileString());
 					if (AtomicFileGroup.target(file) != file) {
@@ -160,10 +177,25 @@ final class ProjectFiles {
 				name.substring(0, name.length() - EMFStoreMigrator.OPERATIONS_FOLDER_SUFFIX.length())) : parent;
 	}
 
+	/** Opens a file, and reads it uncompressed. */
+	private static InputStream open(Path file) throws IOException {
+		InputStream in = Files.newInputStream(file);
+		if (!REPLICA.equals(file.getFileName().toString())) {
+			return in;
+		}
+		try {
+			return new GZIPInputStream(in);
+		} catch (IOException e) {
+			in.close();
+			throw e;
+		}
+	}
+
 	/** @return whether {@code name} is a file this migrates: a project state or a change package */
 	static boolean isMigrated(String name) {
 		return SERVER_STATE.matcher(name).matches() || SERVER_CHANGES.matcher(name).matches()
-				|| SERVER_OPERATION.matcher(name).matches() || CLIENT_STATE.equals(name) || CLIENT_CHANGES.equals(name);
+				|| SERVER_OPERATION.matcher(name).matches() || CLIENT_STATE.equals(name) || CLIENT_CHANGES.equals(name)
+				|| REPLICA.equals(name);
 	}
 
 	/**
@@ -288,7 +320,7 @@ final class ProjectFiles {
 		try (var files = Files.list(folder)) {
 			for (Path file : (Iterable<Path>) files::iterator) {
 				String name = file.getFileName().toString();
-				if (SERVER_STATE.matcher(name).matches() || CLIENT_STATE.equals(name)) {
+				if (SERVER_STATE.matcher(name).matches() || CLIENT_STATE.equals(name) || REPLICA.equals(name)) {
 					found.add(file);
 				}
 			}
@@ -298,7 +330,7 @@ final class ProjectFiles {
 
 	private boolean olderNamespace(Path state) throws IOException {
 		String head;
-		try (InputStream in = Files.newInputStream(state)) {
+		try (InputStream in = open(state)) {
 			head = new String(in.readNBytes(8192), StandardCharsets.UTF_8);
 		}
 		int end = head.indexOf('>', head.indexOf("<", head.indexOf("?>") + 2) + 1);
@@ -322,6 +354,9 @@ final class ProjectFiles {
 					states.put(Integer.valueOf(state.group(1)), (Project) root(file));
 				} else if (CLIENT_STATE.equals(name)) {
 					states.put(0, (Project) root(file));
+				} else if (REPLICA.equals(name)) {
+					replica = root(file);
+					states.put(0, (Project) replica.eGet(replica.eClass().getEStructuralFeature("project")));
 				} else if (changePackage.matches()) {
 					loadChanges(Integer.parseInt(changePackage.group(1)), file);
 				} else if (CLIENT_CHANGES.equals(name)) {
@@ -811,6 +846,15 @@ final class ProjectFiles {
 	 */
 	private Map<Resource, Boolean> checksums() throws IOException {
 		Map<Resource, Boolean> changed = new LinkedHashMap<>();
+		if (replica != null) {
+			EStructuralFeature checksum = replica.eClass().getEStructuralFeature("checksum");
+			long stored = (Long) replica.eGet(checksum);
+			if (stored != 0 && stored != ModelUtil.NO_CHECKSUM) {
+				replica.eSet(checksum, checksum(states.get(0)));
+				changed.put(replica.eResource(), true);
+			}
+			return changed;
+		}
 		Path projectSpace = folder.resolve(CLIENT_PROJECT_SPACE);
 		if (Files.exists(projectSpace) && states.containsKey(0)) {
 			Project base = copy(states.get(0));
