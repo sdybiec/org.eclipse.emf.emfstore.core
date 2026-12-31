@@ -1,4 +1,12 @@
-import { EPackage, generateUUID, keepUnknownDataTypesAsText, Resource, ResourceSet, type EObject } from "@emf-sapwood/core";
+import {
+  EPackage,
+  generateUUID,
+  keepUnknownDataTypesAsText,
+  Resource,
+  ResourceSet,
+  type EObject,
+  type EStructuralFeature,
+} from "@emf-sapwood/core";
 import { loadXmi } from "@emf-sapwood/xmi";
 import { Copy } from "./apply.ts";
 import { EditTracker } from "./edits.ts";
@@ -70,6 +78,8 @@ export interface OpenOptions {
 }
 
 export interface FollowOptions {
+  /** Whether newer versions wait until `update` or `refresh` is called, even if the copy has no edits. */
+  readonly hold?: boolean;
   /**
    * Called when there is a newer version that isn't shown yet, because the copy has edits. It comes with the next
    * commit, or when the edits are discarded.
@@ -104,13 +114,41 @@ export interface UpdateOptions {
   readonly ask?: boolean;
   /** The ids of the elements where the others win. The edits win everywhere else. */
   readonly theirs?: readonly string[];
+  /** The ids of the elements where the edits win. With `ask`, only conflicts that aren't decided yet count. */
+  readonly mine?: readonly string[];
+}
+
+/** Elements that are decided together, because the user and others changed the same. */
+export interface Conflict {
+  readonly ids: readonly string[];
+  /** What differs, for the elements that the copy has. Empty unless the update was told to ask. */
+  readonly elements: readonly ConflictingElement[];
+}
+
+export interface ConflictingElement {
+  readonly element: EObject;
+  /** Whether others deleted it. */
+  readonly deleted: boolean;
+  /** The features that both sides changed. The copy has the user's values. */
+  readonly features: readonly ConflictingFeature[];
+}
+
+export interface ConflictingFeature {
+  readonly feature: EStructuralFeature;
+  /** The others' value, an array if there can be many. An element that the copy doesn't have is undefined. */
+  readonly theirs: unknown;
+}
+
+export interface CommitOptions {
+  /** Whether to fail with status 409 if there is a newer version, instead of merging. The edits are kept. */
+  readonly onlyNewest?: boolean;
 }
 
 export interface Update {
   /** What changed, or null if the copy is the same as before. */
   readonly change: Change | null;
-  /** The ids of the elements that are decided together, for each conflict. */
-  readonly conflicts: readonly (readonly string[])[];
+  /** What the user and others both changed. If the update was told to ask, this is what is left to decide. */
+  readonly conflicts: readonly Conflict[];
 }
 
 /** The edits at some moment, for {@link Project.revertTo}. It is plain data. */
@@ -284,8 +322,9 @@ export class Project {
    * server had stored them and only the answer was lost.
    *
    * @param message what the history says about the change
+   * @param options whether to merge at all
    */
-  commit(message = ""): Promise<Commit> {
+  commit(message = "", options: CommitOptions = {}): Promise<Commit> {
     return this.#oneAtATime(async () => {
       const overwritten = new Set<string>();
       if (this.#unanswered !== null) {
@@ -298,7 +337,7 @@ export class Project {
       const edits = this.#tracker.edits();
       if (this.#committed === null && edits.elements.length === 0 && edits.deleted.length === 0) {
         this.#tracker.accept(() => undefined);
-        return { change: await this.#catchUp(), overwritten: [] };
+        return { change: options.onlyNewest === true ? null : await this.#catchUp(), overwritten: [] };
       }
       const last = await this.#send({
         id: generateUUID(),
@@ -307,6 +346,7 @@ export class Project {
         message,
         ...edits,
         ...(this.#committed === null ? {} : { committed: this.#committed }),
+        ...(options.onlyNewest === true ? { onlyNewest: true } : {}),
       });
       last.overwritten.forEach((each) => overwritten.add(each));
       return { change: last.change, overwritten: [...overwritten] };
@@ -332,22 +372,53 @@ export class Project {
           }
         }
         const revision = this.#tracker.revision;
-        const { state, edits, conflicts } = await this.#post<MergeAnswer>("merges", {
+        const answer = await this.#post<MergeAnswer>("merges", {
           version: this.#version,
           checksum: this.#checksum,
           ...this.#tracker.edits(),
           ...(this.#committed === null ? {} : { committed: this.#committed }),
           ...options,
         } satisfies MergeRequest);
+        const { state, edits } = answer;
         if (state === undefined || edits === undefined) {
-          return { change: null, conflicts };
+          return { change: null, conflicts: this.#conflicts(answer) };
         }
         await this.#knowPackages(state);
         if (revision === this.#tracker.revision) {
+          const conflicts = answer.conflicts.map((ids) => ({ ids, elements: [] }));
           return { change: await this.#merge(state, edits), conflicts };
         }
       }
       throw new Error("The model is edited all the time. Update again when it rests.");
+    });
+  }
+
+  #conflicts({ conflicts, theirs }: MergeAnswer): Conflict[] {
+    const states = new Map(theirs?.elements.map((each) => [each.id, each]));
+    const edits = new Map(this.#tracker.edits().elements.map((each) => [each.id, each]));
+    return conflicts.map((ids) => {
+      const elements: ConflictingElement[] = [];
+      for (const id of ids) {
+        const element = this.#copy.element(id);
+        if (element === null || element.eResource() !== this.#resource) {
+          continue;
+        }
+        const state = states.get(id);
+        const features: ConflictingFeature[] = [];
+        const edit = edits.get(id);
+        for (const name of [...Object.keys(edit?.values ?? {}), ...(edit?.unset ?? [])]) {
+          const feature = element.eClass().getEStructuralFeature(name);
+          const base = this.#base.get(id);
+          const [was, is, mine] = [base?.values[name], state?.values[name], edit?.values[name]].map((each) =>
+            JSON.stringify(each),
+          );
+          if (state !== undefined && feature !== null && is !== mine && (base === undefined || is !== was)) {
+            features.push({ feature, theirs: this.#copy.valueOf(element, feature, state) });
+          }
+        }
+        elements.push({ element, deleted: theirs?.deleted.includes(id) ?? false, features });
+      }
+      return { ids, elements };
     });
   }
 
@@ -470,6 +541,12 @@ export class Project {
     return this.#oneAtATime(() => this.#catchUp());
   }
 
+  async #isBehind(): Promise<boolean> {
+    await this.#busy;
+    const { version, checksum } = await this.#get<{ version: number; checksum: string }>("version");
+    return version !== this.#version || checksum !== this.#checksum;
+  }
+
   async #catchUp(): Promise<Change | null> {
     if (this.hasEdits) {
       return null;
@@ -541,6 +618,12 @@ export class Project {
   follow(options: FollowOptions = {}): () => void {
     const stop = new AbortController();
     const refresh = async (): Promise<void> => {
+      if (options.hold === true) {
+        if (await this.#isBehind()) {
+          options.onWaiting?.();
+        }
+        return;
+      }
       const change = await this.refresh();
       if (change !== null && !stop.signal.aborted) {
         options.onChange?.(change);
@@ -548,7 +631,7 @@ export class Project {
     };
     const newVersion = async (): Promise<void> => {
       await refresh();
-      if (this.hasEdits && !stop.signal.aborted) {
+      if (options.hold !== true && this.hasEdits && !stop.signal.aborted) {
         options.onWaiting?.();
       }
     };

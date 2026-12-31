@@ -274,6 +274,10 @@ public final class WebServer {
 				return readMetamodel(session, projectId);
 			case "model": //$NON-NLS-1$
 				return readModel(session, projectId);
+			case "version": //$NON-NLS-1$
+				final PrimaryVersionSpec head = getHead(session, projectId);
+				return text(Json.object("version", head.getIdentifier(), //$NON-NLS-1$
+					"checksum", String.valueOf(head.getProjectStateChecksum()))); //$NON-NLS-1$
 			case "changes": //$NON-NLS-1$
 				return readChanges(session, projectId, Request.extractQueryParameters(request));
 			default:
@@ -386,7 +390,9 @@ public final class WebServer {
 		} else if (problem instanceof ESHistoryTrimmedException || problem instanceof ESDifferentBaseVersionException) {
 			// the client's copy can't be brought up to date, but it can load the model again
 			return HttpStatus.GONE_410;
-		} else if (problem instanceof ESLockTimeoutException || problem instanceof ESServerMaintenanceException) {
+		} else if (problem instanceof ESLockTimeoutException) {
+			return HttpStatus.LOCKED_423;
+		} else if (problem instanceof ESServerMaintenanceException) {
 			return HttpStatus.SERVICE_UNAVAILABLE_503;
 		}
 		return HttpStatus.INTERNAL_SERVER_ERROR_500;
@@ -516,6 +522,9 @@ public final class WebServer {
 			final List<AbstractChangePackage> incoming = getChanges(session, projectId, base, head);
 			Set<String> overwritten = Set.of();
 			if (!commit.isIn(incoming)) {
+				if (!incoming.isEmpty() && Boolean.TRUE.equals(request.get("onlyNewest"))) { //$NON-NLS-1$
+					throw new Refusal(HttpStatus.CONFLICT_409, "There is a newer version."); //$NON-NLS-1$
+				}
 				final Project baseProject = (Project) call("getProject", session, projectId, base); //$NON-NLS-1$
 				final Project headProject = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
 				final WebCommit.Merged merged = commit.merge(baseProject, copyOf(headProject), incoming,
@@ -541,12 +550,18 @@ public final class WebServer {
 	 * Merges a client's edits as a commit does, but stores nothing: the client goes on from the newest version, with what
 	 * is left of its edits.
 	 */
+	private static Set<String> ids(Object value) {
+		final Set<String> ids = new HashSet<String>();
+		if (value instanceof Collection<?>) {
+			((Collection<?>) value).forEach(each -> ids.add(String.valueOf(each)));
+		}
+		return ids;
+	}
+
 	private Body merge(SessionId session, ProjectId projectId, Map<String, Object> request) throws Exception {
 		final WebCommit edits = WebCommit.forMerge(request);
-		final Set<String> theirs = new HashSet<String>();
-		if (request.get("theirs") instanceof Collection<?>) { //$NON-NLS-1$
-			((Collection<?>) request.get("theirs")).forEach(each -> theirs.add(String.valueOf(each))); //$NON-NLS-1$
-		}
+		final Set<String> theirs = ids(request.get("theirs")); //$NON-NLS-1$
+		final Set<String> mine = ids(request.get("mine")); //$NON-NLS-1$
 		final boolean isAsking = Boolean.TRUE.equals(request.get("ask")); //$NON-NLS-1$
 		final PrimaryVersionSpec base = Versions.createPRIMARY(edits.getVersion());
 		base.setProjectStateChecksum(edits.getChecksum());
@@ -559,12 +574,24 @@ public final class WebServer {
 			conflict -> Collections.disjoint(conflict.elements(), theirs) ? SlotConflict.Side.MINE
 				: SlotConflict.Side.THEIRS);
 		final List<Object> conflicts = new ArrayList<Object>();
+		final Set<String> undecided = new LinkedHashSet<String>();
 		for (final SlotConflict conflict : merged.conflicts()) {
-			conflicts.add(new ArrayList<String>(conflict.elements()));
+			final boolean isDecided = !Collections.disjoint(conflict.elements(), theirs)
+				|| !Collections.disjoint(conflict.elements(), mine);
+			if (!isAsking || !isDecided) {
+				conflicts.add(new ArrayList<String>(conflict.elements()));
+				undecided.addAll(conflict.elements());
+			}
 		}
 		return out -> {
 			out.write("{\"conflicts\":" + Json.write(conflicts)); //$NON-NLS-1$
-			if (!isAsking || conflicts.isEmpty()) {
+			if (isAsking && !undecided.isEmpty()) {
+				out.write(",\"theirs\":{"); //$NON-NLS-1$
+				synchronized (headProject) {
+					new WebModel(headProject).write(undecided, out);
+				}
+				out.write('}');
+			} else {
 				final WebModel mergedModel = new WebModel(mergedProject);
 				final Collection<String> edited = merged.changes() == null ? Set.<String> of()
 					: mergedModel.getAffectedIds(List.of(merged.changes()));

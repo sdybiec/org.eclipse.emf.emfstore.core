@@ -423,6 +423,14 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		Map<String, Object> answer = merge(path, request);
 		assertEquals(List.of(List.of(oneId)), answer.get("conflicts"));
 		assertFalse(answer.containsKey("state"));
+		@SuppressWarnings("unchecked")
+		final Map<String, Object> newest = (Map<String, Object>) answer.get("theirs");
+		assertEquals("desktop", values(newest, oneId).get("name"));
+		request.put("mine", List.of(oneId));
+		answer = merge(path, request);
+		assertEquals(List.of(), answer.get("conflicts"));
+		assertEquals("web", values(edited(answer), oneId).get("name"));
+		request.remove("mine");
 
 		request.put("ask", Boolean.FALSE);
 		answer = merge(path, request);
@@ -434,7 +442,12 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		request.put("theirs", List.of(oneId));
 		answer = merge(path, request);
 		assertEquals(List.of(twoId), elements(edited(answer)).stream().map(WebInterfaceTest::id).toList());
-		assertEquals(2L, version(getObject(path + "model")));
+		assertEquals(2L, version(getObject(path + "version")));
+
+		request.put("id", "commit-0000000001");
+		request.put("onlyNewest", Boolean.TRUE);
+		assertEquals(409, post(path + "commits", request).statusCode());
+		assertEquals(2L, version(getObject(path + "version")));
 	}
 
 	private Map<String, Object> merge(String path, Map<String, Object> edits) throws Exception {

@@ -69,6 +69,8 @@ export interface CommitRequest extends Edits {
   readonly message: string;
   /** Those of the edits that were committed before. The client still has the old version if it was edited meanwhile. */
   readonly committed?: Edits;
+  /** Whether to refuse the commit with status 409 if there is a newer version. */
+  readonly onlyNewest?: boolean;
 }
 
 /** Edits to merge with what others committed, without storing them. */
@@ -80,11 +82,15 @@ export interface MergeRequest extends Edits {
   readonly ask?: boolean;
   /** The ids of the elements where others win. The edits win everywhere else. */
   readonly theirs?: readonly string[];
+  /** The ids of the elements where the edits win, which aren't asked about. */
+  readonly mine?: readonly string[];
 }
 
 export interface MergeAnswer {
   /** The ids of the elements that are decided together, for each conflict. */
   readonly conflicts: readonly (readonly string[])[];
+  /** The elements of the conflicts as they are in the newest version. Only there if there is something to decide. */
+  readonly theirs?: { readonly elements: readonly ElementState[]; readonly deleted: readonly string[] };
   /** The newest version, of the elements that changed on either side. Missing if there is something to decide. */
   readonly state?: ModelState;
   /** The same elements where the edits still make a difference, with the edits. */

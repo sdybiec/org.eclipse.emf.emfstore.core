@@ -257,8 +257,16 @@ test("an update keeps the edits, and asks about conflicts if it should", async (
   const project = await serve(answers).client.open("p", { revertible: true });
   const [a, b] = [project.element("a") as EObject, project.element("b") as EObject];
   a.eSet("title", "mine");
-  answers["merges"] = { conflicts: [["a"]] };
-  assert.deepEqual(await project.update({ ask: true }), { change: null, conflicts: [["a"]] });
+  answers["merges"] = {
+    conflicts: [["a"]],
+    theirs: { elements: [book("a", { title: "theirs", sequel: "b" })], deleted: [] },
+  };
+  const asked = await project.update({ ask: true });
+  assert.equal(asked.change, null);
+  assert.deepEqual(asked.conflicts.map((each) => each.ids), [["a"]]);
+  const [conflict] = asked.conflicts[0]?.elements ?? [];
+  assert.equal(conflict?.element, a);
+  assert.deepEqual(conflict?.features.map((each) => [each.feature.name, each.theirs]), [["title", "theirs"]]);
   assert.equal(project.version, 1);
 
   answers["merges"] = {
@@ -290,4 +298,23 @@ test("going back to kept edits brings the same objects back, and refuses edits o
   assert.equal(project.element("a"), a);
   assert.equal(b.eGet("prequel"), a);
   assert.throws(() => project.revertTo({ ...kept, version: 7 }), /version 7/);
+});
+
+test("a program can be told of newer versions and still decide when they come", async () => {
+  const events = new Response(new ReadableStream({
+    start: (stream) => stream.enqueue(new TextEncoder().encode("event: version\ndata: {}\n\n")),
+  }));
+  const answers: Record<string, unknown> = { model: START, metamodel, events, version: { version: 2, checksum: "2" } };
+  const project = await serve(answers).client.open("p");
+  await new Promise<void>((resolve) => {
+    const stop = project.follow({
+      hold: true,
+      onChange: () => assert.fail("the copy changed"),
+      onWaiting: () => {
+        stop();
+        resolve();
+      },
+    });
+  });
+  assert.equal(project.version, 1);
 });

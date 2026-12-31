@@ -99,6 +99,23 @@ export class Copy {
     this.#identify(changed, moved);
   }
 
+  /**
+   * The value a state from the server gives to a feature, as an array if the feature has many values. An element that
+   * this copy doesn't have is undefined.
+   */
+  valueOf(element: EObject, feature: EStructuralFeature, state: ElementState): unknown {
+    const value = state.values[feature.name ?? ""];
+    if (value === undefined) {
+      return feature.many ? [] : create(element.eClass()).eGet(feature);
+    }
+    const values = this.#entries(element, feature.name ?? "", value).map(([member, each]) => {
+      const isKnown = typeof each !== "string" || member.eType instanceof EDataType || this.#elements.has(each);
+      const converted = isKnown ? this.#convert(member, each) : undefined;
+      return member === feature || !isKnown ? converted : createFeatureMapEntry(member, converted);
+    });
+    return feature.many ? values : values[0];
+  }
+
   #create(state: ElementState): EObject {
     const eClass = this.#packages.getEObject(state.class);
     if (!(eClass instanceof EClass)) {
