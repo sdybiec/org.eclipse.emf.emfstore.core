@@ -51,6 +51,8 @@ export interface PackageDocument {
 export interface EditedElement extends ElementState {
   /** The changed features that have no value any more. Those that didn't change are named nowhere. */
   readonly unset?: readonly string[];
+  /** Whether the client added the element. The server finds out by itself. */
+  readonly isNew?: boolean;
 }
 
 export interface Edits {
@@ -67,6 +69,26 @@ export interface CommitRequest extends Edits {
   readonly message: string;
   /** Those of the edits that were committed before. The client still has the old version if it was edited meanwhile. */
   readonly committed?: Edits;
+}
+
+/** Edits to merge with what others committed, without storing them. */
+export interface MergeRequest extends Edits {
+  readonly version: number;
+  readonly checksum: string;
+  readonly committed?: Edits;
+  /** Whether to answer with the conflicts alone if there are any. */
+  readonly ask?: boolean;
+  /** The ids of the elements where others win. The edits win everywhere else. */
+  readonly theirs?: readonly string[];
+}
+
+export interface MergeAnswer {
+  /** The ids of the elements that are decided together, for each conflict. */
+  readonly conflicts: readonly (readonly string[])[];
+  /** The newest version, of the elements that changed on either side. Missing if there is something to decide. */
+  readonly state?: ModelState;
+  /** The same elements where the edits still make a difference, with the edits. */
+  readonly edits?: { readonly elements: readonly ElementState[]; readonly deleted: readonly string[] };
 }
 
 export interface CommitAnswer {

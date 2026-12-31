@@ -3,9 +3,23 @@ import { loadXmi } from "@emf-sapwood/xmi";
 import { Copy } from "./apply.ts";
 import { EditTracker } from "./edits.ts";
 import { readEvents } from "./events.ts";
-import type { CommitAnswer, CommitRequest, Edits, ModelState, PackageDocument, ProjectInfo } from "./protocol.ts";
+import type {
+  CommitAnswer,
+  CommitRequest,
+  EditedElement,
+  Edits,
+  ElementState,
+  MergeAnswer,
+  MergeRequest,
+  ModelState,
+  PackageDocument,
+  ProjectInfo,
+} from "./protocol.ts";
 
 export type { ProjectInfo } from "./protocol.ts";
+
+/** How often an update starts again because the model was edited meanwhile. */
+const MAX_UPDATES = 5;
 
 /** The server refused a request, or didn't answer it. */
 export class ServerError extends Error {
@@ -51,6 +65,8 @@ export interface OpenOptions {
    * others is refused. Without this, the packages come from the server.
    */
   readonly packages?: readonly EPackage[];
+  /** Whether to remember the version from the server beside the edits, which {@link Project.revertTo} needs. */
+  readonly revertible?: boolean;
 }
 
 export interface FollowOptions {
@@ -80,6 +96,27 @@ export interface Change {
   readonly elements: readonly EObject[];
   /** The ids of deleted elements. */
   readonly deleted: readonly string[];
+}
+
+/** What to do about elements that others changed, too. */
+export interface UpdateOptions {
+  /** Whether to change nothing if there are conflicts, so that the user can decide. */
+  readonly ask?: boolean;
+  /** The ids of the elements where the others win. The edits win everywhere else. */
+  readonly theirs?: readonly string[];
+}
+
+export interface Update {
+  /** What changed, or null if the copy is the same as before. */
+  readonly change: Change | null;
+  /** The ids of the elements that are decided together, for each conflict. */
+  readonly conflicts: readonly (readonly string[])[];
+}
+
+/** The edits at some moment, for {@link Project.revertTo}. It is plain data. */
+export interface KeptEdits extends Edits {
+  /** The version the edits belong to. */
+  readonly version: number;
 }
 
 export interface Commit {
@@ -188,6 +225,8 @@ export class Project {
   #committed: Edits | null = null;
   /** A commit that the server may have stored without the answer coming through. */
   #unanswered: CommitRequest | null = null;
+  /** The elements as the server has them, if this is remembered. */
+  readonly #base = new Map<string, ElementState>();
   readonly #listeners = new Set<() => void>();
   #busy: Promise<unknown> = Promise.resolve();
 
@@ -274,6 +313,131 @@ export class Project {
     });
   }
 
+  /**
+   * Brings the copy to the newest version and keeps the edits, without committing them. Where others changed the same,
+   * the edits win, unless the options say otherwise.
+   *
+   * With edits made while the server answers, it is asked again.
+   */
+  update(options: UpdateOptions = {}): Promise<Update> {
+    return this.#oneAtATime(async () => {
+      if (this.#unanswered !== null) {
+        await this.#send(this.#unanswered);
+      }
+      for (let attempt = 0; attempt < MAX_UPDATES; attempt++) {
+        if (!this.hasEdits && this.#committed === null) {
+          const change = await this.#catchUp();
+          if (!this.hasEdits) {
+            return { change, conflicts: [] };
+          }
+        }
+        const revision = this.#tracker.revision;
+        const { state, edits, conflicts } = await this.#post<MergeAnswer>("merges", {
+          version: this.#version,
+          checksum: this.#checksum,
+          ...this.#tracker.edits(),
+          ...(this.#committed === null ? {} : { committed: this.#committed }),
+          ...options,
+        } satisfies MergeRequest);
+        if (state === undefined || edits === undefined) {
+          return { change: null, conflicts };
+        }
+        await this.#knowPackages(state);
+        if (revision === this.#tracker.revision) {
+          return { change: await this.#merge(state, edits), conflicts };
+        }
+      }
+      throw new Error("The model is edited all the time. Update again when it rests.");
+    });
+  }
+
+  /** The edits as they are now. The project has to be opened as revertible to go back to them. */
+  keptEdits(): KeptEdits {
+    return { version: this.#version, ...this.#tracker.edits() };
+  }
+
+  /**
+   * Takes back what was edited since the edits were kept, or all edits. This needs no server, and is only possible while
+   * the copy is still the same version.
+   */
+  revertTo(kept: KeptEdits | null): Change {
+    if (this.#options.revertible !== true) {
+      throw new Error("The project wasn't opened as revertible");
+    }
+    if (kept !== null && kept.version !== this.#version) {
+      throw new Error(`The edits belong to version ${kept.version}, and the copy is version ${this.#version} now`);
+    }
+    const edits: Edits = kept ?? { elements: [], deleted: [] };
+    const wanted = new Map<string, ElementState | null>();
+    for (const id of this.#tracker.ids()) {
+      wanted.set(id, this.#base.get(id) ?? null);
+    }
+    for (const { unset, isNew, ...each } of edits.elements) {
+      const base = isNew === true ? undefined : this.#base.get(each.id);
+      const values = { ...base?.values, ...each.values };
+      unset?.forEach((name) => delete values[name]);
+      wanted.set(each.id, { ...each, values });
+    }
+    edits.deleted.forEach((id) => wanted.set(id, null));
+    const state = this.#stateOf(wanted);
+    this.#tracker.replace(() => this.#copy.apply(state, edits.deleted), edits);
+    return this.#describe(state, false);
+  }
+
+  #stateOf(wanted: ReadonlyMap<string, ElementState | null>): ModelState {
+    return {
+      version: this.#version,
+      checksum: this.#checksum,
+      packages: [],
+      elements: [...wanted.values()].filter((each) => each !== null),
+      deleted: [...wanted].filter(([, each]) => each === null).map(([id]) => id),
+    };
+  }
+
+  /** Makes the copy the newest version with these edits. */
+  async #merge(state: ModelState, edits: NonNullable<MergeAnswer["edits"]>): Promise<Change | null> {
+    const wanted = new Map<string, ElementState | null>();
+    const before = new Map<string, ElementState>();
+    for (const each of state.elements) {
+      wanted.set(each.id, each);
+      before.set(each.id, each);
+    }
+    state.deleted.forEach((id) => wanted.set(id, null));
+    edits.elements.forEach((each) => wanted.set(each.id, each));
+    edits.deleted.forEach((id) => wanted.set(id, null));
+    const left: Edits = {
+      elements: edits.elements.map((each) => difference(before.get(each.id), each)).filter((each) => each !== null),
+      deleted: edits.deleted.filter((id) => before.has(id)),
+    };
+    const merged = { ...this.#stateOf(wanted), version: state.version, checksum: state.checksum };
+    const isSame = state.version === this.#version && this.#committed === null;
+    try {
+      this.#tracker.replace(() => this.#copy.apply(merged, left.deleted), left);
+    } catch (error) {
+      // the copy may be half changed now, so the edits go into a new one
+      const reason = error instanceof Error ? error : new Error(String(error));
+      const loaded = await this.#load(reason);
+      if (this.#version !== state.version) {
+        throw new Error("The edits couldn't be kept in the newest version", { cause: error });
+      }
+      this.#tracker.replace(() => this.#copy.apply(merged, left.deleted), left);
+      return loaded;
+    }
+    this.#arrived(state);
+    return isSame ? null : this.#describe(merged, false);
+  }
+
+  /** The copy has this version from the server now. */
+  #arrived(state: ModelState): void {
+    this.#committed = null;
+    this.#version = state.version;
+    this.#checksum = state.checksum;
+    if (this.#options.revertible === true) {
+      state.elements.forEach((each) => this.#base.set(each.id, each));
+      state.deleted.forEach((id) => this.#base.delete(id));
+    }
+  }
+
   /** Gives up all edits that weren't committed and brings the copy to the newest version. */
   discard(): Promise<Change | null> {
     return this.#oneAtATime(async () => {
@@ -339,9 +503,7 @@ export class Project {
       // the copy may be half changed now
       return this.#load(error instanceof Error ? error : new Error(String(error)));
     }
-    this.#committed = null;
-    this.#version = state.version;
-    this.#checksum = state.checksum;
+    this.#arrived(state);
     return this.#describe(state, false);
   }
 
@@ -442,14 +604,13 @@ export class Project {
     if (unlessEdited && this.hasEdits) {
       return null;
     }
-    this.#committed = null;
     this.#unanswered = null;
+    this.#base.clear();
     this.#tracker = new EditTracker(copy, resource, () => this.#listeners.forEach((each) => each()));
     this.#set = set;
     this.#resource = resource;
     this.#copy = copy;
-    this.#version = state.version;
-    this.#checksum = state.checksum;
+    this.#arrived(state);
     return this.#describe(state, true, reason);
   }
 
@@ -472,6 +633,19 @@ export class Project {
       ...(reason === undefined ? {} : { reason }),
     };
   }
+}
+
+/** What an element has that the server's doesn't, or null if there is nothing. */
+function difference(before: ElementState | undefined, after: ElementState): EditedElement | null {
+  if (before === undefined) {
+    return { ...after, isNew: true };
+  }
+  const values = Object.fromEntries(
+    Object.entries(after.values).filter(([name, each]) => JSON.stringify(each) !== JSON.stringify(before.values[name])),
+  );
+  const unset = Object.keys(before.values).filter((name) => !(name in after.values));
+  const isSame = Object.keys(values).length === 0 && unset.length === 0 && before.root === after.root;
+  return isSame ? null : { ...after, values, unset };
 }
 
 function sameEdits(one: Edits, other: Edits): boolean {

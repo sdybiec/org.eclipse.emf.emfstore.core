@@ -68,8 +68,15 @@ const { change, overwritten } = await project.commit("Added the second edition")
 - **The server merges.** It uses the same code as desktop clients do when they update. Edits to different features are kept side
   by side. Where the user and somebody else changed the same, the user's edit wins, and `overwritten` names those elements.
 - **The copy stands still while there are edits.** `hasEdits` says whether there are any, and `onEdit` calls a function after
-  each. `follow` calls `onWaiting` when somebody else committed; the new version comes with the next `commit` or `discard`.
+  each. `follow` calls `onWaiting` when somebody else committed; the new version comes with the next `commit`, `update` or
+  `discard`.
 - **`discard`** gives up the edits and brings the newest version.
+- **`update`** brings the newest version and keeps the edits, without committing them. With `ask: true` it changes nothing if
+  there are conflicts, and `conflicts` lists the ids of the elements to decide, so that the user can choose. Call it again
+  with the ids where the others should win in `theirs`; the edits win everywhere else.
+- **`keptEdits` and `revertTo`** let a program go back to an earlier moment, or to no edits at all, without the server. Open
+  the project with `revertible: true` for this; the copy then also remembers the version from the server, which takes about as
+  much memory again. Edits can only be gone back to while the copy is still the same version.
 - **A failed commit loses nothing.** The edits stay in the copy, and the next `commit` sends them again. If the server had stored
   them and only its answer got lost, they aren't stored twice. If the session ended, call `logIn` and commit again.
 - **Editing goes on during a commit.** `change` is `null` then: the copy still shows what the user did, and gets the new version
@@ -109,6 +116,7 @@ All addresses start with `/web/v1/`. Except for the login, each request needs th
 | `GET projects/ID/changes?since=VERSION&checksum=CHECKSUM` | What changed since a version, in the same form |
 | `POST projects/ID/changes` with `{"version", "checksum", "elements"}` | The same, and also the elements with these ids. For a client that gives up its edits |
 | `POST projects/ID/commits` | Stores edits, see below |
+| `POST projects/ID/merges` | Merges edits with the newest version and stores nothing, see below |
 | `GET projects/ID/events` | An event stream with an event for each new version, and when the project is deleted |
 
 A model looks like this. The changes since a version name each new or changed element with everything it holds itself, so a
@@ -155,6 +163,15 @@ A commit names what the client changed since its version:
 - `root` has to be there for each named element at the top of the project.
 - `committed`, with `elements` and `deleted`, is for a client that edited its copy during an earlier commit and still has the old
   version. It names what that commit held.
+
+A merge takes the same, without `id` and `message`, and two more:
+
+- `ask`: `true` to get only the conflicts if there are any.
+- `theirs`: the ids of the elements where the others win a conflict.
+
+The answer has `conflicts`, a list of the ids of the elements that are decided together for each conflict; `state`, what changed
+since the client's version; and `edits`, the elements where the edits still make a difference, with the edits. Elements in
+`edits` take the place of those in `state`.
 
 The answer is `{"overwritten": [ids], "state": {...}}`. The state has all changes since the client's version, and every element
 that the client named, as it is now.

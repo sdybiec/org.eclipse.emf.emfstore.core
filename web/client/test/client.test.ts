@@ -251,3 +251,43 @@ test("a reference to an object that isn't in the project is an error", async () 
   await assert.rejects(project.commit(), /Book.sequel refers to an object that isn't in the project/);
   assert.equal(sent.length, 0);
 });
+
+test("an update keeps the edits, and asks about conflicts if it should", async () => {
+  const answers: Record<string, unknown> = { model: START, metamodel };
+  const project = await serve(answers).client.open("p", { revertible: true });
+  const [a, b] = [project.element("a") as EObject, project.element("b") as EObject];
+  a.eSet("title", "mine");
+  answers["merges"] = { conflicts: [["a"]] };
+  assert.deepEqual(await project.update({ ask: true }), { change: null, conflicts: [["a"]] });
+  assert.equal(project.version, 1);
+
+  answers["merges"] = {
+    conflicts: [["a"]],
+    state: state(2, [book("a", { title: "theirs", sequel: "b" }), book("b", { title: "B2", prequel: "a" })]),
+    edits: { elements: [book("a", { title: "mine", sequel: "b" })], deleted: [] },
+  };
+  const { change } = await project.update();
+  assert.equal(change?.version, 2);
+  assert.equal(a.eGet("title"), "mine");
+  assert.equal(b.eGet("title"), "B2");
+  assert.deepEqual(project.keptEdits().elements.map((each) => [each.id, each.values]), [["a", { title: "mine" }]]);
+  project.revertTo(null);
+  assert.equal(a.eGet("title"), "theirs");
+  assert.equal(project.hasEdits, false);
+});
+
+test("going back to kept edits brings the same objects back, and refuses edits of another version", async () => {
+  const project = await serve({ model: START, metamodel }).client.open("p", { revertible: true });
+  const [s, a, b] = ["s", "a", "b"].map((id) => project.element(id) as EObject) as [EObject, EObject, EObject];
+  (s.eGet("books") as EList<EObject>).remove(a);
+  const kept = project.keptEdits();
+  assert.deepEqual(kept.deleted, ["a"]);
+  b.eSet("title", "later");
+  project.revertTo(kept);
+  assert.equal(b.eGet("title"), "B");
+  assert.equal(a.eContainer(), null);
+  project.revertTo(null);
+  assert.equal(project.element("a"), a);
+  assert.equal(b.eGet("prequel"), a);
+  assert.throws(() => project.revertTo({ ...kept, version: 7 }), /version 7/);
+});

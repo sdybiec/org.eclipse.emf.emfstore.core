@@ -24,7 +24,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +48,7 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdExcep
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
+import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict;
 import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
 import org.eclipse.emf.emfstore.internal.server.model.ClientVersionInfo;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
@@ -224,13 +227,17 @@ public final class WebServer {
 					return true;
 				}
 				if (parts.length == 3 && "projects".equals(parts[0]) && ("commits".equals(parts[2]) //$NON-NLS-1$ //$NON-NLS-2$
+					|| "merges".equals(parts[2]) //$NON-NLS-1$
 					|| "changes".equals(parts[2]) && "POST".equals(request.getMethod()))) { //$NON-NLS-1$ //$NON-NLS-2$
 					requireMethod(request, "POST"); //$NON-NLS-1$
 					// before the body is read
 					final SessionId editor = getSession(request);
 					final Map<String, Object> sent = readJson(request, MAX_COMMIT);
-					send(request, response, callback, HttpStatus.OK_200, "commits".equals(parts[2]) //$NON-NLS-1$
-						? commit(editor, projectId(parts[1]), sent) : readChanges(editor, projectId(parts[1]), sent));
+					final ProjectId projectId = projectId(parts[1]);
+					send(request, response, callback, HttpStatus.OK_200,
+						"commits".equals(parts[2]) ? commit(editor, projectId, sent) //$NON-NLS-1$
+							: "merges".equals(parts[2]) ? merge(editor, projectId, sent) //$NON-NLS-1$
+								: readChanges(editor, projectId, sent));
 					return true;
 				}
 				requireMethod(request, "GET"); //$NON-NLS-1$
@@ -511,12 +518,9 @@ public final class WebServer {
 			if (!commit.isIn(incoming)) {
 				final Project baseProject = (Project) call("getProject", session, projectId, base); //$NON-NLS-1$
 				final Project headProject = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
-				final Project copy;
-				synchronized (headProject) {
-					copy = ModelUtil.clone(headProject);
-				}
-				final WebCommit.Merged merged = commit.merge(baseProject, copy, incoming);
-				if (merged != null) {
+				final WebCommit.Merged merged = commit.merge(baseProject, copyOf(headProject), incoming,
+					conflict -> SlotConflict.Side.MINE);
+				if (merged.changes() != null) {
 					final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
 					message.setMessage(commit.getMessage());
 					message.setClientDate(new Date());
@@ -531,6 +535,59 @@ public final class WebServer {
 			return answer(session, projectId, base, commit.getSentIds(), overwritten);
 		}
 		throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "Others commit all the time. Try again."); //$NON-NLS-1$
+	}
+
+	/*
+	 * Merges a client's edits as a commit does, but stores nothing: the client goes on from the newest version, with what
+	 * is left of its edits.
+	 */
+	private Body merge(SessionId session, ProjectId projectId, Map<String, Object> request) throws Exception {
+		final WebCommit edits = WebCommit.forMerge(request);
+		final Set<String> theirs = new HashSet<String>();
+		if (request.get("theirs") instanceof Collection<?>) { //$NON-NLS-1$
+			((Collection<?>) request.get("theirs")).forEach(each -> theirs.add(String.valueOf(each))); //$NON-NLS-1$
+		}
+		final boolean isAsking = Boolean.TRUE.equals(request.get("ask")); //$NON-NLS-1$
+		final PrimaryVersionSpec base = Versions.createPRIMARY(edits.getVersion());
+		base.setProjectStateChecksum(edits.getChecksum());
+		final PrimaryVersionSpec head = getHead(session, projectId);
+		final List<AbstractChangePackage> incoming = getChanges(session, projectId, base, head);
+		final Project baseProject = (Project) call("getProject", session, projectId, base); //$NON-NLS-1$
+		final Project headProject = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
+		final Project mergedProject = copyOf(headProject);
+		final WebCommit.Merged merged = edits.merge(baseProject, mergedProject, incoming,
+			conflict -> Collections.disjoint(conflict.elements(), theirs) ? SlotConflict.Side.MINE
+				: SlotConflict.Side.THEIRS);
+		final List<Object> conflicts = new ArrayList<Object>();
+		for (final SlotConflict conflict : merged.conflicts()) {
+			conflicts.add(new ArrayList<String>(conflict.elements()));
+		}
+		return out -> {
+			out.write("{\"conflicts\":" + Json.write(conflicts)); //$NON-NLS-1$
+			if (!isAsking || conflicts.isEmpty()) {
+				final WebModel mergedModel = new WebModel(mergedProject);
+				final Collection<String> edited = merged.changes() == null ? Set.<String> of()
+					: mergedModel.getAffectedIds(List.of(merged.changes()));
+				synchronized (headProject) {
+					final WebModel model = new WebModel(headProject);
+					final Set<String> ids = new LinkedHashSet<String>(model.getAffectedIds(incoming));
+					ids.addAll(edits.getSentIds());
+					ids.addAll(edited);
+					out.write(",\"state\":"); //$NON-NLS-1$
+					write(head, headProject, model, ids, out);
+				}
+				out.write(",\"edits\":{"); //$NON-NLS-1$
+				mergedModel.write(edited, out);
+				out.write('}');
+			}
+			out.write('}');
+		};
+	}
+
+	private static Project copyOf(Project project) {
+		synchronized (project) {
+			return ModelUtil.clone(project);
+		}
 	}
 
 	// ---- answers
