@@ -98,6 +98,9 @@ import org.junit.Test;
  */
 public class ScenarioPerformanceTest extends ESTestWithServer {
 
+	/** A limit whose name ends like this replaces the plain one when the workspace uses a transactional editing domain. */
+	private static final String TRANSACTIONAL_LIMIT = ".ted"; //$NON-NLS-1$
+
 	private static final String PREFIX = "emfstore.perf."; //$NON-NLS-1$
 	private static final long SEED = 4711L;
 
@@ -244,6 +247,45 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 		});
 
 		remote[0].delete(session, new NullProgressMonitor());
+		Delete.allLocalProjects();
+		editLongList(record);
+	}
+
+	/**
+	 * Measures a hundred edits of a long list, each a command of its own as in an editor. The project may link to other
+	 * resources where EMFStore has that setting, because Bindery uses it so.
+	 */
+	private void editLongList(boolean record) throws Exception {
+		final ESLocalProject local = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject("perf-list"); //$NON-NLS-1$
+		try {
+			ESLocalProject.class.getMethod("setLinksToOtherResourcesAllowed", boolean.class).invoke(local, true); //$NON-NLS-1$
+		} catch (final NoSuchMethodException ex) {
+			// 1.9.0 doesn't have the setting
+		}
+		final TestElement parent = TestmodelFactory.eINSTANCE.createTestElement();
+		final int length = intSetting("listLength", 10000); //$NON-NLS-1$
+		for (int i = 0; i < length; i++) {
+			parent.getContainedElements().add(TestmodelFactory.eINSTANCE.createTestElement());
+		}
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				local.getModelElements().add(parent);
+				return null;
+			}
+		});
+		measure("edit-list", record, new Callable<Void>() { //$NON-NLS-1$
+			public Void call() {
+				for (int i = 0; i < 100; i++) {
+					RunESCommand.run(new Callable<Void>() {
+						public Void call() {
+							parent.getContainedElements().move(random.nextInt(length), random.nextInt(length));
+							return null;
+						}
+					});
+				}
+				return null;
+			}
+		});
 		Delete.allLocalProjects();
 	}
 
@@ -568,12 +610,20 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 			in.close();
 		}
 		final List<String> exceeded = new ArrayList<String>();
-		for (final String key : limits.stringPropertyNames()) {
+		final boolean transactional = isTransactional();
+		for (final String name : limits.stringPropertyNames()) {
+			final boolean onlyTransactional = name.endsWith(TRANSACTIONAL_LIMIT);
+			if (onlyTransactional ? !transactional
+				: transactional && limits.containsKey(name + TRANSACTIONAL_LIMIT)) {
+				continue;
+			}
+			final String key = onlyTransactional ? name.substring(0, name.length() - TRANSACTIONAL_LIMIT.length())
+				: name;
 			final int dot = key.lastIndexOf('.');
 			final Summary summary = summaries.get(key.substring(0, dot));
 			assertTrue("Limit for an unknown scenario: " + key, summary != null); //$NON-NLS-1$
 			final String metric = key.substring(dot + 1);
-			final long limit = Long.parseLong(limits.getProperty(key).trim());
+			final long limit = Long.parseLong(limits.getProperty(name).trim());
 			final long value;
 			if ("roundTrips".equals(metric)) { //$NON-NLS-1$
 				value = summary.roundTrips;
@@ -581,11 +631,13 @@ public class ScenarioPerformanceTest extends ESTestWithServer {
 				value = summary.bytesUp + summary.bytesDown;
 			} else if ("connections".equals(metric)) { //$NON-NLS-1$
 				value = summary.connections;
+			} else if ("allocatedBytes".equals(metric)) { //$NON-NLS-1$
+				value = summary.allocatedBytes;
 			} else {
 				throw new IllegalArgumentException("Unknown metric in " + key); //$NON-NLS-1$
 			}
 			if (value > limit) {
-				exceeded.add(key + " = " + value + " > " + limit); //$NON-NLS-1$ //$NON-NLS-2$
+				exceeded.add(name + " = " + value + " > " + limit); //$NON-NLS-1$ //$NON-NLS-2$
 			}
 		}
 		Collections.sort(exceeded);

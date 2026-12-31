@@ -184,6 +184,35 @@ within the differences between two runs of the same code (95% of the pages after
 before). A single hit takes longer: 0.2 instead of 0.1 µs, and with four threads that ask for the same page about 5 instead of
 2 µs. The tables above are from before the change, except for the times of a cached view.
 
+## Long histories
+
+`LongHistoryTest` measures a server with a project of 1,000 elements and many versions. It commits 50 versions, repeats the last
+two in the server's files up to the wanted number, and starts the server on the result.
+
+| | 1,000 versions | 10,000 | 100,000 |
+|---|---|---|---|
+| Commit of 10 changes, median of 20 | 59 ms | 68 ms | 180 ms |
+| Update with 10 changes, median of 20 | 38 ms | 37 ms | 34 ms |
+| Checkout of the newest version | 64 ms | 40 ms | 64 ms |
+| Checkout of a version from the middle | 99 ms | 76 ms | 69 ms |
+| List of the newest 25 versions | 39 ms | 43 ms | 18 ms |
+| Start of the server | 0.4 s | 0.4 s | 1.0 s |
+| Memory in use, client and server together | 35 MB | 40 MB | 113 MB |
+| Search for a tag that no version has | 0.4 s | 2.0 s | 9.7 s |
+
+A commit gets slower because the server rewrites the file that lists all versions, 3.7 MB with 100,000 of them. The search for a
+tag or a date reads versions one by one. The machine had a local disk and four cores. Each length was measured once, and the
+lengths ran in one or two processes, so small differences between the columns say nothing. Run it with (100,000 versions need 2 GB
+of disk):
+
+```bash
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=LongHistoryTest "-Demfstore.perf.args=-Demfstore.perf.versions=1000,10000,100000"
+```
+
+`-Demfstore.perf.elements=250000` with one version block (`-Demfstore.perf.versions=50 -Xmx5g`) measures a project of 56 MB instead: a
+commit took 3.2 s, of which the server needed 1.7 to 2.0 s, and an update 1.3 s. A [prototype](tessera/README.md) shows how a server
+could commit to a project of that size in a fraction of the time.
+
 ## Run it yourself
 
 You need Java 21, Python 3, Git, `xvfb-run`, 3 GB of disk and access to Maven Central and download.eclipse.org.
