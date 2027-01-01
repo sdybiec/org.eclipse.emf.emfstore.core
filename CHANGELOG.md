@@ -1,5 +1,12 @@
 # Change log
 
+## Unreleased
+
+### Fixed
+
+- A client whose session has ended always learns it, and signs in again. The server refused such a call before all of it had
+  arrived, and the client could then see a lost connection instead, mostly on Windows.
+
 ## 2.15.0 (2027-01-01)
 
 ### Changed
