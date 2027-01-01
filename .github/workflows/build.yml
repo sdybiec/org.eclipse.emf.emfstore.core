@@ -148,7 +148,7 @@ jobs:
         # The server's tests run it against a server.
         if: matrix.tests == 'server.test plain'
         working-directory: web/client
-        run: npm ci && npm run check && npm test
+        run: npm ci && npm run check && npm test && npm run stage
 
       - name: Test
         # The UI test harness needs a display.

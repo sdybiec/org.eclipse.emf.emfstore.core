@@ -20,6 +20,18 @@ Nothing is public before step 4.
 3. After the first release with a container image, open the package `emfstore-server` on your GitHub profile and make it
    public under *Package settings*. New packages are private.
 
+### For the package on npm
+
+npm lets a workflow publish without a stored password, but only for a package that exists. The first version therefore
+needs a token:
+
+1. Create an account on [npmjs.com](https://www.npmjs.com/) with two-factor authentication.
+2. Under *Access Tokens*, create a granular token that expires within days, may read and write all packages, and has
+   *Bypass two-factor authentication* ticked. Save it in the GitHub repository as the Actions secret `NPM_TOKEN`.
+3. Publish the first version, as described [below](#the-package-on-npm).
+4. On npm, open the package's *Settings > Trusted Publisher* and add GitHub Actions with the repository's owner and name and
+   the workflow `npm.yml`. Then delete the secret `NPM_TOKEN` and revoke the token.
+
 ## Each release
 
 1. Set the version, for example `releng/release/set-version.py 2.0.1`. It changes every POM, manifest, feature and
@@ -46,6 +58,13 @@ Pushing the tag yourself, for example `v2.0.1`, starts the same workflow. For th
 needs a deployment rule for tags with the pattern `v*`, because by default only the default branch may deploy.
 
 To check a release by hand, run `releng/release/check.sh`. It describes its arguments.
+
+## The package on npm
+
+After a release that changes `web/client`, start *Actions > Publish to npm > Run workflow* on `master` with *publish* ticked. It
+publishes `emfstore-web-client` at the version of the release, and refuses if the package has changed since. So do it before
+the next version is set. Without *publish* it is a rehearsal. A version on npm is permanent: it can't be replaced, and its
+number can't be used again.
 
 ## The p2 site
 

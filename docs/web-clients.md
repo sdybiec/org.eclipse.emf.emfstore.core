@@ -5,8 +5,8 @@ projects, users and rights as desktop clients, and what it commits is a version 
 each commit; edits aren't kept when the page is closed.
 
 There are two parts: an interface on the server that is off by default, and a TypeScript package, `web/client`, that keeps a
-project as a live model of [Sapwood](https://github.com/sdybiec/sapwood), an implementation of EMF for browsers. The package
-isn't published to npm.
+project as a live model of [Sapwood](https://github.com/sdybiec/sapwood), an implementation of EMF for browsers. It will
+be on npm as `emfstore-web-client`.
 
 ## Turning it on
 
@@ -204,6 +204,8 @@ cd web/client
 npm ci
 npm run check && npm test
 ```
+
+`npm run stage` builds the package as npm gets it, and checks that a program can install and use it.
 
 `WebClientTest` in the server's tests runs the package against a server: a desktop client and the package edit the same project
 at random, and after each round both copies must have the same checksum. It is skipped without `npm ci`.
