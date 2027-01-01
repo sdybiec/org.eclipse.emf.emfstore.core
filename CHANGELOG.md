@@ -1,5 +1,12 @@
 # Change log
 
+## Unreleased
+
+### Changed
+
+- A web client's commit that is refused because too many others commit gets status 423, as when its turn doesn't come in time. It
+  was 503, which now only says that the server is in maintenance or stopping, so that a program can tell its user which it is.
+
 ## 2.16.1 (2027-01-01)
 
 ### Fixed
