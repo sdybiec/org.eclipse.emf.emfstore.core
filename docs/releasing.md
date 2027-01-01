@@ -28,9 +28,12 @@ needs a token:
 1. Create an account on [npmjs.com](https://www.npmjs.com/) with two-factor authentication.
 2. Under *Access Tokens*, create a granular token that expires within days, may read and write all packages, and has
    *Bypass two-factor authentication* ticked. Save it in the GitHub repository as the Actions secret `NPM_TOKEN`.
-3. Publish the first version, as described [below](#the-package-on-npm).
-4. On npm, open the package's *Settings > Trusted Publisher* and add GitHub Actions with the repository's owner and name and
-   the workflow `npm.yml`. Then delete the secret `NPM_TOKEN` and revoke the token.
+3. Publish the first version, as described [below](#the-package-on-npm). npm plans to end direct publishing with such tokens
+   on February 28, 2027.
+4. Delete the secret `NPM_TOKEN` and revoke the token.
+5. Shortly before publishing the second version, open the package's *Settings > Trusted Publisher* on npm. Add GitHub Actions
+   with the repository's owner and name and the workflow `npm.yml`, and allow it to run `npm publish`. npm drops this setting
+   if nothing is published with it within two days.
 
 ## Each release
 
