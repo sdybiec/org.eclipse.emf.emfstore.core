@@ -1080,10 +1080,16 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 		final List<ReferenceOperation> referenceOperationsForDelete = new ArrayList<ReferenceOperation>();
 		final List<AbstractOperation> newOperations = operations.subList(0, operations.size());
 		final List<AbstractOperation> l = new ArrayList<AbstractOperation>();
+		// the delete comes after everything that stays in the list, and takes its reference operations with it
+		final LaterChanges laterChanges = new LaterChanges();
 
 		for (int i = newOperations.size() - 1; i >= 0; i--) {
 			final AbstractOperation operation = newOperations.get(i);
 			if (belongsToDelete(operation, allDeletedElementsIds)) {
+				if (laterChanges.affect(Collections.singleton(operation))) {
+					laterChanges.add(operation);
+					continue;
+				}
 				referenceOperationsForDelete.add(0, (ReferenceOperation) operation);
 				l.add(operation);
 				continue;
@@ -1098,7 +1104,9 @@ public class OperationRecorder implements ESCommandObserver, ESCommitObserver, E
 						break;
 					}
 				}
-				if (!doesNotBelongToDelete) {
+				if (doesNotBelongToDelete || laterChanges.affect(compositeOperation.getSubOperations())) {
+					laterChanges.add(compositeOperation);
+				} else {
 					referenceOperationsForDelete.addAll(0,
 						(Collection<? extends ReferenceOperation>) compositeOperation.getSubOperations());
 					compositeOperationsToDelete.add(compositeOperation);

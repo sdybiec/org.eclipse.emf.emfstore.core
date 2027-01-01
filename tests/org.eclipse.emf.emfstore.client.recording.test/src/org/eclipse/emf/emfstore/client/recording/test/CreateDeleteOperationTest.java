@@ -19,6 +19,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -1703,5 +1704,103 @@ public class CreateDeleteOperationTest extends ESTest {
 		// A+B(C)
 		assertSame(testElementA, projectSpaceOriginal.getProject().getModelElements().get(0));
 		assertSame(testElementB, projectSpaceOriginal.getProject().getModelElements().get(1));
+	}
+
+	/** The element that a deleted one referred to is linked with another one, in the same command. */
+	@Test
+	public void linkAfterDeleteInOneCommand() {
+		final TestElement[] elements = createLinkedElements();
+		assertRecordedLikeDone(new Runnable() {
+			public void run() {
+				EcoreUtil.delete(elements[0], true);
+				elements[2].getNonContained_1ToN().add(elements[1]);
+			}
+		});
+		assertSame(elements[2], elements[1].getNonContained_NTo1());
+	}
+
+	/** As before, but set from the other end. */
+	@Test
+	public void setLinkAfterDeleteInOneCommand() {
+		final TestElement[] elements = createLinkedElements();
+		assertRecordedLikeDone(new Runnable() {
+			public void run() {
+				EcoreUtil.delete(elements[0], true);
+				elements[1].setNonContained_NTo1(elements[2]);
+			}
+		});
+		assertSame(elements[2], elements[1].getNonContained_NTo1());
+	}
+
+	/** The list that the deleted element is removed from gets other elements, whose places depend on the removal. */
+	@Test
+	public void changeListAfterDeleteInOneCommand() {
+		final TestElement[] elements = createLinkedElements();
+		assertRecordedLikeDone(new Runnable() {
+			public void run() {
+				EcoreUtil.delete(elements[0], true);
+				elements[1].getNonContained_NToM().add(0, elements[3]);
+			}
+		});
+		assertEquals(2, elements[1].getNonContained_NToM().size());
+	}
+
+	/** What doesn't touch the removed references leaves them in the delete, where conflicts with it are looked for. */
+	@Test
+	public void unrelatedLinkAfterDeleteInOneCommand() {
+		final TestElement[] elements = createLinkedElements();
+		assertRecordedLikeDone(new Runnable() {
+			public void run() {
+				EcoreUtil.delete(elements[0], true);
+				elements[3].getNonContained_1ToN().add(elements[2]);
+			}
+		});
+		final List<AbstractOperation> operations = forceGetOperations();
+		assertEquals(2, operations.size());
+		assertEquals(4, ((CreateDeleteOperation) operations.get(1)).getSubOperations().size());
+	}
+
+	/** Returns an element that refers to the second one in two ways, the second, and two others. */
+	private TestElement[] createLinkedElements() {
+		final TestElement[] elements = new TestElement[4];
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() throws Exception {
+				for (int i = 0; i < elements.length; i++) {
+					elements[i] = Create.testElement();
+					elements[i].setName(TEST_ELEMENT + i);
+					getProject().addModelElement(elements[i]);
+				}
+				elements[0].getNonContained_1ToN().add(elements[1]);
+				elements[1].getNonContained_NToM().add(elements[0]);
+				elements[1].getNonContained_NToM().add(elements[2]);
+				return null;
+			}
+		});
+		clearOperations();
+		return elements;
+	}
+
+	/** Runs a change in one command, and expects the same from applying what was recorded, and the reverse of that. */
+	private void assertRecordedLikeDone(final Runnable change) {
+		final Project before = ModelUtil.clone(getProject());
+		final Project replayed = ModelUtil.clone(getProject());
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() throws Exception {
+				change.run();
+				return null;
+			}
+		});
+		final List<AbstractOperation> operations = new ArrayList<AbstractOperation>();
+		for (final AbstractOperation operation : forceGetOperations()) {
+			operations.add(ModelUtil.clone(operation));
+		}
+		for (final AbstractOperation operation : operations) {
+			operation.apply(replayed);
+		}
+		assertTrue(ModelUtil.areEqual(getProject(), replayed));
+		for (int i = operations.size() - 1; i >= 0; i--) {
+			operations.get(i).reverse().apply(replayed);
+		}
+		assertTrue(ModelUtil.areEqual(before, replayed));
 	}
 }

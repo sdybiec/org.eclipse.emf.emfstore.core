@@ -6,6 +6,9 @@
 
 - A client whose session has ended always learns it, and signs in again. The server refused such a call before all of it had
   arrived, and the client could then see a lost connection instead, mostly on Windows.
+- A command that deletes an element and then links an element that it referred to with another one is recorded in that order.
+  The deletion took the removal of the old link with it, behind the new one, so the server and other clients lost the new link,
+  and the client's next commit or update was refused for a wrong checksum.
 
 ## 2.15.0 (2027-01-01)
 
