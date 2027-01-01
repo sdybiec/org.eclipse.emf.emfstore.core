@@ -33,21 +33,26 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.zip.GZIPOutputStream;
+import java.util.concurrent.Semaphore;
 
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.emfstore.internal.admin.Json;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
+import org.eclipse.emf.emfstore.internal.server.accesscontrol.AccessControl;
 import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpEndpoint;
 import org.eclipse.emf.emfstore.internal.server.connection.http.HttpWebServer;
 import org.eclipse.emf.emfstore.internal.server.connection.http.ProjectEvents;
+import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.LeaseSubInterfaceImpl;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidVersionSpecException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
+import org.eclipse.emf.emfstore.internal.server.lease.ProjectLease;
+import org.eclipse.emf.emfstore.internal.server.lease.ProjectLeaseManager;
 import org.eclipse.emf.emfstore.internal.server.merge.SlotConflict;
 import org.eclipse.emf.emfstore.internal.server.model.AuthenticationInformation;
 import org.eclipse.emf.emfstore.internal.server.model.ClientVersionInfo;
@@ -98,20 +103,23 @@ public final class WebServer {
 	private static final int MAX_THREADS = 50;
 	private static final int MAX_BODY = 64 * 1024;
 	private static final int MAX_COMMIT = 32 * 1024 * 1024;
-	/** How many commits may wait for others. The rest of the threads is for everything else. */
-	private static final int MAX_WAITING = MAX_THREADS / 2;
-	private static final long MAX_WAIT_MS = 30000;
-	/** How often a commit is merged again because desktop clients were faster. */
+	/** How many commits may run or wait for others. The rest of the threads is for everything else. */
+	private static final int MAX_COMMITS = MAX_THREADS / 2;
+	/** How often a commit is merged again because its lease ran out and others were faster. */
 	private static final int MAX_ATTEMPTS = 10;
 
 	private final HttpEndpoint emfStore;
 	private final List<String> origins;
-	private final CommitQueue commits = new CommitQueue(MAX_WAITING, MAX_WAIT_MS);
+	private final AccessControl accessControl;
+	private final ProjectLeaseManager leases;
+	private final Semaphore commits = new Semaphore(MAX_COMMITS);
 	private Server server;
 	private int port;
 
-	private WebServer(HttpEndpoint emfStore) {
+	private WebServer(HttpEndpoint emfStore, AccessControl accessControl, ProjectLeaseManager leases) {
 		this.emfStore = emfStore;
+		this.accessControl = accessControl;
+		this.leases = leases;
 		origins = Arrays.stream(ServerConfiguration.getAdminSetting(ServerConfiguration.WEB_ORIGINS, "").split(",")) //$NON-NLS-1$ //$NON-NLS-2$
 			.map(String::trim).filter(origin -> !origin.isEmpty()).toList();
 	}
@@ -120,14 +128,16 @@ public final class WebServer {
 	 * Starts the interface if its port is set.
 	 *
 	 * @param emfStore the server's methods
+	 * @param accessControl who may do what
+	 * @param leases the leases of the projects
 	 * @return the interface, or <code>null</code> if it doesn't run
 	 */
-	public static WebServer start(HttpEndpoint emfStore) {
+	public static WebServer start(HttpEndpoint emfStore, AccessControl accessControl, ProjectLeaseManager leases) {
 		final String configured = ServerConfiguration.getAdminSetting(ServerConfiguration.WEB_PORT, null);
 		if (configured == null) {
 			return null;
 		}
-		final WebServer result = new WebServer(emfStore);
+		final WebServer result = new WebServer(emfStore, accessControl, leases);
 		// BEGIN SUPRESS CATCH EXCEPTION
 		try {
 			result.start(Integer.parseInt(configured));
@@ -521,24 +531,33 @@ public final class WebServer {
 		final WebCommit commit = new WebCommit(request);
 		final PrimaryVersionSpec base = Versions.createPRIMARY(commit.getVersion());
 		base.setProjectStateChecksum(commit.getChecksum());
-		// who may not read the project, or asks for one that isn't there, doesn't get into the queue
+		// who may not commit, or asks for a project that isn't there, doesn't get into the line
 		getHead(session, projectId);
+		accessControl.getAuthorizationService().checkWriteAccess(session.toAPI(), projectId.toAPI(), null);
+		if (!commits.tryAcquire()) {
+			throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "Too many others commit. Try again."); //$NON-NLS-1$
+		}
 		final Set<String> overwritten;
-		try (CommitQueue.Turn turn = commits.enter(projectId.getId())) {
-			if (turn == null) {
-				throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "Too many others commit. Try again."); //$NON-NLS-1$
+		try {
+			final ProjectLease lease = leases.acquireForThread(projectId.getId(), session.getId(),
+				LeaseSubInterfaceImpl.getCommitWaitMs());
+			try {
+				overwritten = store(session, projectId, request, commit, base);
+			} finally {
+				leases.release(projectId.getId(), session.getId(), lease.getToken());
 			}
-			overwritten = store(session, projectId, request, commit, base);
 		} catch (final InterruptedException ex) {
 			Thread.currentThread().interrupt();
 			throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "The server stops. Try again later."); //$NON-NLS-1$
+		} finally {
+			commits.release();
 		}
 		return answer(session, projectId, base, commit.getSentIds(), overwritten);
 	}
 
 	/*
-	 * No lease is taken between the merge and the commit: a user's programs share a session, so it could end the one that
-	 * the desktop client of the same user holds. When a desktop client commits in between, the merge is done again.
+	 * Merges the edits with the newest version and stores the result. Nobody else commits meanwhile, unless this takes longer
+	 * than the lease lasts. Then the merge is done again.
 	 */
 	private Set<String> store(SessionId session, ProjectId projectId, Map<String, Object> request, WebCommit commit,
 		PrimaryVersionSpec base) throws Exception {

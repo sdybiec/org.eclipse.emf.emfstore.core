@@ -91,7 +91,7 @@ const { change, overwritten } = await project.commit("Added the second edition")
 `emfstore.web.merge.order` on the server sets what happens when two users reorder the same list. It has the same values as the
 [setting of desktop clients](settings.md), `emfstore.merge.order`, and should be set to the same.
 
-**Commits to a project wait for each other**, in the order in which they come, for 30 seconds at most. Each one takes time that grows
+**Commits to a project wait for each other**, and for desktop clients that sync, in the order in which they come. Each one takes time that grows
 with the whole project, not only with the edits. So with many users, commit what was edited together in one commit. Edits
 made during a commit keep others' changes out of the copy until a later commit. A program whose user never rests can keep new input
 to itself during a commit, and put it into the model after that.
@@ -274,7 +274,7 @@ that the client named, as it is now.
 | 410 | The server can't say what changed since that version, because its history was trimmed or it was restored from a backup. Load the model again. |
 | 413 | The commit is larger than 32 MB. |
 | 422 | The edits were made with another version of the model than the project has now. |
-| 423 | Another user's desktop client is syncing and holds the project. Try again. |
+| 423 | The commit's turn didn't come within `emfstore.lease.commitWait`, because others commit or sync. Try again. |
 | 503 | The server is in maintenance; the error has the operator's message. Or too many others commit. Try again later. |
 
 Errors have the form `{"error": "..."}`.

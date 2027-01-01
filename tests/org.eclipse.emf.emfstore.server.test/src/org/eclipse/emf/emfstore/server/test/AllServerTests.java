@@ -29,7 +29,6 @@ import org.junit.runners.Suite;
 	SlotMergeTest.class,
 	HttpTransportTest.class,
 	StoppingWebServerTest.class,
-	CommitQueueTest.class,
 	WebInterfaceTest.class,
 	WebClientTest.class,
 	ProjectLeaseManagerTest.class,

@@ -63,7 +63,7 @@ public class LeaseSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	/**
 	 * @return how long a commit made without a lease waits in line for the project
 	 */
-	public long getCommitWaitMs() {
+	public static long getCommitWaitMs() {
 		return configuredMs(ServerConfiguration.LEASE_COMMIT_WAIT, ServerConfiguration.LEASE_COMMIT_WAIT_DEFAULT);
 	}
 

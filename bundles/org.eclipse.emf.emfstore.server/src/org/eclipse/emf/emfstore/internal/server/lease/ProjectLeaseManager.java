@@ -90,10 +90,34 @@ public final class ProjectLeaseManager {
 	 */
 	public ProjectLease acquire(String projectId, String sessionId, long maxWaitMs)
 		throws ESLockTimeoutException, InterruptedException {
+		return acquire(projectId, sessionId, maxWaitMs, null);
+	}
+
+	/**
+	 * Waits in the same line for a lease that only the calling thread uses, for work that the server does for a client.
+	 * It doesn't end a lease that the session already holds, because a user's programs can share a session: it waits
+	 * for that one too. {@link #holds(String, String)} doesn't tell about it. The thread has to
+	 * {@link #release(String, String, String) release} it.
+	 *
+	 * @param projectId the project
+	 * @param sessionId the session that the work is for
+	 * @param maxWaitMs how long to wait at most
+	 * @return the lease
+	 * @throws ESLockTimeoutException if the lease is not granted in time
+	 * @throws InterruptedException if the waiting thread is interrupted
+	 */
+	public ProjectLease acquireForThread(String projectId, String sessionId, long maxWaitMs)
+		throws ESLockTimeoutException, InterruptedException {
+		return acquire(projectId, sessionId, maxWaitMs, Thread.currentThread());
+	}
+
+	private ProjectLease acquire(String projectId, String sessionId, long maxWaitMs, Thread worker)
+		throws ESLockTimeoutException, InterruptedException {
 		lock.lock();
 		try {
 			final ProjectState state = state(projectId);
-			if (state.held != null && state.held.session.equals(sessionId)) {
+			if (worker == null && state.held != null && state.held.worker == null
+				&& state.held.session.equals(sessionId)) {
 				end(state);
 			}
 			final Object ticket = new Object();
@@ -106,7 +130,7 @@ public final class ProjectLeaseManager {
 					if (state.held == null && state.waiters.peekFirst() == ticket) {
 						state.waiters.removeFirst();
 						granted = true;
-						return grant(state, sessionId);
+						return grant(state, sessionId, worker);
 					}
 					final long now = now();
 					final long left = deadline - now;
@@ -232,14 +256,28 @@ public final class ProjectLeaseManager {
 				return false;
 			}
 			endIfExpired(state);
-			return state.held != null && state.held.session.equals(sessionId);
+			return state.held != null && state.held.worker == null && state.held.session.equals(sessionId);
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	private boolean isHeldByThisThread(String projectId) {
+		lock.lock();
+		try {
+			final ProjectState state = projects.get(projectId);
+			if (state == null) {
+				return false;
+			}
+			endIfExpired(state);
+			return state.held != null && state.held.worker == Thread.currentThread();
 		} finally {
 			lock.unlock();
 		}
 	}
 
 	/**
-	 * Runs work under the project's lease: the session's own lease if it holds one, otherwise a lease taken
+	 * Runs work under the project's lease: the session's or the thread's own if it holds one, otherwise a lease taken
 	 * for the length of the work. This keeps a plain commit from slipping in between another client's
 	 * update and commit.
 	 *
@@ -253,7 +291,7 @@ public final class ProjectLeaseManager {
 	 */
 	public <T> T runUnderLease(String projectId, String sessionId, long maxWaitMs, Callable<T> work)
 		throws ESException {
-		if (holds(projectId, sessionId)) {
+		if (holds(projectId, sessionId) || isHeldByThisThread(projectId)) {
 			return call(work);
 		}
 		final ProjectLease lease;
@@ -306,10 +344,10 @@ public final class ProjectLeaseManager {
 			"The project's lease has ended: it ran out, its session ended or the server restarted."); //$NON-NLS-1$
 	}
 
-	private ProjectLease grant(ProjectState state, String sessionId) {
+	private ProjectLease grant(ProjectState state, String sessionId, Thread worker) {
 		state.fence++;
 		final String token = UUID.randomUUID().toString();
-		state.held = new Held(token, sessionId, now() + durationMs);
+		state.held = new Held(token, sessionId, now() + durationMs, worker);
 		issued.put(token, sessionId);
 		return new ProjectLease(token, state.fence, durationMs);
 	}
@@ -415,12 +453,14 @@ public final class ProjectLeaseManager {
 	private static final class Held {
 		private final String token;
 		private final String session;
+		private final Thread worker;
 		private long expiresAt;
 
-		Held(String token, String session, long expiresAt) {
+		Held(String token, String session, long expiresAt, Thread worker) {
 			this.token = token;
 			this.session = session;
 			this.expiresAt = expiresAt;
+			this.worker = worker;
 		}
 	}
 

@@ -283,8 +283,8 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		sanityCheckObjects(sessionId, projectId);
 		// waits in line behind a client that holds the project's lease between its update and commit
 		final LeaseSubInterfaceImpl lease = getSubInterface(LeaseSubInterfaceImpl.class);
-		return lease.getLeases().runUnderLease(projectId.getId(), sessionId.getId(), lease.getCommitWaitMs(),
-			new Callable<PrimaryVersionSpec>() {
+		return lease.getLeases().runUnderLease(projectId.getId(), sessionId.getId(),
+			LeaseSubInterfaceImpl.getCommitWaitMs(), new Callable<PrimaryVersionSpec>() {
 				public PrimaryVersionSpec call() throws ESException {
 					return doCreateVersion(sessionId, projectId, baseVersionSpec, changePackage, targetBranch,
 						sourceVersion, logMessage);

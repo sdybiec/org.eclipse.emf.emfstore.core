@@ -274,6 +274,39 @@ public class ProjectLeaseManagerTest {
 		assertFalse(leases.holds(PROJECT, BOB));
 	}
 
+	/** The server's own work for a session waits like everybody else, even for the client with the same session. */
+	@Test
+	public void workOfTheServerWaitsInTheSameLine() throws Exception {
+		final ProjectLeaseManager leases = new ProjectLeaseManager(LONG);
+		final ProjectLease client = leases.acquire(PROJECT, ALICE, 0);
+		try {
+			leases.acquireForThread(PROJECT, ALICE, 20);
+			fail("the client of the same session holds the project"); //$NON-NLS-1$
+		} catch (final ESLockTimeoutException expected) {
+			leases.check(PROJECT, ALICE, client.getToken());
+		}
+		leases.release(PROJECT, ALICE, client.getToken());
+
+		final ProjectLease work = leases.acquireForThread(PROJECT, ALICE, 0);
+		assertFalse("maintenance doesn't take it for a client's sync", leases.holds(PROJECT, ALICE)); //$NON-NLS-1$
+		assertEquals("ran", leases.runUnderLease(PROJECT, ALICE, 0, () -> "ran")); //$NON-NLS-1$ //$NON-NLS-2$
+		// neither the same session nor another one gets in between, and both get their turn
+		final Future<ProjectLease> same = acquireLater(leases, ALICE, LONG);
+		while (leases.getWaitingCount() < 1) {
+			Thread.sleep(1);
+		}
+		final Future<ProjectLease> other = acquireLater(leases, BOB, LONG);
+		while (leases.getWaitingCount() < 2) {
+			Thread.sleep(1);
+		}
+		leases.check(PROJECT, ALICE, work.getToken());
+		assertFalse(same.isDone());
+		leases.release(PROJECT, ALICE, work.getToken());
+		leases.release(PROJECT, ALICE, same.get().getToken());
+		leases.release(PROJECT, BOB, other.get().getToken());
+		assertEquals(0, leases.getWaitingCount());
+	}
+
 	@Test
 	public void leaseRoundTripsOverTheWire() {
 		final ProjectLease lease = new ProjectLease("t-1", 7, 30000); //$NON-NLS-1$
