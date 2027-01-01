@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { create, type EList, type EObject } from "@emf-sapwood/core";
+import { create, type EList, type EObject, type EPackage, ResourceSet } from "@emf-sapwood/core";
+import { loadXmi } from "@emf-sapwood/xmi";
 import { EmfStoreClient, ServerError, UnknownModelError, type Change } from "../src/index.ts";
 import type { ElementState, ModelState } from "../src/protocol.ts";
 
@@ -76,6 +77,40 @@ test("elements that stay are the same objects, and keep their ids when they move
   assert.equal(b.eGet("prequel"), project.element("c"));
   assert.equal(project.resource.getID(a), "a");
   assert.equal(project.resource.getEObject("a"), a);
+});
+
+test("values of a model's own data type are equal if their text is", async () => {
+  const ns = "http://example.com/points";
+  const ecore = ECORE.replaceAll(NS, ns).replace("</ecore:EPackage>", `
+    <eClassifiers xsi:type="ecore:EDataType" name="Point"/>
+    <eClassifiers xsi:type="ecore:EClass" name="Path">
+      <eStructuralFeatures xsi:type="ecore:EAttribute" name="start" eType="#//Point"/>
+      <eStructuralFeatures xsi:type="ecore:EAttribute" name="points" upperBound="-1" eType="#//Point"/>
+    </eClassifiers></ecore:EPackage>`);
+  const set = new ResourceSet();
+  const resource = set.createResource("points.ecore");
+  loadXmi(resource, ecore);
+  const types = resource.contents.get(0) as EPackage;
+  interface Point { x: number }
+  (types.eGet("eFactoryInstance") as { setConversion(type: unknown, conversion: unknown): void }).setConversion(
+    types.getEClassifier("Point"),
+    { createFromString: (text: string): Point => ({ x: Number(text) }), convertToString: (value: Point) => String(value.x) },
+  );
+  const path = (version: number, start: string, points: string[]): ModelState => ({
+    ...state(version, [{ id: "p", class: `${ns}#//Path`, values: { start, points }, root: true }]),
+    packages: [ns],
+  });
+  const answers: Record<string, unknown> = { model: path(1, "1", ["1", "2", "3"]), metamodel: [{ nsURI: ns, ecore }] };
+  const project = await serve(answers).client.open("p", { packages: [types] });
+  const element = project.element("p") as EObject;
+  const points = () => (element.eGet("points") as EList<Point>).toArray();
+  const [, two, three] = points();
+  assert.deepEqual(points(), [{ x: 1 }, { x: 2 }, { x: 3 }]);
+  answers["changes"] = path(2, "4", ["3", "2"]);
+  assert.equal((await project.refresh())?.reloaded, false);
+  assert.deepEqual(element.eGet("start"), { x: 4 });
+  assert.deepEqual(points(), [{ x: 3 }, { x: 2 }]);
+  assert.ok(points()[0] === three && points()[1] === two, "what stays is the same object");
 });
 
 test("two elements can swap which one contains the other", async () => {

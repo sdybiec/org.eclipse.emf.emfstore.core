@@ -8,6 +8,7 @@ import {
   EStructuralFeature,
   generateUUID,
   isFeatureMapEntry,
+  type EFactory,
   type EList,
   type EObject,
   type Resource,
@@ -248,10 +249,10 @@ export class Copy {
           const converted = this.#convert(member, each);
           return member === feature ? converted : createFeatureMapEntry(member, converted);
         });
-        changed = setList(element.eGet(feature) as EList<unknown>, wanted) || changed;
+        changed = setList(element.eGet(feature) as EList<unknown>, wanted, feature) || changed;
       } else {
         const wanted = this.#convert(feature, value as Value);
-        if (!element.eIsSet(feature) || !same(element.eGet(feature), wanted)) {
+        if (!element.eIsSet(feature) || !same(element.eGet(feature), wanted, feature)) {
           element.eSet(feature, wanted);
           changed = true;
         }
@@ -316,23 +317,28 @@ function remove(element: EObject): void {
   }
 }
 
-function same(one: unknown, other: unknown): boolean {
+/** Whether two values are equal. Those of a model's own data types can be any objects, and are equal if their text is. */
+function same(one: unknown, other: unknown, feature: EStructuralFeature): boolean {
   if (Object.is(one, other)) {
     return true;
   }
   if (isFeatureMapEntry(one) && isFeatureMapEntry(other)) {
-    return one.eStructuralFeature === other.eStructuralFeature && same(one.value, other.value);
+    return one.eStructuralFeature === other.eStructuralFeature && same(one.value, other.value, one.eStructuralFeature);
   }
   if (isProxy(one) && isProxy(other)) {
     return String(one.eProxyURI()) === String(other.eProxyURI()) && one.eClass() === other.eClass();
   }
-  if (one instanceof Date && other instanceof Date) {
-    return one.getTime() === other.getTime();
-  }
-  if (one instanceof Uint8Array && other instanceof Uint8Array) {
-    return one.length === other.length && one.every((each, index) => each === other[index]);
-  }
-  return false;
+  const type = feature.eType;
+  return type instanceof EDataType && isObject(one) && isObject(other) && textOf(type, one) === textOf(type, other);
+}
+
+function textOf(type: EDataType, value: object): string | object | null {
+  const factory = type.ePackage?.eGet("eFactoryInstance") as EFactory | null | undefined;
+  return factory?.convertToString(type, value) ?? value;
+}
+
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
 }
 
 function isProxy(value: unknown): value is EObject {
@@ -343,15 +349,15 @@ function isProxy(value: unknown): value is EObject {
  * Makes a list equal to the wanted one. What stays is moved, never taken out and put back, because an element that is
  * taken out loses its id in the resource, and so does all it contains.
  */
-function setList(list: EList<unknown>, wanted: readonly unknown[]): boolean {
+function setList(list: EList<unknown>, wanted: readonly unknown[], feature: EStructuralFeature): boolean {
   let start = 0;
-  while (start < list.size && start < wanted.length && same(list.get(start), wanted[start])) {
+  while (start < list.size && start < wanted.length && same(list.get(start), wanted[start], feature)) {
     start++;
   }
   if (start === list.size && start === wanted.length) {
     return false;
   }
-  removeSurplus(list, wanted, start);
+  removeSurplus(list, wanted, start, feature);
   if (list.size === start) {
     list.addAll(wanted.slice(start));
     return true;
@@ -359,7 +365,7 @@ function setList(list: EList<unknown>, wanted: readonly unknown[]): boolean {
   for (let index = start; index < wanted.length; index++) {
     const value = wanted[index];
     let position = index;
-    while (position < list.size && !same(list.get(position), value)) {
+    while (position < list.size && !same(list.get(position), value, feature)) {
       position++;
     }
     if (position === list.size) {
@@ -375,10 +381,12 @@ function setList(list: EList<unknown>, wanted: readonly unknown[]): boolean {
 }
 
 /** Removes what isn't wanted, or not that often. */
-function removeSurplus(list: EList<unknown>, wanted: readonly unknown[], start: number): void {
+function removeSurplus(list: EList<unknown>, wanted: readonly unknown[], start: number, feature: EStructuralFeature): void {
   const counts = new Map<unknown, Map<unknown, number>>();
   const split = (each: unknown): [unknown, unknown] =>
-    isFeatureMapEntry(each) ? [each.eStructuralFeature, each.value] : [null, each];
+    isFeatureMapEntry(each) ? [each.eStructuralFeature, key(each.value, each.eStructuralFeature)] : [null, key(each, feature)];
+  const key = (value: unknown, { eType }: EStructuralFeature): unknown =>
+    eType instanceof EDataType && isObject(value) ? textOf(eType, value) : value;
   for (const each of wanted.slice(start)) {
     const [feature, value] = split(each);
     const ofFeature = counts.get(feature) ?? new Map<unknown, number>();

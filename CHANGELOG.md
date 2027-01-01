@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- The web client opens projects whose models have data types of their own with objects as values. It failed with "The references
+  of the changed elements contradict each other", because it compared such values as objects and never found two of them equal.
+  They are now equal if their text is.
 - Commits of web clients wait in the same line as the syncs of desktop clients. Each one merges with the whole project and started
   again when another one was faster, so with several clients that commit often most of that work was lost, and some got status
   503. In a large project, it could take over a minute until six busy clients had each other's edits. Now each commit is merged
