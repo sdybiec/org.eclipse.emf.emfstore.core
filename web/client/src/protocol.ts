@@ -78,6 +78,8 @@ export interface MergeRequest extends Edits {
   readonly version: number;
   readonly checksum: string;
   readonly committed?: Edits;
+  /** A commit without an answer. If the server stored it, its edits count as committed. */
+  readonly unanswered?: CommitRequest;
   /** Whether to answer with the conflicts alone if there are any. */
   readonly ask?: boolean;
   /** The ids of the elements where others win. The edits win everywhere else. */

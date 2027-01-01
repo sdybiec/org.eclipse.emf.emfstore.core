@@ -580,6 +580,61 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		return project;
 	}
 
+	/** A client can ask for a merge when it doesn't know whether its last commit was stored. */
+	@Test
+	public void aMergeKnowsACommitWithoutAnAnswer() throws Exception {
+		final ESLocalProject project = share("unanswered");
+		final TestElement one = Create.testElement("one");
+		Add.toProject(project, one);
+		project.commit(new NullProgressMonitor());
+		final String id = project.getModelElementId(one).getId();
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> edits = edits("commit-0000000001", getObject(path + "model"),
+			List.of(element(id, true, Map.of("name", "web"))), List.of());
+		final Map<String, Object> request = new LinkedHashMap<String, Object>(edits);
+		request.remove("id");
+		request.put("unanswered", edits);
+		request.put("ask", Boolean.TRUE);
+		// it wasn't stored, and isn't now
+		assertEquals("web", values(edited(merge(path, request)), id).get("name"));
+		assertEquals(1L, version(getObject(path + "version")));
+		commit(path, edits);
+		project(project);
+		RunESCommand.run(new Callable<Void>() {
+			public Void call() {
+				one.setName("desktop");
+				return null;
+			}
+		});
+		project.commit(new NullProgressMonitor());
+		// it was stored, so that somebody changed the name after the client, and not at the same time
+		final Map<String, Object> answer = merge(path, request);
+		assertEquals(List.of(), answer.get("conflicts"));
+		assertEquals(List.of(), elements(edited(answer)));
+		assertEquals("desktop", values(state(answer), id).get("name"));
+	}
+
+	/** Edits made with another version of the model are told apart from wrong ones, because nothing is wrong with them. */
+	@Test
+	public void editsOfAnotherModelAreRefused() throws Exception {
+		final ESLocalProject project = share("upgraded");
+		final TestElement one = Create.testElement("one");
+		Add.toProject(project, one);
+		project.commit(new NullProgressMonitor());
+		final String id = project.getModelElementId(one).getId();
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		for (final String each : List.of(id, "_new")) {
+			final Map<String, Object> old = element(each, true, Map.of("name", "web"));
+			old.put("class", TEST_ELEMENT.replace("#//", "/0#//"));
+			final Map<String, Object> edits = edits("commit-0000000001", model, List.of(old), List.of());
+			assertEquals(422, post(path + "commits", edits).statusCode());
+			assertEquals(422, post(path + "merges", edits).statusCode());
+		}
+	}
+
 	/** Reading isn't enough for a commit. */
 	@Test
 	public void onlyWritersCommit() throws Exception {

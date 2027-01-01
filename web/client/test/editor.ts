@@ -7,6 +7,8 @@
 //   merge               gets the newest version and keeps the edits
 //   revert SEED COUNT   keeps the edits, makes more, and goes back to those it kept, and then on to no edits and back
 //   refresh             gets the newest version
+//   reopen SEED COUNT   saves the edits, makes more, and ends like a crash; then it opens the stored copy without a
+//                       connection and logs in again
 // After each, it writes the copy as XMI if it has no edits, and says so.
 import { createInterface } from "node:readline";
 import { writeFile } from "node:fs/promises";
@@ -14,13 +16,20 @@ import { join } from "node:path";
 import { saveXmi } from "@emf-sapwood/xmi";
 import { EmfStoreClient, type KeptEdits } from "../src/index.ts";
 import { contentsOf } from "./contents.ts";
+import { JsonStorage } from "./json-storage.ts";
 import { edit, randomOf } from "./random-edits.ts";
 
 const [url = "", projectId = "", folder = ""] = process.argv.slice(2);
 let losing = false;
-const client = new EmfStoreClient({
+let isOnline = true;
+let storage = new JsonStorage();
+const newClient = (): EmfStoreClient => new EmfStoreClient({
   url,
+  storage,
   fetch: async (input, init) => {
+    if (!isOnline) {
+      throw new TypeError("no connection");
+    }
     const answer = await fetch(input, init);
     if (losing) {
       losing = false;
@@ -30,8 +39,11 @@ const client = new EmfStoreClient({
     return answer;
   },
 });
-await client.logIn(process.env["EMFSTORE_USER"] ?? "", process.env["EMFSTORE_PASSWORD"] ?? "");
-const project = await client.open(projectId, { revertible: true });
+const logIn = (client: EmfStoreClient): Promise<string> =>
+  client.logIn(process.env["EMFSTORE_USER"] ?? "", process.env["EMFSTORE_PASSWORD"] ?? "");
+let client = newClient();
+const user = await logIn(client);
+let project = await client.open(projectId);
 const problems: string[] = [];
 
 function makeEdits(seed: number, count: number): void {
@@ -55,6 +67,41 @@ function compare(before: string, what: string): void {
     const added = now.filter((each) => !old.includes(each));
     problems.push(`${what} gave another model: ${missing.slice(0, 3).join(" ")} became ${added.slice(0, 3).join(" ")}`);
   }
+}
+
+/** The edits in an order that doesn't depend on when they were made. */
+function editsOf(): string {
+  const { elements, deleted } = project.keptEdits();
+  const sorted = elements.map((each) => {
+    // a list whose elements were all deleted is set at first, and isn't after it was stored
+    const isEmpty = (value: unknown): boolean => Array.isArray(value) && value.length === 0;
+    const values = Object.entries(each.values).filter(([, value]) => !isEmpty(value)).sort();
+    const empty = Object.entries(each.values).filter(([, value]) => isEmpty(value)).map(([name]) => name);
+    return JSON.stringify([each.id, each.root, each.isNew, values, [...empty, ...(each.unset ?? [])].sort()]);
+  });
+  return [...sorted.sort(), ...[...deleted].sort()].join("\n");
+}
+
+async function reopen(seed: number, count: number): Promise<void> {
+  await project.save();
+  const before = contentsOf(project);
+  const edits = editsOf();
+  const { version, hasEdits } = project;
+  makeEdits(seed, count);
+  storage = storage.afterCrash();
+  isOnline = false;
+  client = newClient();
+  client.workAs(user);
+  project = await client.open(projectId);
+  compare(before, "opening the stored copy");
+  if (project.version !== version || (editsOf() !== edits)) {
+    problems.push(`the edits of version ${version} became those of ${project.version}:\n${edits}\n---\n${editsOf()}`);
+  }
+  if (project.hasEdits && !hasEdits) {
+    problems.push("the stored copy has edits");
+  }
+  isOnline = true;
+  await logIn(client);
 }
 
 async function run(command: string, seed: number, count: number): Promise<void> {
@@ -115,6 +162,9 @@ async function run(command: string, seed: number, count: number): Promise<void> 
       }
       break;
     }
+    case "reopen":
+      await reopen(seed, count);
+      break;
     case "discard":
       check(await project.discard());
       break;

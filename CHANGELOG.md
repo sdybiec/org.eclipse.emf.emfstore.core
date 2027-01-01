@@ -1,5 +1,21 @@
 # Change log
 
+## 2.16.0 (unreleased)
+
+### Added
+
+- Web clients can work without a connection. The package `emfstore-web-client` keeps copies of projects and saved edits in the
+  browser, where they outlive the page. Later it commits them, each commit only once. See
+  [Working without a connection](docs/web-clients.md#working-without-a-connection).
+- A web client's merge can name a commit whose answer got lost, so that `update` no longer has to send it again and store it.
+- The server answers with status 422 if a web client's edits were made with another version of the model. Before, edits of existing
+  elements were applied to the new version wherever the names of the features were the same.
+
+### Fixed
+
+- A web client that follows a project and has edits when it connects learns of versions that came before. It was
+  only told of later ones.
+
 ## 2.15.0 (2027-01-01)
 
 ### Changed
