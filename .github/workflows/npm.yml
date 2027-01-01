@@ -1,0 +1,84 @@
+# Publishes the package for browsers, web/client, to npm. It runs only when started by hand, and is a rehearsal unless
+# "publish" is ticked. docs/releasing.md describes the setup. Versions on npm are permanent.
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the version in web/client/package.json (master only). Otherwise only rehearse.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  # npm exchanges it for a short-lived token (trusted publishing) and signs with it where the package comes from
+  id-token: write
+
+concurrency:
+  group: npm
+  cancel-in-progress: false
+
+env:
+  PUBLISH: ${{ inputs.publish }}
+
+jobs:
+  npm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The package works with the server of its version, and Build tested both together for that release.
+      - name: Check the version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          problem() { if [ "$PUBLISH" = true ]; then echo "::error::$1"; exit 1; fi; echo "::warning::$1"; }
+          [ "$GITHUB_REF" = refs/heads/master ] || problem "The package is published from master, not from $GITHUB_REF_NAME"
+          if git fetch -q --depth 1 origin "refs/tags/v$version:refs/tags/v$version"; then
+            git diff --quiet "v$version" -- src package-lock.json ||
+              problem "The package has changed since EMFStore $version was released; release a new version first"
+          else
+            problem "EMFStore $version isn't released"
+          fi
+          found=$(curl -sS --retry 6 --retry-all-errors --retry-max-time 120 -o /dev/null -w '%{http_code}' \
+            "https://registry.npmjs.org/emfstore-web-client/$version")
+          case "$found" in
+            404) ;;
+            200) problem "$version is on npm already" ;;
+            *) echo "::error::Could not tell whether $version is on npm (HTTP $found)"; exit 1 ;;
+          esac
+
+      - name: Test
+        run: npm ci && npm run check && npm test
+
+      - name: Build and check the package
+        run: npm run stage
+
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - name: Update npm
+        run: npm install -g npm@^11.5.1
+
+      - name: Publish
+        working-directory: web/client/target/package
+        env:
+          # only for the first version; see docs/releasing.md
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ "$PUBLISH" != true ]; then
+            npm publish --dry-run --ignore-scripts
+            echo "::notice::This was a rehearsal. Nothing was published."
+            exit
+          fi
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > "$RUNNER_TEMP/npmrc"
+            export NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/npmrc
+          fi
+          npm publish --ignore-scripts

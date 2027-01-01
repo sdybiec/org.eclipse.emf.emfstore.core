@@ -16,6 +16,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "stage": "node stage.mjs",
     "check": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts"
   },

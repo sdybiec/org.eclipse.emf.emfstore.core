@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Sets the version of every POM, bundle, feature and product: set-version.py NEW, for example 2.0.1.
+"""Sets the version of every POM, bundle, feature and product, and of the package for browsers:
+set-version.py NEW, for example 2.0.1.
 
 Prints the files it changed. If the change log has a dated section for the old version, that is the last release, and
 releng/api/check.py compares the public API with it from now on. It replaces the version of the parent POM wherever an EMFStore artifact has it. It fails if
@@ -59,7 +60,8 @@ def main():
     new = sys.argv[1]
     parent = (ROOT / "releng/emfstore-parent/pom.xml").read_text(encoding="utf-8")
     old = re.search(r"<version>(\d+\.\d+\.\d+)-SNAPSHOT</version>", parent).group(1)
-    names = subprocess.run(["git", "ls-files", "*pom.xml", "*MANIFEST.MF", "*feature.xml", "*.product"], cwd=ROOT,
+    names = subprocess.run(["git", "ls-files", "*pom.xml", "*MANIFEST.MF", "*feature.xml", "*.product",
+                            "web/client/package.json", "web/client/package-lock.json"], cwd=ROOT,
                            check=True, capture_output=True, text=True).stdout.split("\n")
     released = re.search(rf"^## {re.escape(old)} \(\d", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.MULTILINE)
     problems = []
@@ -70,6 +72,8 @@ def main():
         changed = changed.replace(f"<javadoc-title>EMFStore {old} ", f"<javadoc-title>EMFStore {new} ")
         if released and old != new:
             changed = re.sub(r"(<emfstore-api-baseline>)[^<]*", rf"\g<1>{old}", changed)
+        if name.startswith("web/client/"):
+            changed = re.sub(rf'("name": "emfstore-web-client",\s*"version": "){re.escape(old)}"', rf'\g<1>{new}"', changed)
         if name.endswith("feature.xml"):
             changed = re.sub(rf'(<import (?:plugin|feature)="org\.eclipse\.emf\.emfstore[^"]*" version="){re.escape(old)}"',
                              rf'\g<1>{new}"', changed)
