@@ -90,7 +90,7 @@ got last. Code that needs what changed in a version calls `TrimmedHistory.checkH
 others and writes elements with `WebModel`; `web/client` is its counterpart in TypeScript. A client replaces what it gets, so
 the way changes are merged stays in one place. `WebCommit` merges a web client's edits: `WebVersion` turns them into a
 `SlotState`, `SlotMerge` merges, and `RecordingWriter` writes the result into a copy of the project and records the operations to
-store. The classes in `internal.server.merge` are also what the desktop client's update uses.
+store. For that it takes the project's lease, in the same line as the desktop clients, but one that belongs to the request and not to the session, because a user's programs can share a session. The classes in `internal.server.merge` are also what the desktop client's update uses.
 
 The command line and the format of backups are in the bundle `org.eclipse.emf.emfstore.server.admin`, which uses only the JDK.
 The view for administrators is in `org.eclipse.emf.emfstore.client.ui.admin` and uses the same `AdminClient`. The view of the

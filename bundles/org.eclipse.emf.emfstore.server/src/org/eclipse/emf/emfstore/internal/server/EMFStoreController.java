@@ -234,7 +234,8 @@ public class EMFStoreController implements IApplication, Runnable {
 		}
 		adminServer = AdminServer.start(this, adminEmfStore, EMFStoreImpl.getLeases(emfStore), audit);
 		webServer = WebServer
-			.start(HttpWebServer.getInstance().getEndpoint(HttpConnectionHandler.NAME_IN_PATH));
+			.start(HttpWebServer.getInstance().getEndpoint(HttpConnectionHandler.NAME_IN_PATH), accessControl,
+				EMFStoreImpl.getLeases(emfStore));
 
 		handlePostStartupListener();
 		registerShutdownHook();

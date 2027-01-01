@@ -30,6 +30,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
@@ -43,6 +46,7 @@ import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.admin.Json;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
+import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.junit.After;
@@ -573,6 +577,52 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		final Map<String, Object> now = getObject(path + "model");
 		assertEquals(3L, version(state(commit(path, edits("commit-0000000002", now,
 			List.of(element("_new", true, Map.of("name", "new"))), List.of())))));
+	}
+
+	/** Many clients commit at once. Each gets its turn, and the server merges each commit only once. */
+	@Test
+	public void commitsWaitForEachOther() throws Exception {
+		final int clients = 8;
+		final int commits = 5;
+		final ESLocalProject project = share("busy");
+		commitElement(project);
+		logInAsSuperUser();
+		final String path = "projects/" + projectId(project).getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		final long[] before = createdVersions();
+		final ExecutorService pool = Executors.newFixedThreadPool(clients);
+		try {
+			final List<Future<?>> all = new ArrayList<>();
+			for (int client = 0; client < clients; client++) {
+				final String name = "client-" + client;
+				all.add(pool.submit(() -> {
+					Map<String, Object> copy = model;
+					for (int i = 0; i < commits; i++) {
+						final String id = '_' + name + '-' + i;
+						copy = state(commit(path, edits("commit-00000" + id, copy,
+							List.of(element(id, true, Map.of("name", name))), List.of())));
+					}
+					return null;
+				}));
+			}
+			for (final Future<?> each : all) {
+				each.get();
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+		final Map<String, Object> newest = getObject(path + "model");
+		assertEquals(1 + clients * commits, elements(newest).size());
+		assertEquals(1 + clients * commits, version(newest));
+		final long[] after = createdVersions();
+		assertEquals(clients * commits, after[0] - before[0]);
+		assertEquals("refused because another one was faster", 0, after[1] - before[1]);
+	}
+
+	/* how many were asked for, and how many of those failed */
+	private static long[] createdVersions() {
+		return ServerCalls.getInstance().getCounters().entrySet().stream()
+			.filter(each -> each.getKey().endsWith(".createVersion")).findFirst().get().getValue();
 	}
 
 	private static ESLocalProject project(ESLocalProject project) throws Exception {
