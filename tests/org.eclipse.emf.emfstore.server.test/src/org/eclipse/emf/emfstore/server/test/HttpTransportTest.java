@@ -11,19 +11,24 @@
 package org.eclipse.emf.emfstore.server.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.HttpsURLConnection;
@@ -348,6 +353,42 @@ public class HttpTransportTest {
 				assertEquals("unknown session", ex.getMessage()); //$NON-NLS-1$
 			}
 			assertEquals(calls, SECURED_CALLS.get());
+		}
+	}
+
+	/**
+	 * A server that closes the connection before the rest of a refused call has arrived resets it, and the client may
+	 * then see a lost connection in place of the refusal.
+	 */
+	@Test
+	public void aRefusedCallLeavesItsConnectionOpen() throws Exception {
+		final String call = "POST " + WireFormat.PATH_PREFIX + ENDPOINT + "/secured HTTP/1.1\r\nHost: localhost\r\n" //$NON-NLS-1$ //$NON-NLS-2$
+			+ "Authorization: Bearer expired\r\nContent-Length: 5\r\n\r\n"; //$NON-NLS-1$
+		try (Socket socket = SocketUtil
+			.disableSSLv3(KeyStoreManager.getInstance().getSSLContext().getSocketFactory())
+			.createSocket("localhost", port)) { //$NON-NLS-1$
+			socket.setSoTimeout(20000);
+			final BufferedReader in = new BufferedReader(
+				new InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1));
+			for (int i = 0; i < 3; i++) {
+				socket.getOutputStream().write(call.getBytes(StandardCharsets.ISO_8859_1));
+				socket.getOutputStream().flush();
+				Thread.sleep(300); // the arguments arrive after the server knows that it refuses the call
+				socket.getOutputStream().write(new byte[] { 0, 0, 0, 0, 0 });
+				socket.getOutputStream().flush();
+				assertEquals("HTTP/1.1 401 Unauthorized", in.readLine()); //$NON-NLS-1$
+				for (String line = in.readLine(); !line.isEmpty(); line = in.readLine()) {
+					assertFalse(line, line.toLowerCase(Locale.ROOT).startsWith("connection: close")); //$NON-NLS-1$
+				}
+				int chunk;
+				do {
+					chunk = Integer.parseInt(in.readLine().trim(), 16);
+					for (int left = chunk; left > 0; left--) {
+						assertTrue(in.read() != -1);
+					}
+					assertEquals("", in.readLine()); //$NON-NLS-1$
+				} while (chunk > 0);
+			}
 		}
 	}
 

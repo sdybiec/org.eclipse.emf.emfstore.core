@@ -363,6 +363,7 @@ public final class HttpWebServer {
 				try {
 					endpoint.validateSession(sessionId);
 				} catch (final ESException ex) {
+					skipRefusedBody(request);
 					writeBody(request, response, callback, HttpStatus.UNAUTHORIZED_401, null, ex, objectEncoding);
 					return true;
 				}
@@ -446,6 +447,23 @@ public final class HttpWebServer {
 				}
 			} catch (final ServerKeyStoreException | CertificateEncodingException ex) {
 				ModelUtil.logException("Could not tell a client about the next certificate", ex); //$NON-NLS-1$
+			}
+		}
+
+		/*
+		 * Jetty closes the connection of a request that wasn't read to its end. If the rest arrives after that, the
+		 * connection is reset, and the client may see a lost connection in place of the refusal. A client that asked
+		 * before sending a large body never sends it, and reading would tell it to.
+		 */
+		private void skipRefusedBody(Request request) {
+			if (request.getHeaders().contains(HttpHeader.EXPECT)) {
+				return;
+			}
+			try {
+				WireFormat.drainBody(Content.Source.asInputStream(request));
+			} catch (final IOException ex) {
+				// the rest can't be read, which doesn't matter for the answer
+				ModelUtil.logInfo("The rest of a refused call is missing: " + ex.getMessage()); //$NON-NLS-1$
 			}
 		}
 
