@@ -98,11 +98,15 @@ public final class WebServer {
 	private static final int MAX_THREADS = 50;
 	private static final int MAX_BODY = 64 * 1024;
 	private static final int MAX_COMMIT = 32 * 1024 * 1024;
-	/** How often a commit is merged again because others were faster. */
+	/** How many commits may wait for others. The rest of the threads is for everything else. */
+	private static final int MAX_WAITING = MAX_THREADS / 2;
+	private static final long MAX_WAIT_MS = 30000;
+	/** How often a commit is merged again because desktop clients were faster. */
 	private static final int MAX_ATTEMPTS = 10;
 
 	private final HttpEndpoint emfStore;
 	private final List<String> origins;
+	private final CommitQueue commits = new CommitQueue(MAX_WAITING, MAX_WAIT_MS);
 	private Server server;
 	private int port;
 
@@ -513,39 +517,56 @@ public final class WebServer {
 
 	// ---- what the client writes
 
-	/*
-	 * No lease is taken between the merge and the commit: a user's programs share a session, so it could end the one that
-	 * the desktop client of the same user holds. When somebody else commits in between, the merge is done again.
-	 */
 	private Body commit(SessionId session, ProjectId projectId, Map<String, Object> request) throws Exception {
 		final WebCommit commit = new WebCommit(request);
 		final PrimaryVersionSpec base = Versions.createPRIMARY(commit.getVersion());
 		base.setProjectStateChecksum(commit.getChecksum());
+		// who may not read the project, or asks for one that isn't there, doesn't get into the queue
+		getHead(session, projectId);
+		final Set<String> overwritten;
+		try (CommitQueue.Turn turn = commits.enter(projectId.getId())) {
+			if (turn == null) {
+				throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "Too many others commit. Try again."); //$NON-NLS-1$
+			}
+			overwritten = store(session, projectId, request, commit, base);
+		} catch (final InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "The server stops. Try again later."); //$NON-NLS-1$
+		}
+		return answer(session, projectId, base, commit.getSentIds(), overwritten);
+	}
+
+	/*
+	 * No lease is taken between the merge and the commit: a user's programs share a session, so it could end the one that
+	 * the desktop client of the same user holds. When a desktop client commits in between, the merge is done again.
+	 */
+	private Set<String> store(SessionId session, ProjectId projectId, Map<String, Object> request, WebCommit commit,
+		PrimaryVersionSpec base) throws Exception {
 		for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
 			final PrimaryVersionSpec head = getHead(session, projectId);
 			final List<AbstractChangePackage> incoming = getChanges(session, projectId, base, head);
-			Set<String> overwritten = Set.of();
-			if (!commit.isIn(incoming)) {
-				if (!incoming.isEmpty() && Boolean.TRUE.equals(request.get("onlyNewest"))) { //$NON-NLS-1$
-					throw new Refusal(HttpStatus.CONFLICT_409, "There is a newer version."); //$NON-NLS-1$
-				}
-				final Project baseProject = (Project) call("getProject", session, projectId, base); //$NON-NLS-1$
-				final Project headProject = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
-				final WebCommit.Merged merged = commit.merge(baseProject, copyOf(headProject), incoming,
-					conflict -> SlotConflict.Side.MINE);
-				if (merged.changes() != null) {
-					final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
-					message.setMessage(commit.getMessage());
-					message.setClientDate(new Date());
-					try {
-						call("createVersion", session, projectId, head, merged.changes(), null, null, message); //$NON-NLS-1$
-					} catch (final ESUpdateRequiredException ex) {
-						continue;
-					}
-					overwritten = merged.overwritten();
-				}
+			if (commit.isIn(incoming)) {
+				return Set.of();
 			}
-			return answer(session, projectId, base, commit.getSentIds(), overwritten);
+			if (!incoming.isEmpty() && Boolean.TRUE.equals(request.get("onlyNewest"))) { //$NON-NLS-1$
+				throw new Refusal(HttpStatus.CONFLICT_409, "There is a newer version."); //$NON-NLS-1$
+			}
+			final Project baseProject = (Project) call("getProject", session, projectId, base); //$NON-NLS-1$
+			final Project headProject = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
+			final WebCommit.Merged merged = commit.merge(baseProject, copyOf(headProject), incoming,
+				conflict -> SlotConflict.Side.MINE);
+			if (merged.changes() == null) {
+				return Set.of();
+			}
+			final LogMessage message = VersioningFactory.eINSTANCE.createLogMessage();
+			message.setMessage(commit.getMessage());
+			message.setClientDate(new Date());
+			try {
+				call("createVersion", session, projectId, head, merged.changes(), null, null, message); //$NON-NLS-1$
+				return merged.overwritten();
+			} catch (final ESUpdateRequiredException ex) {
+				continue;
+			}
 		}
 		throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "Others commit all the time. Try again."); //$NON-NLS-1$
 	}

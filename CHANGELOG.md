@@ -1,5 +1,14 @@
 # Change log
 
+## Unreleased
+
+### Fixed
+
+- Commits of web clients to the same project wait for each other. Each one merges with the whole project and started again when
+  another one was faster, so with several clients that commit often most of that work was lost, and some got status 503. In a large
+  project, it could take over a minute until six busy clients had each other's edits. Because of other commits, a commit now gets
+  status 503 only if it would wait for more than 30 seconds, if too many wait already, or if desktop clients commit all the time.
+
 ## 2.16.0 (2027-01-01)
 
 ### Added
