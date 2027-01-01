@@ -143,7 +143,7 @@ public final class WebServer {
 		final QueuedThreadPool threads = new QueuedThreadPool(MAX_THREADS);
 		threads.setName("emfstore-web"); //$NON-NLS-1$
 		server = new Server(threads);
-		final ServerConnector connector = HttpWebServer.createConnector(server);
+		final ServerConnector connector = HttpWebServer.createBrowserConnector(server);
 		connector.setHost(address);
 		connector.setPort(requestedPort);
 		server.addConnector(connector);
@@ -301,9 +301,10 @@ public final class WebServer {
 		final byte[] sent;
 		try (InputStream in = Content.Source.asInputStream(request)) {
 			sent = in.readNBytes(limit + 1);
-		}
-		if (sent.length > limit) {
-			throw new Refusal(HttpStatus.PAYLOAD_TOO_LARGE_413, "The request is too large."); //$NON-NLS-1$
+			if (sent.length > limit) {
+				skipRest(in);
+				throw new Refusal(HttpStatus.PAYLOAD_TOO_LARGE_413, "The request is too large."); //$NON-NLS-1$
+			}
 		}
 		try {
 			return Json.parseObject(new String(sent, StandardCharsets.UTF_8));
@@ -623,8 +624,29 @@ public final class WebServer {
 		return out -> out.write(Json.write(value));
 	}
 
+	/**
+	 * Reads what is left of a request without keeping it. An answer to a request that wasn't read cancels it, and the
+	 * client may then see a lost connection in place of the reason. Much more than a commit may have isn't worth reading.
+	 */
+	private static void skipRest(InputStream in) throws IOException {
+		final byte[] buffer = new byte[8192];
+		for (int left = MAX_COMMIT; left > 0;) {
+			final int read = in.read(buffer, 0, Math.min(buffer.length, left));
+			if (read < 0) {
+				return;
+			}
+			left -= read;
+		}
+	}
+
 	private static void refuse(Request request, Response response, Callback callback, int status, String message)
 		throws IOException {
+		try (InputStream in = Content.Source.asInputStream(request)) {
+			skipRest(in);
+		} catch (final IOException ex) {
+			// the rest can't be read, which doesn't matter for the answer
+			ModelUtil.logInfo("Web client: the rest of a refused request is missing: " + ex.getMessage()); //$NON-NLS-1$
+		}
 		send(request, response, callback, status, text(Json.object(ERROR, message == null ? "Refused." : message))); //$NON-NLS-1$
 	}
 

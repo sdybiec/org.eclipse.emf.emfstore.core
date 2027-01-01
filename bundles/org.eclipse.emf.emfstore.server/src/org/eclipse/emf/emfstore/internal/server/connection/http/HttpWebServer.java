@@ -22,10 +22,11 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateEncodingException;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.List;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
@@ -41,8 +42,15 @@ import org.eclipse.emf.emfstore.internal.server.model.SessionId;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.FileBasedChangePackage;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerInitException;
+import org.eclipse.jetty.alpn.java.server.JDK9ServerALPNProcessor;
+import org.eclipse.jetty.alpn.server.ALPNServerConnectionFactory;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
+import org.eclipse.jetty.http.HttpVersion;
+import org.eclipse.jetty.http.PreEncodedHttpField;
+import org.eclipse.jetty.http2.HTTP2Cipher;
+import org.eclipse.jetty.http2.hpack.HpackFieldPreEncoder;
+import org.eclipse.jetty.http2.server.HTTP2ServerConnectionFactory;
 import org.eclipse.jetty.io.Content;
 import org.eclipse.jetty.server.Connector;
 import org.eclipse.jetty.server.Handler;
@@ -67,6 +75,9 @@ import org.eclipse.jetty.util.thread.QueuedThreadPool;
  * {@link WireFormat#ERROR} and the error. Bodies are gzip compressed when the peer says it accepts that.
  */
 public final class HttpWebServer {
+
+	/** Whether Jetty can write HTTP/2. Set when this class is loaded, which is before the server creates any part of Jetty. */
+	private static final boolean HTTP2 = prepareHttp2();
 
 	private static final String GZIP = "gzip"; //$NON-NLS-1$
 	private static final String BEARER = "Bearer "; //$NON-NLS-1$
@@ -184,6 +195,27 @@ public final class HttpWebServer {
 	 * @throws ESServerInitException if the server's key can't be used
 	 */
 	public static ServerConnector createConnector(Server newServer) throws ESServerInitException {
+		return createConnector(newServer, false);
+	}
+
+	/**
+	 * Creates a connector for HTTPS that also speaks HTTP/2, for browsers. They open few connections to a server over
+	 * HTTP/1.1, and each project in use keeps one for its events. Clients without HTTP/2 use HTTP/1.1.
+	 *
+	 * @param newServer the Jetty server it is for
+	 * @return the connector, without a port
+	 * @throws ESServerInitException if the server's key can't be used
+	 */
+	public static ServerConnector createBrowserConnector(Server newServer) throws ESServerInitException {
+		return createConnector(newServer, true);
+	}
+
+	private static ServerConnector createConnector(Server newServer, boolean browsers) throws ESServerInitException {
+		final boolean http2 = HTTP2 && browsers;
+		if (browsers && !http2) {
+			ModelUtil.logWarning("Other code in this program used Jetty before, so the interface for web clients runs without " //$NON-NLS-1$
+				+ "HTTP/2. A browser can then have five projects in use at most."); //$NON-NLS-1$
+		}
 		final SslContextFactory.Server ssl = new SslContextFactory.Server();
 		ssl.setSslContext(createSslContext());
 		ssl.setIncludeProtocols("TLSv1.3", "TLSv1.2"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -194,10 +226,47 @@ public final class HttpWebServer {
 		secure.setSniHostCheck(false);
 		secure.setSniRequired(false);
 		httpConfiguration.addCustomizer(secure);
-		final ServerConnector connector = new ClosingConnector(newServer, ssl,
-			new HttpConnectionFactory(httpConfiguration));
+		final HttpConnectionFactory http1 = new HttpConnectionFactory(httpConfiguration);
+		final ServerConnector connector;
+		if (http2) {
+			// HTTP/2 refuses some of the ciphers that TLS 1.2 may still choose, so they come last
+			ssl.setCipherComparator(HTTP2Cipher.COMPARATOR);
+			final ALPNServerConnectionFactory negotiation = withClassLoaderOf(JDK9ServerALPNProcessor.class,
+				ALPNServerConnectionFactory::new);
+			negotiation.setDefaultProtocol(http1.getProtocol());
+			connector = new ClosingConnector(newServer, ssl, negotiation,
+				new HTTP2ServerConnectionFactory(httpConfiguration), http1);
+		} else {
+			connector = new ClosingConnector(newServer, ssl, http1);
+		}
 		connector.setIdleTimeout(IDLE_TIMEOUT_MS);
 		return connector;
+	}
+
+	/**
+	 * Jetty looks for two parts of HTTP/2 with the thread's class loader, which in OSGi doesn't know them: the one that
+	 * talks to Java's TLS and the one that writes headers. It looks for the second only once, when a program first uses
+	 * Jetty.
+	 */
+	private static boolean prepareHttp2() {
+		withClassLoaderOf(HpackFieldPreEncoder.class, () -> new PreEncodedHttpField(HttpHeader.ACCEPT, "")); //$NON-NLS-1$
+		try {
+			return new PreEncodedHttpField(HttpHeader.ACCEPT, "").getEncodedLength(HttpVersion.HTTP_2) > 0; //$NON-NLS-1$
+		} catch (final NullPointerException ex) {
+			// Jetty has no way to ask
+			return false;
+		}
+	}
+
+	private static <T> T withClassLoaderOf(Class<?> type, Supplier<T> action) {
+		final Thread thread = Thread.currentThread();
+		final ClassLoader previous = thread.getContextClassLoader();
+		thread.setContextClassLoader(type.getClassLoader());
+		try {
+			return action.get();
+		} finally {
+			thread.setContextClassLoader(previous);
+		}
 	}
 
 	/**

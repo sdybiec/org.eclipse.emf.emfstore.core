@@ -99,6 +99,11 @@ on the page could read it and use it as the user.
 
 ## Limits
 
+- **Use HTTP/2.** Each open project keeps a connection for its events. Over HTTP/1.1 a browser opens six connections to a server
+  at most, for all its tabs together, so with six projects open every other request waits without an error. The server speaks
+  HTTP/2 since 2.15.0, and browsers choose it by themselves. A web server in front has to offer it to browsers too: for nginx,
+  `http2 on;`. If the server's log says that the interface runs without HTTP/2, other code in the same program used Jetty first.
+
 - Reading needs memory for the whole project, in the browser and for a moment on the server.
 - Only the newest version of the main branch can be read and edited.
 - References to objects outside the project can't be added, because EMFStore doesn't share them.

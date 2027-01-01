@@ -25,6 +25,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.KeyStore;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -165,6 +166,25 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		assertEquals(405, send(request("projects").DELETE()).statusCode());
 	}
 
+	/** A client learns why a large request is refused, even if the server could tell before reading it. */
+	@Test
+	public void aRefusedRequestGetsItsReason() throws Exception {
+		final String commits = "projects/" + projectId(share("refused")).getId() + "/commits";
+		final String large = "x".repeat(3000000);
+		session = "ended";
+		for (final HttpClient.Version version : HttpClient.Version.values()) {
+			if (version.ordinal() > HttpClient.Version.HTTP_2.ordinal()) {
+				continue; // later Java versions know HTTP/3
+			}
+			for (int i = 0; i < 20; i++) {
+				assertEquals(401, send(request(commits).version(version).header("Content-Type", "application/json")
+					.POST(HttpRequest.BodyPublishers.ofString(large))).statusCode());
+				assertEquals(413, send(request("login").version(version).header("Content-Type", "application/json")
+					.POST(HttpRequest.BodyPublishers.ofString(large))).statusCode());
+			}
+		}
+	}
+
 	/** Users see the projects they may read, and lose access with their account. */
 	@Test
 	public void rightsAreThoseOfTheDesktop() throws Exception {
@@ -182,6 +202,28 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		assertEquals(200, status(path + "/model"));
 		cli("user-disable", "alice");
 		assertEquals(401, status(path + "/model"));
+	}
+
+	/** A browser needs one connection only, however many projects it follows. Without HTTP/2 it still gets its answers. */
+	@Test
+	public void followedProjectsShareAConnection() throws Exception {
+		final String events = "projects/" + projectId(share("followed")).getId() + "/events";
+		logInAsSuperUser();
+		final List<InputStream> open = new ArrayList<>();
+		for (int i = 0; i < 20; i++) {
+			final HttpResponse<InputStream> answer = http.send(request(events).build(),
+				HttpResponse.BodyHandlers.ofInputStream());
+			assertEquals(200, answer.statusCode());
+			assertEquals(HttpClient.Version.HTTP_2, answer.version());
+			open.add(answer.body());
+		}
+		assertEquals(200, status("projects"));
+		for (final InputStream each : open) {
+			each.close();
+		}
+		final HttpResponse<String> old = send(request("projects").version(HttpClient.Version.HTTP_1_1));
+		assertEquals(200, old.statusCode());
+		assertEquals(HttpClient.Version.HTTP_1_1, old.version());
 	}
 
 	/** Only pages of the configured sites get to read answers. */

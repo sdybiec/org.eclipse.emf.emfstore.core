@@ -35,6 +35,41 @@
 <unit id="org.eclipse.swtbot.eclipse.test.junit.feature.group" version="0.0.0"/>
 <repository location="https://download.eclipse.org/technology/swtbot/releases/latest/"/>
 </location>
+<!-- HTTP/2 for Jetty, which the release train doesn't have. Keep the version of the train's org.eclipse.jetty.server. -->
+<location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" label="Jetty HTTP/2" missingManifest="error" type="Maven">
+<dependencies>
+<dependency>
+<groupId>org.eclipse.jetty.http2</groupId>
+<artifactId>jetty-http2-server</artifactId>
+<version>12.1.12</version>
+<type>jar</type>
+</dependency>
+<dependency>
+<groupId>org.eclipse.jetty.http2</groupId>
+<artifactId>jetty-http2-common</artifactId>
+<version>12.1.12</version>
+<type>jar</type>
+</dependency>
+<dependency>
+<groupId>org.eclipse.jetty.http2</groupId>
+<artifactId>jetty-http2-hpack</artifactId>
+<version>12.1.12</version>
+<type>jar</type>
+</dependency>
+<dependency>
+<groupId>org.eclipse.jetty</groupId>
+<artifactId>jetty-alpn-server</artifactId>
+<version>12.1.12</version>
+<type>jar</type>
+</dependency>
+<dependency>
+<groupId>org.eclipse.jetty</groupId>
+<artifactId>jetty-alpn-java-server</artifactId>
+<version>12.1.12</version>
+<type>jar</type>
+</dependency>
+</dependencies>
+</location>
 <!-- Cambium, for the optional migration. The evolution builder is only for tests. -->
 <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" label="Cambium" missingManifest="error" type="Maven">
 <dependencies>

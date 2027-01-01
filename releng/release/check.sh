@@ -4,7 +4,7 @@
 #
 #   releng/release/check.sh SITE SERVER VERSION
 #
-# SITE is the URL of the p2 site, SERVER the server product for Linux (.tar.gz). Needs port 8080 and Java 21.
+# SITE is the URL of the p2 site, SERVER the server product for Linux (.tar.gz). Needs ports 8080 and 18443, and Java 21.
 set -euo pipefail
 [ $# = 3 ] || { sed -n '2,8p' "$0"; exit 2; }
 site=$1 server=$(realpath "$2") version=$3
@@ -26,7 +26,7 @@ echo "The SDK, the project folders and the Cambium migration install from $site"
 
 mkdir "$work/server"
 tar -xzf "$server" -C "$work/server"
-setsid "$work/server/eclipse" -EMFStoreHome="$work/home" -data "$work/data" < /dev/null > "$work/server.log" 2>&1 &
+EMFSTORE_WEB_PORT=18443 setsid "$work/server/eclipse" -EMFStoreHome="$work/home" -data "$work/data" < /dev/null > "$work/server.log" 2>&1 &
 pid=$!
 for _ in $(seq 60); do
 	certificate=$(find "$work/home" -name emfstoreServer.crt 2>/dev/null || true)
@@ -36,7 +36,11 @@ for _ in $(seq 60); do
 		# The administration interface starts just after this port.
 		for _ in $(seq 10); do
 			if java -jar "$work"/server/plugins/org.eclipse.emf.emfstore.server.admin_*.jar ready --home "$work/home"; then
-				exit 0
+				# Browsers need HTTP/2 for more than five projects.
+				http=$(curl -s --noproxy localhost --cacert "$certificate" -o /dev/null -w '%{http_version}' https://localhost:18443/web/v1/projects || true)
+				[ "$http" = 2 ] && echo "The interface for web clients speaks HTTP/2" && exit 0
+				echo "The interface for web clients answers with HTTP version '$http' instead of 2" >&2
+				break
 			fi
 			sleep 1
 		done
@@ -46,5 +50,5 @@ for _ in $(seq 60); do
 	sleep 2
 done
 cat "$work/server.log"
-echo "The server or its administration interface doesn't answer" >&2
+echo "The server doesn't answer as it should" >&2
 exit 1
