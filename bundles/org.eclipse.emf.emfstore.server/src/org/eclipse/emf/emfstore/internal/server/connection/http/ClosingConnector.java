@@ -42,8 +42,8 @@ final class ClosingConnector extends ServerConnector {
 	private int nextCleanup = FIRST_CLEANUP;
 	private boolean stopped;
 
-	ClosingConnector(Server server, SslContextFactory.Server ssl, ConnectionFactory http) {
-		super(server, ssl, http);
+	ClosingConnector(Server server, SslContextFactory.Server ssl, ConnectionFactory... protocols) {
+		super(server, ssl, protocols);
 	}
 
 	@Override

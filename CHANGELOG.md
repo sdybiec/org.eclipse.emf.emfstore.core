@@ -1,5 +1,20 @@
 # Change log
 
+## 2.15.0 (2027-01-01)
+
+### Changed
+
+- The interface for web clients speaks HTTP/2. Before, a browser with six projects open, in all its tabs together, waited for
+  good at its next request, because browsers open only six connections to a server over HTTP/1.1. Browsers choose HTTP/2 by
+  themselves. A web server in front has to offer it too. See [Web clients](docs/web-clients.md#limits).
+- The server feature and the p2 site contain Jetty 12.1.12. Jetty's bundles for HTTP/2 need it, and older Eclipse releases than
+  2026-09 have an older one. Both versions can be installed together.
+
+### Fixed
+
+- A web client that sends a large commit after its session has ended, or one that is too large, always learns the reason. The
+  server refused such a request before reading it, and the client could then see a lost connection instead.
+
 ## 2.14.0 (2027-01-01)
 
 ### Added
