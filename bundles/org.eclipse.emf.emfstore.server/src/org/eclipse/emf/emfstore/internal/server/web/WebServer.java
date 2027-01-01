@@ -535,7 +535,7 @@ public final class WebServer {
 		getHead(session, projectId);
 		accessControl.getAuthorizationService().checkWriteAccess(session.toAPI(), projectId.toAPI(), null);
 		if (!commits.tryAcquire()) {
-			throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "Too many others commit. Try again."); //$NON-NLS-1$
+			throw new Refusal(HttpStatus.LOCKED_423, "Too many others commit. Try again."); //$NON-NLS-1$
 		}
 		final Set<String> overwritten;
 		try {
@@ -587,7 +587,7 @@ public final class WebServer {
 				continue;
 			}
 		}
-		throw new Refusal(HttpStatus.SERVICE_UNAVAILABLE_503, "Others commit all the time. Try again."); //$NON-NLS-1$
+		throw new Refusal(HttpStatus.LOCKED_423, "Others commit all the time. Try again."); //$NON-NLS-1$
 	}
 
 	/*

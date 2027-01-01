@@ -30,6 +30,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -48,6 +50,8 @@ import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
+import org.eclipse.emf.emfstore.internal.server.lease.ProjectLease;
+import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.test.model.TestElement;
 import org.junit.After;
 import org.junit.Before;
@@ -617,6 +621,40 @@ public class WebInterfaceTest extends AbstractAdministrationTest {
 		final long[] after = createdVersions();
 		assertEquals(clients * commits, after[0] - before[0]);
 		assertEquals("refused because another one was faster", 0, after[1] - before[1]);
+	}
+
+	/** More clients want to commit than the server takes at once. Who is refused can tell that from maintenance. */
+	@Test
+	public void tooManyCommitsAreNotTakenForMaintenance() throws Exception {
+		final int accepted = 25;
+		final ESLocalProject project = share("crowded");
+		commitElement(project);
+		logInAsSuperUser();
+		final ProjectId id = projectId(project);
+		final String path = "projects/" + id.getId() + '/';
+		final Map<String, Object> model = getObject(path + "model");
+		// as a desktop client does while it syncs, so that all commits wait
+		final ProjectLease held = ProjectLease.fromWire(connection().acquireProjectLease(id(admin), id, 1000L));
+		final ExecutorService pool = Executors.newFixedThreadPool(accepted + 1);
+		try {
+			final CompletionService<HttpResponse<String>> all = new ExecutorCompletionService<>(pool);
+			for (int client = 0; client <= accepted; client++) {
+				final String element = "_crowd-" + client;
+				all.submit(() -> post(path + "commits", edits("commit-00000" + element, model,
+					List.of(element(element, true, Map.of("name", element))), List.of())));
+			}
+			final HttpResponse<String> refused = all.take().get();
+			assertEquals(refused.body(), 423, refused.statusCode());
+			assertTrue(refused.body(), refused.body().contains("Too many others commit"));
+			connection().releaseProjectLease(id(admin), id, held.getToken());
+			for (int i = 0; i < accepted; i++) {
+				final HttpResponse<String> answer = all.take().get();
+				assertEquals(answer.body(), 200, answer.statusCode());
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+		assertEquals(1 + accepted, elements(getObject(path + "model")).size());
 	}
 
 	/* how many were asked for, and how many of those failed */

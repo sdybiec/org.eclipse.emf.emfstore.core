@@ -274,8 +274,8 @@ that the client named, as it is now.
 | 410 | The server can't say what changed since that version, because its history was trimmed or it was restored from a backup. Load the model again. |
 | 413 | The commit is larger than 32 MB. |
 | 422 | The edits were made with another version of the model than the project has now. |
-| 423 | The commit's turn didn't come within `emfstore.lease.commitWait`, because others commit or sync. Try again. |
-| 503 | The server is in maintenance; the error has the operator's message. Or too many others commit. Try again later. |
+| 423 | Others keep the project or the server busy: the commit's turn didn't come within `emfstore.lease.commitWait`, or too many others commit. Try again. |
+| 503 | The server is in maintenance, and the error has the operator's message, or it is stopping. Try again later. |
 
 Errors have the form `{"error": "..."}`.
 
