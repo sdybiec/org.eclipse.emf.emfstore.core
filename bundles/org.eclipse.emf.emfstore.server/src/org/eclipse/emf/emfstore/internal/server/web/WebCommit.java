@@ -71,8 +71,10 @@ final class WebCommit {
 	private final String message;
 	private final Collection<?> elements;
 	private final Collection<?> deleted;
-	private final Collection<?> committedElements;
-	private final Collection<?> committedDeleted;
+	private Collection<?> committedElements;
+	private Collection<?> committedDeleted;
+	/** A commit whose answer the client did not get, or <code>null</code>. */
+	private final Map<?, ?> unanswered;
 	private final Set<String> sentIds = new LinkedHashSet<String>();
 
 	/**
@@ -104,6 +106,20 @@ final class WebCommit {
 			? (Map<?, ?>) request.get("committed") : null; //$NON-NLS-1$
 		committedElements = committed == null ? List.of() : members(committed.get("elements")); //$NON-NLS-1$
 		committedDeleted = committed == null ? List.of() : members(committed.get("deleted")); //$NON-NLS-1$
+		unanswered = request.get("unanswered") instanceof Map<?, ?> ? (Map<?, ?>) request.get("unanswered") : null; //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	/**
+	 * Finds out whether the commit whose answer the client did not get was stored. Its edits are no changes then.
+	 *
+	 * @param changes the changes since the version the client has
+	 * @throws InvalidEditException if a part is missing
+	 */
+	void noteUnanswered(List<AbstractChangePackage> changes) throws InvalidEditException {
+		if (unanswered != null && isIn(PREFIX + unanswered.get("id"), changes)) { //$NON-NLS-1$
+			committedElements = members(unanswered.get("elements")); //$NON-NLS-1$
+			committedDeleted = members(unanswered.get("deleted")); //$NON-NLS-1$
+		}
 	}
 
 	/**
@@ -164,6 +180,10 @@ final class WebCommit {
 	 * @return whether one of them is this commit
 	 */
 	boolean isIn(List<AbstractChangePackage> changes) {
+		return isIn(id, changes);
+	}
+
+	private static boolean isIn(String id, List<AbstractChangePackage> changes) {
 		for (final AbstractChangePackage each : changes) {
 			final ESCloseableIterable<AbstractOperation> operations = each.operations();
 			try {

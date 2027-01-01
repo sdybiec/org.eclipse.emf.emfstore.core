@@ -11,6 +11,15 @@ import { loadXmi } from "@emf-sapwood/xmi";
 import { Copy } from "./apply.ts";
 import { EditTracker } from "./edits.ts";
 import { readEvents } from "./events.ts";
+import {
+  keyOf,
+  type CopyStorage,
+  type StoredBase,
+  StoredCopy,
+  type StoredEdits,
+  type StoredProject,
+  storedProjects,
+} from "./storage.ts";
 import type {
   CommitAnswer,
   CommitRequest,
@@ -25,6 +34,9 @@ import type {
 } from "./protocol.ts";
 
 export type { ProjectInfo } from "./protocol.ts";
+export { CopyInUseError, type CopyStorage, IndexedDbStorage, type StoredProject } from "./storage.ts";
+
+const NO_EDITS: Edits = { elements: [], deleted: [] };
 
 /** How often an update starts again because the model was edited meanwhile. */
 const MAX_UPDATES = 5;
@@ -60,11 +72,21 @@ export class UnknownModelError extends Error {
   }
 }
 
+/** The project's model was replaced by another version while the copy had edits, which the server can't store now. */
+export class ModelChangedError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("The project has a newer version of its model, and the edits were made with the old one", options);
+    this.name = "ModelChangedError";
+  }
+}
+
 export interface ClientOptions {
   /** The address of the server's interface for web clients, such as `https://models.example.com`. */
   readonly url: string;
   /** Used instead of the global `fetch`. */
   readonly fetch?: typeof fetch;
+  /** Keeps copies of the projects that are opened, so that they can be opened and edited without the server. */
+  readonly storage?: CopyStorage;
 }
 
 export interface OpenOptions {
@@ -75,6 +97,16 @@ export interface OpenOptions {
   readonly packages?: readonly EPackage[];
   /** Whether to remember the version from the server beside the edits, which {@link Project.revertTo} needs. */
   readonly revertible?: boolean;
+  /**
+   * Whether to use and keep a stored copy, if the client has a storage. Without it, a project can be read while
+   * another tab has its stored copy open.
+   */
+  readonly stored?: boolean;
+  /**
+   * Called when the browser couldn't store what came from the server, or a commit under way, for example because there
+   * is no space. The copy goes on without that. {@link Project.save} says by itself that it failed.
+   */
+  readonly onStorageError?: (error: Error) => void;
 }
 
 export interface FollowOptions {
@@ -172,10 +204,14 @@ export interface Commit {
 export class EmfStoreClient {
   readonly #url: string;
   readonly #fetch: typeof fetch;
+  readonly #storage: CopyStorage | null;
+  readonly #infos = new Map<string, ProjectInfo>();
   #session: string | null = null;
+  #user: string | null = null;
 
   constructor(options: ClientOptions) {
     this.#url = `${options.url.replace(/\/+$/, "")}/web/v1/`;
+    this.#storage = options.storage ?? null;
     // a browser refuses to call its fetch as a method of another object
     const given = options.fetch ?? globalThis.fetch;
     this.#fetch = (input, init) => given(input, init);
@@ -190,7 +226,24 @@ export class EmfStoreClient {
     });
     const body = (await answer.json()) as { session: string; user: string };
     this.#session = body.session;
+    this.#user = body.user;
     return body.user;
+  }
+
+  /** The user who logged in or was named, or null. */
+  get user(): string | null {
+    return this.#user;
+  }
+
+  /**
+   * Names the user without a login, to open the user's stored copies while the server can't be reached. Use the name
+   * that {@link logIn} gave. This proves nothing, so the server still asks for a login.
+   */
+  workAs(user: string): void {
+    if (user !== this.#user) {
+      this.#user = user;
+      this.#session = null;
+    }
   }
 
   /**
@@ -202,18 +255,78 @@ export class EmfStoreClient {
   }
 
   async projects(): Promise<ProjectInfo[]> {
-    return (await this.request("projects")).json() as Promise<ProjectInfo[]>;
+    const projects = (await (await this.request("projects")).json()) as ProjectInfo[];
+    projects.forEach((each) => this.#infos.set(each.id, each));
+    return projects;
   }
 
-  /** Loads the newest version of a project. */
+  /** The user's projects that have a stored copy. This needs no server. */
+  async storedProjects(): Promise<StoredProject[]> {
+    return this.#storage === null ? [] : storedProjects(this.#storage, this.#key());
+  }
+
+  /**
+   * Deletes the stored copy of a project with its edits, which are lost then unless they were committed.
+   *
+   * @throws CopyInUseError if the project is open here or in another tab
+   */
+  async deleteStored(projectId: string): Promise<void> {
+    if (this.#storage !== null) {
+      const stored = await StoredCopy.open(this.#storage, this.#key(), projectId);
+      try {
+        await stored.clear();
+      } finally {
+        await stored.close();
+      }
+    }
+  }
+
+  #key(): string {
+    if (this.#user === null) {
+      throw new Error("Log in, or name the user of the stored copies");
+    }
+    return keyOf(this.#url, this.#user);
+  }
+
+  /**
+   * Opens the stored copy of a project with its edits, which needs no server, or loads the newest version if there is
+   * none. Call {@link Project.refresh} or {@link Project.follow} to bring a stored copy up to date.
+   *
+   * @throws CopyInUseError if another tab has the stored copy open
+   */
   async open(projectId: string, options: OpenOptions = {}): Promise<Project> {
-    const project = new Project(this, projectId, options);
-    await project.reload();
+    if (this.#storage === null || options.stored === false) {
+      const project = new Project(this, projectId, options, null);
+      await project.reload();
+      return project;
+    }
+    const stored = await StoredCopy.open(this.#storage, this.#key(), projectId);
+    const project = new Project(this, projectId, { ...options, revertible: true }, stored);
+    try {
+      await project.start();
+    } catch (error) {
+      await stored.close();
+      throw error;
+    }
     return project;
   }
 
   /** @internal */
-  async request(path: string, init: RequestInit = {}): Promise<Response> {
+  async info(projectId: string): Promise<ProjectInfo> {
+    if (!this.#infos.has(projectId)) {
+      await this.projects();
+    }
+    return this.#infos.get(projectId) ?? { id: projectId, name: projectId, description: null, version: -1 };
+  }
+
+  /**
+   * @internal
+   * @param user whose request it is: edits that one user made must not be committed by another
+   */
+  async request(path: string, init: RequestInit = {}, user: string | null = this.#user): Promise<Response> {
+    if (user !== this.#user) {
+      throw new Error(`The project was opened by ${user}, and ${this.#user} is logged in now`);
+    }
     const headers = new Headers(init.headers);
     if (this.#session !== null) {
       headers.set("Authorization", `Bearer ${this.#session}`);
@@ -265,14 +378,145 @@ export class Project {
   #unanswered: CommitRequest | null = null;
   /** The elements as the server has them, if this is remembered. */
   readonly #base = new Map<string, ElementState>();
+  readonly #user: string | null;
+  readonly #stored: StoredCopy | null;
+  /** The same object until the version from the server changes. */
+  #storedBase: StoredBase | null = null;
+  #info: ProjectInfo | null = null;
+  /** The edits that {@link save} kept, or that are being committed. */
+  #saved: Edits = NO_EDITS;
+  /** Whether what is stored doesn't know of a commit, so that it would bring committed edits back. */
+  #isStoreBehind = false;
+  /** The packages that came from the server, and the namespace URIs of all that the project uses. */
+  #documents: readonly PackageDocument[] = [];
+  #packages: readonly string[] = [];
+  /** Whether the server was restarted, which it needs for another version of the model. */
+  #mayHaveNewModel = false;
+  #hasOldModel = false;
+  readonly #following = new Set<AbortController>();
+  #isClosed = false;
   readonly #listeners = new Set<() => void>();
   #busy: Promise<unknown> = Promise.resolve();
 
   /** @internal Use {@link EmfStoreClient.open}. */
-  constructor(client: EmfStoreClient, id: string, options: OpenOptions) {
+  constructor(client: EmfStoreClient, id: string, options: OpenOptions, stored: StoredCopy | null) {
     this.#client = client;
     this.id = id;
     this.#options = options;
+    this.#stored = stored;
+    this.#user = client.user;
+  }
+
+  /** @internal Opens the stored copy, or loads the project if there is none. */
+  start(): Promise<void> {
+    return this.#oneAtATime(async () => {
+      const stored = await this.#stored?.read();
+      if (stored == null) {
+        await this.#load();
+        this.#info = await this.#client.info(this.id);
+        await this.#storeIfPossible(false);
+        return;
+      }
+      this.#info = stored.project;
+      const hasEdits = stored.edits.elements.length + stored.edits.deleted.length > 0 || stored.unanswered !== null;
+      try {
+        await this.#restore(stored);
+      } catch (error) {
+        if (hasEdits) {
+          throw error instanceof UnknownModelError ? new ModelChangedError({ cause: error }) : error;
+        }
+        // nothing is lost with it
+        await this.#load(error instanceof Error ? error : new Error(String(error)));
+        await this.#storeIfPossible(false);
+      }
+    });
+  }
+
+  async #restore(stored: StoredBase & StoredEdits): Promise<void> {
+    const { state } = stored;
+    const set = this.#newSet();
+    await loadPackages(stored.documents, set);
+    const unknown = state.packages.filter((each) => set.packageRegistry.getEPackage(each) === null);
+    if (unknown.length > 0) {
+      throw new UnknownModelError(unknown);
+    }
+    this.#begin(set, state, stored.documents);
+    this.#storedBase = { state, documents: stored.documents };
+    this.#committed = stored.committed;
+    this.#unanswered = stored.unanswered;
+    this.#saved = stored.edits;
+    this.revertTo({ version: state.version, ...stored.edits });
+    this.#mayHaveNewModel = true;
+  }
+
+  /**
+   * Stores the edits, so that they are there when the project is opened again. This needs no server. A commit and an
+   * update do it by themselves. The edits aren't there next time if this fails, for example because there is no space.
+   */
+  async save(): Promise<void> {
+    if (this.#stored === null) {
+      throw new Error("The project was opened without a storage");
+    }
+    this.#saved = this.#tracker.edits();
+    await this.#store();
+  }
+
+  /** Ends following, and lets other tabs open the stored copy. Edits that weren't saved are lost. */
+  async close(): Promise<void> {
+    this.#following.forEach((each) => each.abort());
+    await this.#busy;
+    this.#isClosed = true;
+    await this.#stored?.close();
+  }
+
+  async #store(): Promise<void> {
+    if (this.#stored === null) {
+      return;
+    }
+    this.#storedBase ??= {
+      state: {
+        version: this.#version,
+        checksum: this.#checksum,
+        packages: this.#packages,
+        elements: [...this.#base.values()],
+        deleted: [],
+      },
+      documents: this.#documents,
+    };
+    const base = this.#storedBase;
+    const edits: StoredEdits = { edits: this.#saved, committed: this.#committed, unanswered: this.#unanswered };
+    await this.#stored.write(base, edits, this.#info ?? { id: this.id, name: this.id, description: null, version: -1 });
+    this.#isStoreBehind = false;
+  }
+
+  /**
+   * Stores what an exchange with the server led to, which doesn't fail only because there is no space.
+   *
+   * @param isOver whether the edits that are stored must not come back
+   * @returns whether it is stored
+   */
+  async #storeIfPossible(isOver: boolean): Promise<boolean> {
+    this.#isStoreBehind ||= isOver;
+    try {
+      await this.#store();
+      return true;
+    } catch (error) {
+      if (this.#isStoreBehind) {
+        await this.#stored?.clear().catch(() => undefined);
+      }
+      const problem = error instanceof Error ? error : new Error(String(error));
+      if (this.#options.onStorageError === undefined) {
+        console.warn("The copy of the project couldn't be stored:", problem);
+      } else {
+        this.#options.onStorageError(problem);
+      }
+      return false;
+    }
+  }
+
+  /** Whether edits can be saved, because the project was opened with a storage. */
+  get isStored(): boolean {
+    return this.#stored !== null;
   }
 
   /** The version of the copy. */
@@ -337,6 +581,7 @@ export class Project {
       const edits = this.#tracker.edits();
       if (this.#committed === null && edits.elements.length === 0 && edits.deleted.length === 0) {
         this.#tracker.accept(() => undefined);
+        await this.#forgetSaved();
         return { change: options.onlyNewest === true ? null : await this.#catchUp(), overwritten: [] };
       }
       const last = await this.#send({
@@ -361,22 +606,20 @@ export class Project {
    */
   update(options: UpdateOptions = {}): Promise<Update> {
     return this.#oneAtATime(async () => {
-      if (this.#unanswered !== null) {
-        await this.#send(this.#unanswered);
-      }
       for (let attempt = 0; attempt < MAX_UPDATES; attempt++) {
-        if (!this.hasEdits && this.#committed === null) {
+        if (!this.hasEdits && this.#committed === null && this.#unanswered === null) {
           const change = await this.#catchUp();
           if (!this.hasEdits) {
             return { change, conflicts: [] };
           }
         }
         const revision = this.#tracker.revision;
-        const answer = await this.#post<MergeAnswer>("merges", {
+        const answer = await this.#sendEdits<MergeAnswer>("merges", {
           version: this.#version,
           checksum: this.#checksum,
           ...this.#tracker.edits(),
           ...(this.#committed === null ? {} : { committed: this.#committed }),
+          ...(this.#unanswered === null ? {} : { unanswered: this.#unanswered }),
           ...options,
         } satisfies MergeRequest);
         const { state, edits } = answer;
@@ -420,6 +663,14 @@ export class Project {
       }
       return { ids, elements };
     });
+  }
+
+  /** After there are no edits left. */
+  async #forgetSaved(): Promise<void> {
+    if (this.#saved !== NO_EDITS) {
+      this.#saved = NO_EDITS;
+      await this.#storeIfPossible(true);
+    }
   }
 
   /** The edits as they are now. The project has to be opened as revertible to go back to them. */
@@ -481,7 +732,7 @@ export class Project {
       deleted: edits.deleted.filter((id) => before.has(id)),
     };
     const merged = { ...this.#stateOf(wanted), version: state.version, checksum: state.checksum };
-    const isSame = state.version === this.#version && this.#committed === null;
+    const isSame = state.version === this.#version && this.#committed === null && this.#unanswered === null;
     try {
       this.#tracker.replace(() => this.#copy.apply(merged, left.deleted), left);
     } catch (error) {
@@ -492,19 +743,33 @@ export class Project {
         throw new Error("The edits couldn't be kept in the newest version", { cause: error });
       }
       this.#tracker.replace(() => this.#copy.apply(merged, left.deleted), left);
+      this.#saved = left;
+      await this.#storeIfPossible(false);
       return loaded;
     }
     this.#arrived(state);
+    this.#saved = left;
+    await this.#storeIfPossible(false);
     return isSame ? null : this.#describe(merged, false);
   }
 
   /** The copy has this version from the server now. */
   #arrived(state: ModelState): void {
     this.#committed = null;
+    this.#unanswered = null;
     this.#version = state.version;
     this.#checksum = state.checksum;
+    this.#packages = state.packages;
+    this.#storedBase = null;
+    this.#saved = NO_EDITS;
     if (this.#options.revertible === true) {
-      state.elements.forEach((each) => this.#base.set(each.id, each));
+      for (const each of state.elements) {
+        if (each.root === true && this.#base.get(each.id)?.root !== true) {
+          // it comes after the others at the top, as in the resource
+          this.#base.delete(each.id);
+        }
+        this.#base.set(each.id, each);
+      }
       state.deleted.forEach((id) => this.#base.delete(id));
     }
   }
@@ -513,6 +778,9 @@ export class Project {
   discard(): Promise<Change | null> {
     return this.#oneAtATime(async () => {
       let state: ModelState;
+      if (await this.#isOutdatedModel()) {
+        return this.#loadAndStore(new ModelChangedError());
+      }
       try {
         state = await this.#post<ModelState>("changes", {
           version: this.#version,
@@ -521,14 +789,36 @@ export class Project {
         });
       } catch (error) {
         if (error instanceof ServerError && error.status === 410) {
-          return this.#load(error);
+          return this.#loadAndStore(error);
         }
         throw error;
       }
       this.#unanswered = null;
       await this.#knowPackages(state);
-      return this.#accept(state);
+      const change = await this.#accept(state);
+      await this.#storeIfPossible(true);
+      return change;
     });
+  }
+
+  async #loadAndStore(reason?: Error, unlessEdited = false): Promise<Change | null> {
+    const change = await this.#load(reason, unlessEdited);
+    if (change !== null) {
+      await this.#storeIfPossible(true);
+    }
+    return change;
+  }
+
+  /** Whether the server has another version of the model than the copy, which it can only get in a restart. */
+  async #isOutdatedModel(): Promise<boolean> {
+    if (this.#mayHaveNewModel) {
+      const now = new Map((await this.#get<PackageDocument[]>("metamodel")).map((each) => [each.nsURI, each.ecore]));
+      this.#hasOldModel ||=
+        this.#packages.some((each) => !now.has(each)) ||
+        this.#documents.some((each) => now.get(each.nsURI) !== each.ecore);
+      this.#mayHaveNewModel = false;
+    }
+    return this.#hasOldModel;
   }
 
   /**
@@ -543,6 +833,9 @@ export class Project {
 
   async #isBehind(): Promise<boolean> {
     await this.#busy;
+    if (await this.#isOutdatedModel()) {
+      return true;
+    }
     const { version, checksum } = await this.#get<{ version: number; checksum: string }>("version");
     return version !== this.#version || checksum !== this.#checksum;
   }
@@ -550,6 +843,9 @@ export class Project {
   async #catchUp(): Promise<Change | null> {
     if (this.hasEdits) {
       return null;
+    }
+    if (await this.#isOutdatedModel()) {
+      return this.#loadAndStore(new ModelChangedError(), true);
     }
     let reason: Error | undefined;
     const state = await this.#get<ModelState>(
@@ -562,14 +858,19 @@ export class Project {
       throw error;
     });
     if (state === null) {
-      return this.#load(reason, true);
+      return this.#loadAndStore(reason, true);
     }
     if (state.version === this.#version) {
       return null;
     }
     await this.#knowPackages(state);
     // the program may have made edits meanwhile
-    return this.hasEdits ? null : this.#accept(state);
+    if (this.hasEdits) {
+      return null;
+    }
+    const change = await this.#accept(state);
+    await this.#storeIfPossible(false);
+    return change;
   }
 
   /** Makes the copy what the server says, without edits. */
@@ -588,13 +889,19 @@ export class Project {
     const again = this.#unanswered === request;
     this.#unanswered = request;
     const revision = again ? -1 : this.#tracker.revision;
+    if (!again && this.#stored !== null) {
+      this.#saved = { elements: request.elements, deleted: request.deleted };
+    }
+    // with the id of the commit, which the server needs to recognize it if this program ends before the answer
+    const isStored = await this.#storeIfPossible(false);
     let answer: CommitAnswer;
     try {
-      answer = await this.#post<CommitAnswer>("commits", request);
+      answer = await this.#sendEdits<CommitAnswer>("commits", request);
     } catch (error) {
       if (error instanceof ServerError && error.status >= 400 && error.status < 500 && error.status !== 408) {
         // it was refused, so it isn't stored
         this.#unanswered = null;
+        await this.#storeIfPossible(false);
       }
       throw error;
     }
@@ -604,12 +911,14 @@ export class Project {
     const isSame = again
       ? sameEdits(this.#tracker.edits(), this.#committed)
       : revision === this.#tracker.revision;
-    return { change: isSame ? await this.#accept(answer.state) : null, overwritten: answer.overwritten };
+    const change = isSame ? await this.#accept(answer.state) : null;
+    await this.#storeIfPossible(!isStored);
+    return { change, overwritten: answer.overwritten };
   }
 
   /** Loads the whole model again, into new objects. Edits are lost. */
   reload(): Promise<Change> {
-    return this.#oneAtATime(async () => (await this.#load()) as Change);
+    return this.#oneAtATime(async () => (await this.#loadAndStore()) as Change);
   }
 
   /**
@@ -617,30 +926,30 @@ export class Project {
    */
   follow(options: FollowOptions = {}): () => void {
     const stop = new AbortController();
+    this.#following.add(stop);
+    let connections = 0;
     const refresh = async (): Promise<void> => {
-      if (options.hold === true) {
-        if (await this.#isBehind()) {
-          options.onWaiting?.();
+      if (options.hold !== true) {
+        const change = await this.refresh();
+        if (change !== null && !stop.signal.aborted) {
+          options.onChange?.(change);
         }
-        return;
       }
-      const change = await this.refresh();
-      if (change !== null && !stop.signal.aborted) {
-        options.onChange?.(change);
-      }
-    };
-    const newVersion = async (): Promise<void> => {
-      await refresh();
-      if (options.hold !== true && this.hasEdits && !stop.signal.aborted) {
+      if ((options.hold === true || this.hasEdits) && (await this.#isBehind()) && !stop.signal.aborted) {
         options.onWaiting?.();
       }
     };
     void readEvents({
-      open: (signal) => this.#client.request(`projects/${encodeURIComponent(this.id)}/events`, { signal }),
+      open: (signal) =>
+        this.#client.request(`projects/${encodeURIComponent(this.id)}/events`, { signal }, this.#user),
       signal: stop.signal,
       // a version may have come before the server began to tell
-      onOpen: refresh,
-      onVersion: newVersion,
+      onOpen: () => {
+        // the server may have been restarted in between
+        this.#mayHaveNewModel ||= connections++ > 0;
+        return refresh();
+      },
+      onVersion: refresh,
       onDeleted: () => options.onDeleted?.(),
       onError: (error) => {
         const refused = error instanceof ServerError && [401, 403, 404].includes(error.status);
@@ -648,23 +957,27 @@ export class Project {
         options.onError?.(error, goesOn);
         return goesOn;
       },
-    });
+    }).finally(() => this.#following.delete(stop));
     return () => stop.abort();
   }
 
   #oneAtATime<T>(task: () => Promise<T>): Promise<T> {
-    const result = this.#busy.then(task);
+    const result = this.#busy.then(() => {
+      if (this.#isClosed) {
+        throw new Error("The project is closed");
+      }
+      return task();
+    });
     this.#busy = result.catch(() => undefined);
     return result;
   }
 
   async #get<T>(what: string): Promise<T> {
-    const answer = await this.#client.request(`projects/${encodeURIComponent(this.id)}/${what}`);
-    return answer.json() as Promise<T>;
+    return (await this.#request(what)).json() as Promise<T>;
   }
 
   async #post<T>(what: string, body: unknown): Promise<T> {
-    const answer = await this.#client.request(`projects/${encodeURIComponent(this.id)}/${what}`, {
+    const answer = await this.#request(what, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -672,39 +985,84 @@ export class Project {
     return answer.json() as Promise<T>;
   }
 
-  /** @param unlessEdited whether edits made meanwhile are worth more than the new copy */
-  async #load(reason?: Error, unlessEdited = false): Promise<Change | null> {
-    const state = await this.#get<ModelState>("model");
-    // the old copy stays in use if this fails
+  async #request(what: string, init?: RequestInit): Promise<Response> {
+    try {
+      return await this.#client.request(`projects/${encodeURIComponent(this.id)}/${what}`, init, this.#user);
+    } catch (error) {
+      if (error instanceof ServerError && (error.status === 0 || error.sessionEnded)) {
+        // so it does after a restart
+        this.#mayHaveNewModel = true;
+      }
+      throw error;
+    }
+  }
+
+  async #sendEdits<T>(what: string, request: CommitRequest | MergeRequest): Promise<T> {
+    try {
+      return await this.#post<T>(what, request);
+    } catch (error) {
+      if (error instanceof ServerError && error.status === 422) {
+        this.#hasOldModel = true;
+        throw new ModelChangedError({ cause: error });
+      }
+      throw error;
+    }
+  }
+
+  #newSet(): ResourceSet {
     const set = new ResourceSet();
     for (const each of this.#options.packages ?? []) {
       register(set, each);
     }
-    await this.#knowPackages(state, set);
-    const resource = set.createResource(`emfstore:/${encodeURIComponent(this.id)}`);
-    const copy = new Copy(resource, set.packageRegistry);
-    copy.apply(state);
+    return set;
+  }
+
+  /** @param unlessEdited whether edits made meanwhile are worth more than the new copy */
+  async #load(reason?: Error, unlessEdited = false): Promise<Change | null> {
+    const state = await this.#get<ModelState>("model");
+    // the old copy stays in use if this fails
+    const set = this.#newSet();
+    const documents = await this.#loadUnknown(state, set);
     if (unlessEdited && this.hasEdits) {
       return null;
     }
+    this.#begin(set, state, documents);
+    return this.#describe(state, true, reason);
+  }
+
+  /** Starts a new copy with new objects and no edits. */
+  #begin(set: ResourceSet, state: ModelState, documents: readonly PackageDocument[]): void {
+    const resource = set.createResource(`emfstore:/${encodeURIComponent(this.id)}`);
+    const copy = new Copy(resource, set.packageRegistry);
+    copy.apply(state);
     this.#unanswered = null;
     this.#base.clear();
     this.#tracker = new EditTracker(copy, resource, () => this.#listeners.forEach((each) => each()));
     this.#set = set;
     this.#resource = resource;
     this.#copy = copy;
+    this.#documents = documents;
+    this.#hasOldModel = false;
     this.#arrived(state);
-    return this.#describe(state, true, reason);
   }
 
-  async #knowPackages(state: ModelState, set: ResourceSet = this.#set): Promise<void> {
+  async #knowPackages(state: ModelState): Promise<void> {
+    this.#documents = [...this.#documents, ...(await this.#loadUnknown(state, this.#set))];
+  }
+
+  /** @returns the packages that came from the server */
+  async #loadUnknown(state: ModelState, set: ResourceSet): Promise<readonly PackageDocument[]> {
     const unknown = (): string[] => state.packages.filter((each) => set.packageRegistry.getEPackage(each) === null);
+    let loaded: readonly PackageDocument[] = [];
     if (unknown().length > 0 && this.#options.packages === undefined) {
-      await loadPackages(await this.#get<PackageDocument[]>("metamodel"), set);
+      const documents = await this.#get<PackageDocument[]>("metamodel");
+      loaded = documents.filter((each) => set.packageRegistry.getEPackage(each.nsURI) === null);
+      await loadPackages(loaded, set);
     }
     if (unknown().length > 0) {
       throw new UnknownModelError(unknown());
     }
+    return loaded;
   }
 
   #describe(state: ModelState, reloaded: boolean, reason?: Error): Change {

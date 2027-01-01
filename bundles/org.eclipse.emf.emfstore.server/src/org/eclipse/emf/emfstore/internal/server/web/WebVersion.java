@@ -52,11 +52,21 @@ final class WebVersion {
 	private static final Pattern ID = Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]{0,99}"); //$NON-NLS-1$
 
 	/** What a client sent makes no sense for the project. */
-	static final class InvalidEditException extends Exception {
+	static class InvalidEditException extends Exception {
 		private static final long serialVersionUID = 1L;
 
 		InvalidEditException(String message) {
 			super(message);
+		}
+	}
+
+	/** The client made its edits with another version of the model than the project has now. */
+	static final class OtherModelException extends InvalidEditException {
+		private static final long serialVersionUID = 1L;
+
+		OtherModelException(String namespace) {
+			super("The edits were made with the model " + namespace //$NON-NLS-1$
+				+ ", and the project has another version of it now."); //$NON-NLS-1$
 		}
 	}
 
@@ -181,15 +191,29 @@ final class WebVersion {
 			}
 			drafts.put(id, new Draft(eClass));
 			classes.put(id, eClass);
+		} else if (change.get("class") instanceof String) { //$NON-NLS-1$
+			// features of the same name may mean something else now
+			final String namespace = namespace((String) change.get("class")); //$NON-NLS-1$
+			if (!namespace.equals(namespace(WebMetamodel.getAddress(drafts.get(id).eClass)))) {
+				throw new OtherModelException(namespace);
+			}
 		}
 		drafts.get(id).isRoot = isRoot;
 	}
 
-	private static EClass eClass(String address) throws InvalidEditException {
+	private static String namespace(String address) {
 		final int hash = address.indexOf("#//"); //$NON-NLS-1$
-		final EPackage ePackage = hash < 0 ? null
-			: EPackage.Registry.INSTANCE.getEPackage(address.substring(0, hash));
-		final Object found = ePackage == null ? null : ePackage.getEClassifier(address.substring(hash + 3));
+		return hash < 0 ? address : address.substring(0, hash);
+	}
+
+	private static EClass eClass(String address) throws InvalidEditException {
+		final String namespace = namespace(address);
+		final EPackage ePackage = EPackage.Registry.INSTANCE.getEPackage(namespace);
+		if (ePackage == null) {
+			throw new OtherModelException(namespace);
+		}
+		final Object found = address.length() < namespace.length() + 3 ? null
+			: ePackage.getEClassifier(address.substring(namespace.length() + 3));
 		if (!(found instanceof EClass) || ((EClass) found).isAbstract() || ((EClass) found).isInterface()) {
 			throw new InvalidEditException("There are no elements of the class " + address + '.'); //$NON-NLS-1$
 		}

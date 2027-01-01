@@ -369,6 +369,7 @@ public class WebClientTest extends AbstractAdministrationTest {
 		if (random.nextInt(4) == 0) {
 			tell("revert " + random.nextInt(1000000) + ' ' + random.nextInt(10));
 		}
+		reopenSometimes(random);
 		if (random.nextBoolean()) {
 			// the web client has to merge
 			change(random, 1 + random.nextInt(8));
@@ -383,13 +384,20 @@ public class WebClientTest extends AbstractAdministrationTest {
 			assertTrue(tell("update").contains(" same "));
 		} else {
 			if (kind == 3) {
+				if (random.nextInt(3) == 0) {
+					tell("lose");
+					reopenSometimes(random);
+				}
 				tell("merge");
+				reopenSometimes(random);
 				tell("revert " + random.nextInt(1000000) + ' ' + random.nextInt(6));
 				tell("edit " + random.nextInt(1000000) + ' ' + random.nextInt(3));
 			}
 			if (kind == 1) {
 				tell("lose");
+				reopenSometimes(random);
 				tell("edit " + random.nextInt(1000000) + ' ' + random.nextInt(3));
+				reopenSometimes(random);
 			}
 			final int during = random.nextInt(3) == 0 ? 1 + random.nextInt(5) : 0;
 			assertTrue(tell("commit " + random.nextInt(1000000) + ' ' + during).contains(" same "));
@@ -409,6 +417,13 @@ public class WebClientTest extends AbstractAdministrationTest {
 		}
 		assertTrue(tell("refresh").startsWith("done " + project.getBaseVersion().getIdentifier() + " same"));
 		assertSameContents(project.getBaseVersion().getIdentifier());
+	}
+
+	/* the page is closed, and opened again without a connection */
+	private void reopenSometimes(Random random) throws Exception {
+		if (random.nextInt(3) == 0) {
+			tell("reopen " + random.nextInt(1000000) + ' ' + random.nextInt(6));
+		}
 	}
 
 	// ---- random changes

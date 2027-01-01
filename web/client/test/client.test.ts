@@ -301,8 +301,12 @@ test("going back to kept edits brings the same objects back, and refuses edits o
 });
 
 test("a program can be told of newer versions and still decide when they come", async () => {
+  let end = (): void => undefined;
   const events = new Response(new ReadableStream({
-    start: (stream) => stream.enqueue(new TextEncoder().encode("event: version\ndata: {}\n\n")),
+    start: (stream) => {
+      stream.enqueue(new TextEncoder().encode("event: version\ndata: {}\n\n"));
+      end = () => stream.close();
+    },
   }));
   const answers: Record<string, unknown> = { model: START, metamodel, events, version: { version: 2, checksum: "2" } };
   const project = await serve(answers).client.open("p");
@@ -316,5 +320,6 @@ test("a program can be told of newer versions and still decide when they come", 
       },
     });
   });
+  end();
   assert.equal(project.version, 1);
 });

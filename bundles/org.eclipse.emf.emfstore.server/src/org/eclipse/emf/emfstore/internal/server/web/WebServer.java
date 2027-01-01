@@ -61,6 +61,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionS
 import org.eclipse.emf.emfstore.internal.server.model.versioning.VersioningFactory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.Versions;
 import org.eclipse.emf.emfstore.internal.server.web.WebVersion.InvalidEditException;
+import org.eclipse.emf.emfstore.internal.server.web.WebVersion.OtherModelException;
 import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
 import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -250,6 +251,8 @@ public final class WebServer {
 				send(request, response, callback, HttpStatus.OK_200, read(parts, session, request));
 			} catch (final Refusal ex) {
 				refuse(request, response, callback, ex.status, ex.getMessage());
+			} catch (final OtherModelException ex) {
+				refuse(request, response, callback, HttpStatus.UNPROCESSABLE_ENTITY_422, ex.getMessage());
 			} catch (final InvalidEditException ex) {
 				refuse(request, response, callback, HttpStatus.BAD_REQUEST_400, ex.getMessage());
 			} catch (final ESException ex) {
@@ -568,6 +571,7 @@ public final class WebServer {
 		base.setProjectStateChecksum(edits.getChecksum());
 		final PrimaryVersionSpec head = getHead(session, projectId);
 		final List<AbstractChangePackage> incoming = getChanges(session, projectId, base, head);
+		edits.noteUnanswered(incoming);
 		final Project baseProject = (Project) call("getProject", session, projectId, base); //$NON-NLS-1$
 		final Project headProject = (Project) call("getProject", session, projectId, head); //$NON-NLS-1$
 		final Project mergedProject = copyOf(headProject);

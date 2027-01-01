@@ -14,6 +14,9 @@ project.resource.contents.get(0).eSet("name", "New name");
 await project.commit("Renamed");
 ```
 
+With `storage: new IndexedDbStorage()` in the client's options, projects can also be opened and edited without a connection, and
+committed later.
+
 It needs a server of the same or a newer version of the
 [EMFStore 2 fork](https://github.com/sdybiec/org.eclipse.emf.emfstore.core), with its interface for web clients turned on.
 [Web clients](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/master/docs/web-clients.md) describes both.

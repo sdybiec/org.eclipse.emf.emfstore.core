@@ -1,12 +1,12 @@
 # Web clients
 
 A program in a browser can open EMFStore projects, edit them, and see changes as soon as others commit them. It uses the same
-projects, users and rights as desktop clients, and what it commits is a version like any other. Editing needs a connection for
-each commit; edits aren't kept when the page is closed.
+projects, users and rights as desktop clients, and what it commits is a version like any other. It can also work
+[without a connection](#working-without-a-connection) and commit later.
 
 There are two parts: an interface on the server that is off by default, and a TypeScript package, `web/client`, that keeps a
-project as a live model of [Sapwood](https://github.com/sdybiec/sapwood), an implementation of EMF for browsers. It will
-be on npm as `emfstore-web-client`.
+project as a live model of [Sapwood](https://github.com/sdybiec/sapwood), an implementation of EMF for browsers. It is on
+npm as `emfstore-web-client`.
 
 ## Turning it on
 
@@ -94,6 +94,77 @@ const { change, overwritten } = await project.commit("Added the second edition")
 A commit isn't a group: if somebody else later changes a part of it, only that part gives way. Desktop clients can mark commands
 as belonging together; web clients can't yet.
 
+## Working without a connection
+
+Give the client a storage, and it keeps a copy of each project that it opens. Saved edits outlive the page, a crash and a
+restart of the computer:
+
+```typescript
+import { EmfStoreClient, IndexedDbStorage, ServerError } from "emfstore-web-client";
+
+const client = new EmfStoreClient({ url: "https://models.example.com", storage: new IndexedDbStorage() });
+try {
+  localStorage.setItem("user", await client.logIn(user, password));
+} catch (error) {
+  const before = localStorage.getItem("user");
+  if (!(error instanceof ServerError) || error.status !== 0 || before === null) {
+    throw error;
+  }
+  client.workAs(before); // no connection: go on with the stored copies of that user
+}
+const project = await client.open(id); // the stored copy, if there is one
+book.eSet("title", "EMF, third edition");
+await project.save();
+```
+
+- **`open` takes the stored copy** with its saved edits and doesn't ask the server. `follow`, `refresh` or `update` bring newer
+  versions. A project without a copy is loaded from the server, so open it once while there is a connection.
+- **`save` stores the edits.** Edits that weren't saved are gone with the page. `commit` and `update` save by themselves, so an
+  interrupted commit isn't stored twice on the server either. `save` fails if the browser has no space. A commit then still
+  works, and `onStorageError` in the options of `open` is told that the copy isn't stored.
+- **`storedProjects` lists the copies** without a connection, with `hasEdits` for those that have something to commit.
+  `deleteStored` deletes one, with its edits.
+- **One tab at a time.** `open` fails with a `CopyInUseError` while another tab has the copy open. With `stored: false` the
+  project can be opened beside it, from the server and without storing anything. `close` lets others open the copy.
+- **Each user has their own copies.** The client never shows or sends what another user of the same browser stored. But the
+  copies aren't encrypted: whoever can use the browser's developer tools on that account of the computer can read them.
+- **Ask the browser to keep the data** with `navigator.storage.persist()`, best when the user saves for the first time. Without
+  it, a browser may delete the copies when the disk is nearly full. Safari also deletes them after seven days
+  in which the user didn't use the site, unless it was added to the home screen. So users of Safari should add it there.
+- **After a login,** call `follow` again: it gives up when the session ends, which includes the time after `workAs`.
+- **If the model got a newer version** on the server meanwhile, a copy without edits is loaded again. Edits made with the old
+  version can't be committed: `commit` and `update` fail with a `ModelChangedError`. The edits stay in the copy until `discard`.
+- **If the history was trimmed** so far that the server no longer knows the copy's version, `commit` fails with status 410. Trimming
+  keeps what a user still needs, but it knows only the newest version that each user got in any program. Keep enough
+  [days of history](administration.md#storage-and-history) for the longest time somebody works without a connection.
+
+The program itself has to start without a connection, too. A service worker does that, which needs HTTPS:
+
+```javascript
+// sw.js, which the page registers with navigator.serviceWorker.register("/sw.js")
+const CACHE = "program-1"; // another name for each release
+const FILES = ["/", "/program.js"]; // all that the page loads
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(caches.keys().then((names) =>
+    Promise.all(names.filter((name) => name !== CACHE).map((name) => caches.delete(name)))));
+});
+self.addEventListener("fetch", (event) => {
+  const { pathname, origin } = new URL(event.request.url);
+  // the answers of EMFStore must always be new
+  if (event.request.method === "GET" && origin === location.origin && !pathname.startsWith("/web/")) {
+    event.respondWith(caches.match(event.request).then((found) => found ?? fetch(event.request)));
+  }
+});
+```
+
+`CopyStorage` can be implemented for another place, such as files of a program that runs in Node.js.
+
+## The session
+
 The session is kept in memory, so a page that is loaded again needs a new login. Think twice before you store it: any script
 on the page could read it and use it as the user.
 
@@ -173,12 +244,14 @@ A commit names what the client changed since its version:
 - `committed`, with `elements` and `deleted`, is for a client that edited its copy during an earlier commit and still has the old
   version. It names what that commit held.
 
-A merge takes the same, without `id` and `message`, and two more:
+A merge takes the same, without `id` and `message`, and some more:
 
 - `ask`: `true` to get only the conflicts if there are any that neither `theirs` nor `mine` decides. `theirs` in the answer then
   holds their elements as they are in the newest version.
 - `theirs`: the ids of the elements where the others win a conflict.
 - `mine`: the ids of the elements where the edits win, as they do without it. It only matters for `ask`.
+- `unanswered`: a commit whose answer the client didn't get, as it was sent. If the server stored it, its edits count as
+  `committed`. If it didn't, they are merged and not stored.
 
 The answer has `conflicts`, a list of the ids of the elements that are decided together for each conflict; `state`, what changed
 since the client's version; and `edits`, the elements where the edits still make a difference, with the edits. Elements in
@@ -195,6 +268,7 @@ that the client named, as it is now.
 | 409 | There is a newer version, and the commit said `"onlyNewest": true`. |
 | 410 | The server can't say what changed since that version, because its history was trimmed or it was restored from a backup. Load the model again. |
 | 413 | The commit is larger than 32 MB. |
+| 422 | The edits were made with another version of the model than the project has now. |
 | 423 | Another user's desktop client is syncing and holds the project. Try again. |
 | 503 | The server is in maintenance; the error has the operator's message. Or others commit all the time. Try again later. |
 
