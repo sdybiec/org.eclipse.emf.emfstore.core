@@ -11,7 +11,6 @@
 package org.eclipse.emf.emfstore.internal.client.test.sync;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -166,7 +165,9 @@ public class ChecksumTimeZoneTest extends AbstractHttpSyncTest {
 		assertEquals(ZONE, ChecksumTimeZone.read(folder.toPath()).getID());
 		assertEquals(ZONE, ChecksumTimeZone.read(folderOf(alice()).toPath()).getID());
 		copy.delete(new NullProgressMonitor());
-		assertFalse("nothing is left", folder.exists()); //$NON-NLS-1$
+		// if changes are kept in memory, EMFStore leaves the empty folder for attachments
+		final File[] left = folder.listFiles(File::isFile);
+		assertTrue("no file is left", left == null || left.length == 0); //$NON-NLS-1$
 	}
 
 	@Test
