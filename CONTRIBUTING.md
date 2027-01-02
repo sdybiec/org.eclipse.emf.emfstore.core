@@ -58,7 +58,8 @@ time. `-Djacoco.skip=false` records the coverage in `tests/coverage/jacoco.exec`
 `TortureTest` runs random edits, syncs, crashes and restarts of several clients and compares the result with a simple
 model of what should have happened. When it fails it prints the seed and the shortest sequence of steps that still
 fails. Run it with more seeds if you touch recording, update, commit or merge. `DirectoryRandomTest` does the same for the
-folder tree.
+folder tree. `ServerRestartRandomTest` stops and crashes a real server during the clients' calls; run it with more seeds if you
+touch how the server saves, starts or stops.
 
 The performance workflow measures each push against 1.9.0. [releng/performance](releng/performance/README.md) explains
 how to run the full comparison.

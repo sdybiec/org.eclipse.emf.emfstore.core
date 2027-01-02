@@ -163,12 +163,6 @@ public class DailyOperationTest extends AbstractAdministrationTest {
 		}
 	}
 
-	private void restartWith(Map<String, String> settings) throws Exception {
-		ServerUtil.stopServer();
-		PropertiesFile.update(new File(ServerConfiguration.getConfFile()), settings);
-		start();
-	}
-
 	private List<Map<String, Object>> awaitAudit(String user) throws InterruptedException {
 		final long end = System.currentTimeMillis() + WAIT;
 		while (System.currentTimeMillis() < end) {

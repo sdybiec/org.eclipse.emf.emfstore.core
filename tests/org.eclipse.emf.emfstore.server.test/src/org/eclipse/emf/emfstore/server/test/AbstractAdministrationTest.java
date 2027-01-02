@@ -155,6 +155,12 @@ public abstract class AbstractAdministrationTest {
 		start();
 	}
 
+	protected void restartWith(Map<String, String> settings) throws Exception {
+		ServerUtil.stopServer();
+		PropertiesFile.update(new File(ServerConfiguration.getConfFile()), settings);
+		start();
+	}
+
 	protected int run(String... arguments) {
 		final ByteArrayOutputStream out = new ByteArrayOutputStream();
 		final ByteArrayOutputStream err = new ByteArrayOutputStream();

@@ -125,6 +125,7 @@ its name should start with `get`; `ServerCalls` takes any other new name for a c
 | `SlotMergeTest`, `SlotMergeRandomTest` | the merge rules, and random models checked for lost changes |
 | `TortureTest` | random edits, syncs, faults, crashes and restarts of several clients, compared with `ReferenceModel` |
 | `DirectoryRandomTest` | random changes of three clients to one folder tree, offline and with undo; every document stays findable |
+| `ServerRestartRandomTest` | a real server crashes or stops at any write of a call of three clients; no confirmed version, change or file is lost |
 | `ProjectInvariants` | not a test but a checker that others call: ids, references and saved files of a project agree |
 | `Emfstore1DataTest` | opens a server folder and a workspace that 1.9.0 wrote |
 | `ScenarioPerformanceTest` | time, memory and number of calls of typical actions, with limits |
@@ -137,4 +138,6 @@ xvfb-run -a ./mvnw -o -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.
 
 It prints the seed of a failure and shortens it to the fewest steps that still fail. `-Demfstore.torture.featuremaps=50` makes
 half of the steps edits of feature maps; the default is 20 percent. `DirectoryRandomTest` takes `emfstore.folders.seed`,
-`emfstore.folders.seeds` and `emfstore.folders.steps` in `-Demfstore.folders.args`.
+`emfstore.folders.seeds` and `emfstore.folders.steps` in `-Demfstore.folders.args`. `ServerRestartRandomTest` in
+`org.eclipse.emf.emfstore.server.test` takes `emfstore.restart.seed`, `emfstore.restart.seeds` and `emfstore.restart.steps` in
+`-Demfstore.restart.args`.
