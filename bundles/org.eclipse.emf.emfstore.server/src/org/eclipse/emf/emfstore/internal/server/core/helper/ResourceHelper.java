@@ -24,6 +24,7 @@ import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.impl.IdEObjectCollectionImpl;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
+import org.eclipse.emf.emfstore.internal.common.model.util.CompressedFiles;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -152,6 +153,32 @@ public class ResourceHelper {
 			}
 		});
 		version.setProjectStateResource(null);
+	}
+
+	/**
+	 * Compresses a stored project state that stays, if the server is told to compress. Within a commit this happens once
+	 * the new version is in place, so that the commit doesn't depend on it.
+	 *
+	 * @param version
+	 *            the version of the project state
+	 */
+	public void compressProjectState(Version version) {
+		final int level = ServerConfiguration.getStorageCompression();
+		final URI uri = ESServerURIUtil.createProjectStateURI(version.eResource().getURI());
+		final URI file = ModelUtil.createResourceSetForURI(uri).getURIConverter().normalize(uri);
+		if (level == 0 || !file.isFile()) {
+			return;
+		}
+		AtomicFileGroup.afterCommit(new Runnable() {
+			public void run() {
+				try {
+					CompressedFiles.convert(new File(file.toFileString()).toPath(), level);
+				} catch (final IOException e) {
+					// harmless: it can be read either way
+					ModelUtil.logWarning("Could not compress " + file, e);
+				}
+			}
+		});
 	}
 
 	private static void logNotDeleted(Version version, ProjectId projectId, IOException e) {

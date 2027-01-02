@@ -57,7 +57,8 @@ rights of project administrators.
 | `emfstore.events.heartbeat` | `20000` | After how many milliseconds a waiting client gets a sign of life, and its access is checked again. At most `20000`. |
 | `emfstore.lease.duration` | `30000` | After how many milliseconds a client that disappeared loses its lease. |
 | `emfstore.lease.commitWait` | `120000` | How many milliseconds a plain commit waits for another client's sync. |
-| `emfstore.persistence.version.projectstate.everyxversions` | `50` in a new file | How often the whole project is saved. In between, only changes are. |
+| `emfstore.persistence.version.projectstate.everyxversions` | `50` in a new file, `1` if missing | How often the whole project is saved. In between, only changes are. With `1`, every version is a full copy, which usually [takes far more space](administration.md#less-space-for-the-same-history) than anything else. |
+| `emfstore.persistence.compression` | `1` in a new file, `0` if missing | The gzip level, `0` to `9`, for [stored changes and saved projects](administration.md#less-space-for-the-same-history). `0` doesn't compress. It applies to new files; `storage-convert` applies it to those that are there. Servers up to 2.16.3 can't read compressed files. A system property of this name wins. |
 | `emfstore.persistence.version.cache` | `8` | How many past versions the server keeps in memory after it assembled them from a saved project and the changes after it. They are given up when memory runs short. `0` turns this off. A system property of this name wins. |
 | `emfstore.accesscontrol.authentication.policy` | `model` in new servers, `spfv` if missing | Where passwords are: `model` is the server's data, `spfv` a property file, or `ldap`. [Moving them](administration.md#passwords) |
 | `emfstore.accesscontrol.authentication.superuser.password` | none | A new password for the super user. The server replaces it with a hash when it starts. |

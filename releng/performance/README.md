@@ -213,6 +213,68 @@ of disk):
 commit took 3.2 s, of which the server needed 1.7 to 2.0 s, and an update 1.3 s. A [prototype](tessera/README.md) shows how a server
 could commit to a project of that size in a fraction of the time.
 
+## Stored files and compression
+
+`StorageSizeTest` measures how large the files of a server are, and what gzip makes of them. It fills a project with elements that
+have a name, a description and a reference, and commits a mix of renamed, rewritten, linked, new and deleted elements. Names and
+descriptions are random words, because repeated text would flatter the compression. Measured on January 2, 2027; KB are 1,000 bytes:
+
+| Changes of one commit | Uncompressed | Level 1 | Level 6 |
+|---|---|---|---|
+| 1 edit | 1.6 KB | 0.6 KB | 0.6 KB |
+| 10 edits | 9.5 KB | 2.0 KB | 1.8 KB |
+| 100 edits | 89 KB | 13 KB | 10 KB |
+| 1,000 edits | 866 KB | 117 KB | 83 KB |
+
+| Whole project | Uncompressed | Level 1 | Level 6 | Time to compress, level 1 / 6 |
+|---|---|---|---|---|
+| 1,000 elements | 0.26 MB | 0.06 MB | 0.06 MB | 1 / 5 ms |
+| 10,000 elements | 2.5 MB | 0.64 MB | 0.56 MB | 15 / 56 ms |
+| 100,000 elements | 25 MB | 6.5 MB | 5.7 MB | 150 / 570 ms |
+
+Reading the largest one back takes 0.07 s longer than without compression.
+
+### What takes the space
+
+One saved project is as large as many commits, so how often it is saved matters most. This is calculated from the sizes above for
+1,000 versions of a project that doesn't grow, on a disk with blocks of 4 KB:
+
+| Elements | Edits per commit | Saved every | Uncompressed | Share of saved projects | Only changes compressed | Both compressed |
+|---|---|---|---|---|---|---|
+| 1,000 | 100 | 50 versions | 100 MB | 5% | 26 MB | 22 MB |
+| 10,000 | 100 | 50 versions | 147 MB | 36% | 74 MB | 36 MB |
+| 10,000 | 10 | 50 versions | 70 MB | 76% | 61 MB | 24 MB |
+| 10,000 | 10 | 10 versions | 272 MB | 94% | 264 MB | 75 MB |
+| 10,000 | 10 | every version | 2,550 MB | 99% | 2,542 MB | 654 MB |
+| 100,000 | 10 | 50 versions | 548 MB | 97% | 540 MB | 164 MB |
+
+As a rule of thumb, saved projects take more space than changes if the project has more elements than 3.5 × edits per commit ×
+versions between two saved ones. Going from every version to every 50th saves more than any compression.
+
+### Why it works like this
+
+- **Both kinds of files are compressed.** Changes shrink more, but for most projects the saved ones take more space. Compressing
+  only the changes would leave up to 99% as it is.
+- **Level 1 is the default.** For a saved project, level 6 is 13% smaller and takes four times as long.
+- **The latest saved project stays uncompressed.** The server writes it with every commit, and usually deletes it with the next.
+  Compressing it would add 0.15 s to each commit to a project of 100,000 elements, and save nothing in the long run. It is
+  compressed when the next version replaces it and it stays, which is one commit in 50.
+- **Each file is compressed by itself.** Packing many versions into one file would save more, because most change files are small
+  and alike: 24,000 files of our tests shrank 6.5 times one by one and 16 times as one. But then a commit, trimming, or one damaged
+  byte would affect many versions instead of one. Small files have a limit, too: a disk uses at least one block for each.
+- **Names don't change.** Each version has exactly one file for its changes, compressed or not, so no two can contradict each other.
+- **A file system that compresses** (Btrfs, ZFS, NTFS) does much of this without EMFStore, and then there is no reason to turn
+  compression on here as well. It isn't available everywhere, and containers and cloud disks often lack it.
+
+These projects are made up. Real edits are often more alike: the change files of one real server shrank 28 times. `storage` shows
+what your projects take, with saved projects (`statesBytes`) and changes (`changesBytes`) apart.
+
+To measure it again (about a minute; `emfstore.perf.sizes` names the numbers of elements):
+
+```bash
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=StorageSizeTest "-Demfstore.perf.args=-Demfstore.perf.sizes=1000,10000,100000 -Xmx5g"
+```
+
 ## Run it yourself
 
 You need Java 21, Python 3, Git, `xvfb-run`, 3 GB of disk and access to Maven Central and download.eclipse.org.

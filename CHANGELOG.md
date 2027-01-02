@@ -2,6 +2,15 @@
 
 ## 2.16.4 (2027-01-02)
 
+### Added
+
+- The server can compress stored changes and project states, with the setting `emfstore.persistence.compression`. Project states
+  get about 4 times smaller and changes 3 to 8 times or more. New servers compress. Existing ones do it once you add the setting,
+  because servers up to 2.16.3 can't read compressed files. The new command `storage-convert` compresses or uncompresses what is
+  stored already, while the server runs. See [Less space for the same
+  history](docs/administration.md#less-space-for-the-same-history) and [what we
+  measured](releng/performance/README.md#stored-files-and-compression).
+
 ### Fixed
 
 - **Folders:** if one user moved or renamed an entry while another deleted it or its directory, and the move won, the entry came

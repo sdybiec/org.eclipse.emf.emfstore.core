@@ -54,6 +54,10 @@ container's id and the position, so that every client and the server arrive at t
 The server writes its files with `AtomicFileGroup` too. The files of a commit form one group in the project's folder, and
 the list of projects is written last. `EMFStoreController` recovers interrupted saves before it loads anything.
 
+Changes and project states can be gzip files with the same names. `CompressedFiles` tells them apart by their first two bytes, and
+`XMIServerURIConverter` reads both, so code that loads them through EMF needn't care. Code that opens such a file itself must use
+`CompressedFiles.open`. Migrators get uncompressed copies.
+
 A project's folder has at least two files for each version, so code that runs with every call must open files by name and never list
 the folder. The whole project is saved every few versions. `ProjectSubInterfaceImpl.getProjectFromVersion` assembles the others
 from the last saved one and the change packages after it. `AssembledVersions` keeps the results. They are shared, so take a copy
