@@ -6,6 +6,8 @@
 
 - **Folders:** if one user moves or renames a directory while another deletes it or a directory around it, and the move wins, the
   directory now keeps everything in it. Before, it came back empty.
+- **Large updates** are faster and allocate less memory, most of all for a client that was offline for long. The check for
+  listeners that change the model meanwhile (`emfstore.foreignChanges`) does less work for each change and finds the same.
 
 ## 2.16.4 (2027-01-02)
 

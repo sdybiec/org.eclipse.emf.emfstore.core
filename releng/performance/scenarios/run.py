@@ -35,6 +35,19 @@ def launcher(checkout):
                 and "launcher.gtk" not in j)
 
 
+def test_properties(target, folder, day):
+    """The file that names the test to run, which for the regatta day is a changed copy."""
+    path = os.path.join(target, "surefire.properties")
+    if not day:
+        return path
+    with open(path) as f:
+        text = f.read()
+    path = os.path.join(folder, "surefire.properties")
+    with open(path, "w") as f:
+        f.write(text.replace("ScenarioPerformanceTest", "RegattaDayTest"))
+    return path
+
+
 def run(args, version, number, work):
     checkout = os.path.join(args.prepared, version)
     target = os.path.join(checkout, HARNESS, "target")
@@ -46,7 +59,7 @@ def run(args, version, number, work):
     with open(os.path.join(folder, "configuration/config.ini"), "w") as f:
         f.write(config)
     settings = {"label": version, "profile": args.profile, "elements": args.elements, "output": folder,
-                "repetitions": args.repetitions, "largeMergeRepetitions": args.large}
+                "repetitions": args.repetitions, "largeMergeRepetitions": args.large, "batches": args.batches}
     command = (["xvfb-run", "-a", "java", "-Xms" + args.heap, "-Xmx" + args.heap,
                 "-Duser.home=" + os.path.join(folder, "home"), "-Djava.io.tmpdir=" + os.path.join(folder, "tmp")] +
                ["-Demfstore.perf.%s=%s" % s for s in settings.items()] +
@@ -54,7 +67,7 @@ def run(args, version, number, work):
                 "-dev", "file:" + os.path.join(target, "work/dev.properties"),
                 "-install", os.path.join(target, "work"), "-configuration", os.path.join(folder, "configuration"),
                 "-application", "org.eclipse.tycho.surefire.osgibooter.uitest",
-                "-testproperties", os.path.join(target, "surefire.properties"), "-nouithread"])
+                "-testproperties", test_properties(target, folder, args.day), "-nouithread"])
     log = os.path.join(folder, "log")
     with open(log, "w") as f:
         code = subprocess.run(command, stdout=f, stderr=subprocess.STDOUT, cwd=os.path.join(checkout, HARNESS)).returncode
@@ -84,6 +97,8 @@ def main():
     parser.add_argument("--runs", type=int, default=5, help="JVMs of each version")
     parser.add_argument("--repetitions", type=int, default=3, help="measured rounds of each JVM")
     parser.add_argument("--large", type=int, default=1, help="how many of them include the merges of 1,000 changes")
+    parser.add_argument("--day", action="store_true", help="run the regatta day instead of the single scenarios")
+    parser.add_argument("--batches", type=int, default=90, help="batches of results on a regatta day")
     parser.add_argument("--heap", default="4g")
     parser.add_argument("--work", help="where to keep workspaces and logs (default: a new temporary folder)")
     args = parser.parse_args()

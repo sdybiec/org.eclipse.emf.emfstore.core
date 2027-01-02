@@ -21,6 +21,9 @@ on:
       elements:
         description: Elements in the generated project
         default: '1000'
+      batches:
+        description: Batches of results on the regatta day, which has 10,000 elements
+        default: '30'
   push:
     paths:
       - 'bundles/**'
@@ -36,6 +39,7 @@ env:
   PROFILE: ${{ inputs.profile || 'wan' }}
   REPETITIONS: ${{ inputs.repetitions || '7' }}
   ELEMENTS: ${{ inputs.elements || '1000' }}
+  BATCHES: ${{ inputs.batches || '30' }}
 
 jobs:
   compare:
@@ -96,6 +100,7 @@ jobs:
           xvfb-run -a ./mvnw -B -e -f releng/emfstore-parent/pom.xml clean verify
           -Dtycho.localArtifacts=ignore -DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip -Djacoco.skip=true
           "-Demfstore.perf.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.repetitions=$REPETITIONS -Demfstore.perf.largeMergeRepetitions=2 -Demfstore.perf.elements=$ELEMENTS"
+          "-Demfstore.perf.day.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.batches=$BATCHES -Demfstore.perf.elements=10000"
 
       - name: Build and measure the fork
         working-directory: fork
@@ -103,6 +108,7 @@ jobs:
           xvfb-run -a ./mvnw -B -e -f releng/emfstore-parent/pom.xml clean verify
           -Dtycho.localArtifacts=ignore -DskipTests -Dmaven.javadoc.skip -Dcheckstyle.skip -Djacoco.skip=true
           "-Demfstore.perf.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.repetitions=$REPETITIONS -Demfstore.perf.largeMergeRepetitions=2 -Demfstore.perf.elements=$ELEMENTS"
+          "-Demfstore.perf.day.args=-Demfstore.perf.profile=$PROFILE -Demfstore.perf.batches=$BATCHES -Demfstore.perf.elements=10000"
 
       - name: Compare
         run: |
@@ -112,6 +118,7 @@ jobs:
           python3 -I fork/releng/performance/compare.py \
             results/scenarios-baseline-1.9.0-$PROFILE.json results/scenarios-fork-$PROFILE.json \
             results/scenarios-fork-$PROFILE.json results/scenarios-fork-ted-$PROFILE.json \
+            results/scenarios-baseline-1.9.0-day-$PROFILE.json results/scenarios-fork-day-$PROFILE.json \
             | tee results/comparison.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload results

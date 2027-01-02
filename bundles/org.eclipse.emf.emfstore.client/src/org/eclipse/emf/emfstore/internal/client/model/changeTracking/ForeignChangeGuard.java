@@ -157,6 +157,13 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 	private static final String UPDATE_CLASS = "org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase"; //$NON-NLS-1$
 	private static final String APPLY_CHANGES = "applyChanges"; //$NON-NLS-1$
 	private static final String ROLL_BACK = "rollBack"; //$NON-NLS-1$
+	/*
+	 * Where an operation starts changing the project. This is only some frames away, while the frames above grow with
+	 * every composite operation, and an update can cause hundreds of thousands of notifications. An operation is always
+	 * applied by the update itself: a listener that applies one would do so below the two above.
+	 */
+	private static final String OPERATIONS = "org.eclipse.emf.emfstore.internal.server.model.versioning.operations.impl."; //$NON-NLS-1$
+	private static final String APPLY = "apply"; //$NON-NLS-1$
 
 	private final ForeignChangeMode mode;
 	private final List<ForeignChange> changes = new ArrayList<ForeignChange>();
@@ -356,6 +363,9 @@ public class ForeignChangeGuard implements IdEObjectCollectionChangeObserver {
 			final String method = frame.getMethodName();
 			if ((APPLY_CHANGES.equals(method) || ROLL_BACK.equals(method))
 				&& UPDATE_CLASS.equals(frame.getClassName())) {
+				return null;
+			}
+			if (APPLY.equals(method) && frame.getClassName().startsWith(OPERATIONS)) {
 				return null;
 			}
 			if (E_NOTIFY.equals(method)) {

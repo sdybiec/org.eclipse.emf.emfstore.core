@@ -81,6 +81,10 @@ def report(base, fork):
             jvm(b), jvm(f),
             ratio(f["allocatedBytesJvm"], b["allocatedBytesJvm"])
             if "allocatedBytesJvm" in f and "allocatedBytesJvm" in b else "–"))
+    if "serverBytes" in base and "serverBytes" in fork:
+        lines.append("")
+        lines.append("The project's files on the server: %s on %s, %s on %s." % (
+            megabytes(base["serverBytes"]), name_of(base), megabytes(fork["serverBytes"]), name_of(fork)))
     b = base["scenarios"].get("checkout", {}).get("retainedBytes")
     f = fork["scenarios"].get("checkout", {}).get("retainedBytes")
     if b is not None and f is not None:

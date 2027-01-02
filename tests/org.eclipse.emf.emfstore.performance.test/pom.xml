@@ -22,7 +22,10 @@
 		     -Demfstore.perf.args="-Demfstore.perf.profile=wan -Demfstore.perf.elements=10000" -->
 		<skip-scenarios>false</skip-scenarios>
 		<skip-scenarios-ted>${skip-scenarios}</skip-scenarios-ted>
+		<skip-regatta-day>${skip-scenarios}</skip-regatta-day>
 		<emfstore.perf.args></emfstore.perf.args>
+		<emfstore.perf.day.args></emfstore.perf.day.args>
+		<emfstore.perf.tedTestClass>ScenarioPerformanceTest</emfstore.perf.tedTestClass>
 		<!-- ReplicaPerformanceTest compares a read-only replica with a local project -->
 		<emfstore.perf.testClass>ScenarioPerformanceTest</emfstore.perf.testClass>
 	</properties>
@@ -499,6 +502,24 @@
 							<testFailureIgnore>false</testFailureIgnore>
 						</configuration>
 					</execution>
+					<!-- A day like that of a large regatta. Pass -Demfstore.perf.day.args="-Demfstore.perf.batches=90
+					     -Demfstore.perf.elements=10000" for a full one. -->
+					<execution>
+						<id>RegattaDayTest</id>
+						<phase>integration-test</phase>
+						<goals>
+							<goal>test</goal>
+						</goals>
+						<configuration>
+							<reportsDirectory>${project.build.directory}/surefire-reports/regatta-day</reportsDirectory>
+							<testClass>org.eclipse.emf.emfstore.performance.test.scenario.RegattaDayTest</testClass>
+							<useUIHarness>true</useUIHarness>
+							<useUIThread>false</useUIThread>
+							<argLine>${tycho.testArgLine} -Xmx1g -Demfstore.test.realPasswordHashes=true -Demfstore.perf.repetitions=1 -Demfstore.perf.label=fork-day -Demfstore.perf.output=${project.build.directory}/performance -Demfstore.perf.limits=${project.basedir}/regatta-day-limits.properties ${emfstore.perf.day.args}</argLine>
+							<skipTests>${skip-regatta-day}</skipTests>
+							<testFailureIgnore>false</testFailureIgnore>
+						</configuration>
+					</execution>
 					<!-- The same scenarios with the transactional editing domain, as the web client uses it.
 					     The same count limits apply: TED must not add server calls. -->
 					<execution>
@@ -509,7 +530,7 @@
 						</goals>
 						<configuration>
 							<reportsDirectory>${project.build.directory}/surefire-reports/scenarios-ted</reportsDirectory>
-							<testClass>org.eclipse.emf.emfstore.performance.test.scenario.ScenarioPerformanceTest</testClass>
+							<testClass>org.eclipse.emf.emfstore.performance.test.scenario.${emfstore.perf.tedTestClass}</testClass>
 							<useUIHarness>true</useUIHarness>
 							<useUIThread>false</useUIThread>
 							<argLine>${tycho.testArgLine} -Xmx1g -Demfstore.test.realPasswordHashes=true -Demfstore.perf.repetitions=1 -Demfstore.perf.label=fork-ted -Demfstore.perf.requireTransactional=true -Demfstore.perf.output=${project.build.directory}/performance -Demfstore.perf.limits=${project.basedir}/scenario-limits.properties ${emfstore.perf.args}</argLine>

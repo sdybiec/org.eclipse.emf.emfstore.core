@@ -23,7 +23,8 @@ NAMESPACE = {"m": "http://maven.apache.org/POM/4.0.0"}
 ALONE = ["client.test", "server.test", "client.test.ui"]
 VARIANTS = ["ted", "inmemory", "filebased"]
 SWITCHES = {f"${{emfstore.tests.{variant}.skip}}": variant for variant in ["default", *VARIANTS]}
-SWITCHES |= {"${skip-scenarios}": "default", "${skip-scenarios-ted}": "default", "${skip-performance}": None}
+SWITCHES |= {"${skip-scenarios}": "default", "${skip-regatta-day}": "default", "${skip-scenarios-ted}": "default",
+             "${skip-performance}": None}
 
 
 def variant_of(element, inherited, where):

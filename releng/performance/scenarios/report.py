@@ -30,7 +30,8 @@ def report(path):
     with open(path) as f:
         data = json.load(f)
     s, m = data["settings"], data["machine"]
-    print("## {:,} elements, {} profile\n".format(s["elements"], s["profile"]))
+    day = "A regatta day with %d batches, " % s["batches"] if s.get("day") else ""
+    print("## {}{:,} elements, {} profile\n".format(day, s["elements"], s["profile"]))
     print("%d JVMs of each version, %d measured rounds each; %d cores (%s), %d GB, %s heap; 1.9.0 harness %s, fork %s\n" % (
         s["runs"], s["repetitions"], m["cores"], m["cpu"], m["memoryGiB"], s["heap"],
         data["commits"]["baseline"][:7], data["commits"]["fork"][:7]))
@@ -53,6 +54,11 @@ def report(path):
             ", ranges overlap" if overlap else "", median(b["roundTrips"]), median(f["roundTrips"]),
             number(size(b)), number(size(f)),
             number(median(b["allocatedBytesJvm"]) / 1e6), number(median(f["allocatedBytesJvm"]) / 1e6)))
+    if s.get("day"):
+        sizes = [median(r["result"]["serverBytes"] for r in data["runs"] if r["version"] == v) / 1e6
+                 for v in ("baseline", "fork")]
+        print("\nThe project's files on the server: %s MB on 1.9.0, %s MB on the fork.\n" % tuple(number(n) for n in sizes))
+        return
     kept = [median(values["checkout"][v]["retainedBytes"]) / 1e6 for v in ("baseline", "fork")]
     print("\nMemory kept after a checkout: %s MB on 1.9.0, %s MB on the fork.\n" % tuple(number(k) for k in kept))
 

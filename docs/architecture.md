@@ -129,6 +129,7 @@ its name should start with `get`; `ServerCalls` takes any other new name for a c
 | `ProjectInvariants` | not a test but a checker that others call: ids, references and saved files of a project agree |
 | `Emfstore1DataTest` | opens a server folder and a workspace that 1.9.0 wrote |
 | `ScenarioPerformanceTest` | time, memory and number of calls of typical actions, with limits |
+| `RegattaDayTest` | the same for a day of large result batches from several clients on one project |
 
 To search for new problems, give the torture test more seeds:
 

@@ -83,6 +83,46 @@ heaps of 4 GB. No other program used much of the CPU at the time.
 - There is no user interface and no transactional editing domain.
 - Two versions of the software differ in more than one way. The table doesn't show which change caused which gain.
 
+## A regatta day
+
+`RegattaDayTest` is a day on which the results of a regatta come in: 90 batches to one project of 10,000 elements. A batch has
+between ten and some thousand recorded changes. All data is made up, and only the sizes and kinds of the changes follow real
+use. One client captures the results. A second corrects entries after every fourth batch, and merges. A third only follows. A
+fourth is offline all day.
+
+Milliseconds, 1.9.0 → fork. [All numbers](scenarios/results/2027-01-02/README.md) are in the results folder.
+
+| Step | No network delay | 50 ms round trip, 1 MB/s |
+|---|---:|---:|
+| Check out in the morning | 289 → 144 | 5,117 → 405 |
+| Send a batch, typical size | 817 → 362 | 2,514 → 686 |
+| Send a large batch | 1,060 → 470 | 4,094 → 800 |
+| Receive a typical batch | 454 → 151 | 1,441 → 286 |
+| Merge corrections with up to four batches, and send them | 1,209 → 604 | 4,823 → 1,006 |
+| All sending, merging and receiving of the day | 160,487 → 69,012 | 515,464 → 119,568 |
+| Catch up in the evening after a day offline | 3,281 → 2,674 | 62,761 → 3,857 |
+| Check out in the evening | 415 → 196 | 7,122 → 555 |
+| Open the version from midday | 627 → 268 | 7,178 → 593 |
+
+- **Traffic** makes the difference on a real network. The day takes 7.4 MB instead of 200 MB, and 830 round trips instead of
+  more than 4,500.
+- **Catching up** gains little without a network delay, and there the ranges of the two versions overlap. About half of the
+  fork's time goes into the check that no listener changes the model during the update
+  (`emfstore.foreignChanges`), which 1.9.0 doesn't have.
+- **The files on the server** are about as large, 64 MB against 66 MB, because this server doesn't compress them.
+- **`EcoreUtil.delete`** isn't part of this, but it can cost more than all of EMFStore: it searches the whole model for each
+  deleted element. The first version of this test replaced results that way, and capturing a large batch took up to 27 seconds.
+  With `EcoreUtil.deleteAll` for many elements at once the model is searched only once.
+
+Medians of three runs without a delay, and of one run with it. The users take turns in one JVM, so this says nothing about many
+requests at once. To run it, prepare as [below](#run-it-yourself), then:
+
+```bash
+releng/performance/scenarios/run.py /tmp/perf day.json --day --elements 10000 --batches 90 --runs 3 --repetitions 1
+```
+
+Every build runs a short day and checks it against `regatta-day-limits.properties`.
+
 ## Read-only replicas
 
 A [replica](../../docs/features.md#a-read-only-copy-that-stays-up-to-date) has nothing of its own to protect, so its update neither
@@ -129,7 +169,7 @@ The updates in the first table are medians of 20 and 9 rounds after one to warm 
 small numbers say little. Run it with:
 
 ```bash
-./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=ReplicaPerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=100000 -Demfstore.perf.repetitions=9 -Demfstore.perf.twoCopies=true -Xmx3g"
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Dskip-regatta-day=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=ReplicaPerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=100000 -Demfstore.perf.repetitions=9 -Demfstore.perf.twoCopies=true -Xmx3g"
 ```
 
 ## A web site on a read-only copy
@@ -176,7 +216,7 @@ The CPU time includes the main server, the author and the 1,000 readers, which a
 to the readers had no delay. Each number is from one run with 5 commits after a warm-up. Run it with:
 
 ```bash
-./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=WebSitePerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=20000 -Demfstore.perf.repetitions=5 -Demfstore.perf.readers=1000 -Xmx3g"
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Dskip-regatta-day=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=WebSitePerformanceTest "-Demfstore.perf.args=-Demfstore.perf.elements=20000 -Demfstore.perf.repetitions=5 -Demfstore.perf.readers=1000 -Xmx3g"
 ```
 
 **The cache was moved to Guava afterwards,** in 2.11.0. Measured one after the other on the same day, the site was as fast as before,
@@ -206,7 +246,7 @@ lengths ran in one or two processes, so small differences between the columns sa
 of disk):
 
 ```bash
-./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=LongHistoryTest "-Demfstore.perf.args=-Demfstore.perf.versions=1000,10000,100000"
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Dskip-regatta-day=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=LongHistoryTest "-Demfstore.perf.args=-Demfstore.perf.versions=1000,10000,100000"
 ```
 
 `-Demfstore.perf.elements=250000` with one version block (`-Demfstore.perf.versions=50 -Xmx5g`) measures a project of 56 MB instead: a
@@ -272,7 +312,7 @@ what your projects take, with saved projects (`statesBytes`) and changes (`chang
 To measure it again (about a minute; `emfstore.perf.sizes` names the numbers of elements):
 
 ```bash
-./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=StorageSizeTest "-Demfstore.perf.args=-Demfstore.perf.sizes=1000,10000,100000 -Xmx5g"
+./mvnw -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.performance.test -Dskip-scenarios-ted=true -Dskip-regatta-day=true -Demfstore.tests.default.skip=true -Demfstore.tests.variants.skip=true -Demfstore.perf.testClass=StorageSizeTest "-Demfstore.perf.args=-Demfstore.perf.sizes=1000,10000,100000 -Xmx5g"
 ```
 
 ## Run it yourself
