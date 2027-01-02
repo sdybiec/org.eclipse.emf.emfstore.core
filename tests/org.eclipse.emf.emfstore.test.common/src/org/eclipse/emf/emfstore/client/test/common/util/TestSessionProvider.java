@@ -22,6 +22,7 @@ import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.Workspace;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESWorkspaceImpl;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
@@ -82,6 +83,11 @@ public class TestSessionProvider extends ESAbstractSessionProvider {
 
 	@Override
 	public ESUsersession login(ESUsersession usersession) throws ESException {
+		if (session == null) {
+			// a test with sessions of its own: report why logging in failed
+			((ESUsersessionImpl) usersession).toInternalAPI().logIn();
+			return usersession;
+		}
 		session.logIn();
 		return session.toAPI();
 	}

@@ -120,6 +120,8 @@ import org.junit.Test;
  * above</li>
  * <li>{@code emfstore.torture.autosave}: 1 to save the client's files after every command, as EMFStore's
  * {@code autoSave} option does; default 0, EMFStore's default</li>
+ * <li>{@code emfstore.torture.featuremaps}: percent of steps that edit an element's feature map, default 20; 0
+ * replays sequences recorded before feature maps were edited</li>
  * </ul>
  */
 public class TortureTest extends ESTestWithSharedProject {
@@ -144,6 +146,10 @@ public class TortureTest extends ESTestWithSharedProject {
 	private static final String[] CONTAINMENTS = { "containedElements", "containedElements2", //$NON-NLS-1$ //$NON-NLS-2$
 		"containedElement" }; //$NON-NLS-1$
 
+	private static final MixedModel MIXED = new MixedModel();
+	private static final Kind[] MAP_EDITS = { Kind.MAP_ADD_TEXT, Kind.MAP_ADD_EMPHASIS, Kind.MAP_ADD_LINK, Kind.MAP_PUT,
+		Kind.MAP_MOVE, Kind.MAP_REMOVE, Kind.MAP_SET_TEXT, Kind.MAP_CLEAR_LINKS };
+
 	private final List<ACOrgUnitId> users = new ArrayList<ACOrgUnitId>();
 	private final List<String> userNames = new ArrayList<String>();
 	private final List<ESUsersession> sessions = new ArrayList<ESUsersession>();
@@ -167,12 +173,14 @@ public class TortureTest extends ESTestWithSharedProject {
 
 	@BeforeClass
 	public static void beforeClass() {
+		MIXED.register();
 		startEMFStore();
 	}
 
 	@AfterClass
 	public static void afterClass() {
 		stopEMFStore();
+		MIXED.unregister();
 	}
 
 	/**
@@ -824,6 +832,10 @@ public class TortureTest extends ESTestWithSharedProject {
 	private Action generateKind(Random random, World world) {
 		final int client = random.nextInt(world.clients.size());
 		final List<String> names = new ArrayList<String>(elements(world.clients.get(client)).keySet());
+		final int featureMaps = setting("featuremaps", 20); //$NON-NLS-1$
+		if (featureMaps > 0 && random.nextInt(100) < featureMaps) {
+			return generateMapEdit(random, world, client, names);
+		}
 		final int roll = random.nextInt(100);
 		if (names.size() < 3 || roll < 18) {
 			final String parent = names.isEmpty() || random.nextInt(10) < 3 ? null : pick(random, names);
@@ -868,6 +880,30 @@ public class TortureTest extends ESTestWithSharedProject {
 			return new Action(client, Kind.SYNC, null, null, null);
 		}
 		return new Action(client, Kind.REVERT, null, null, null);
+	}
+
+	private Action generateMapEdit(Random random, World world, int client, List<String> names) {
+		final List<String> mixed = new ArrayList<String>();
+		for (final Map.Entry<String, TestElement> element : elements(world.clients.get(client)).entrySet()) {
+			if (MIXED.isMixed(element.getValue())) {
+				mixed.add(element.getKey());
+			}
+		}
+		if (mixed.size() < 2 || random.nextInt(5) == 0) {
+			// at the top level, in an ordinary containment or in another element's map
+			final int place = random.nextInt(CONTAINMENTS.length + 2);
+			final boolean inMap = place >= CONTAINMENTS.length;
+			final List<String> parents = inMap ? mixed : names;
+			return new Action(client, Kind.CREATE_MIXED, "e" + world.names++, //$NON-NLS-1$
+				parents.isEmpty() || random.nextInt(4) == 0 ? null : pick(random, parents),
+				!inMap ? CONTAINMENTS[place] : place == CONTAINMENTS.length ? MixedModel.CHILD : MixedModel.NOTE);
+		}
+		final Kind kind = MAP_EDITS[random.nextInt(MAP_EDITS.length)];
+		final String places = random.nextInt(100) + " " + random.nextInt(100) + " "; //$NON-NLS-1$ //$NON-NLS-2$
+		final String text = kind == Kind.MAP_PUT
+			? random.nextBoolean() ? MixedModel.CHILD : MixedModel.NOTE : "t" + random.nextInt(5); //$NON-NLS-1$
+		return new Action(client, kind, pick(random, mixed),
+			kind == Kind.MAP_ADD_LINK || kind == Kind.MAP_PUT ? pick(random, names) : null, places + text);
 	}
 
 	private static String pick(Random random, List<String> names) {
@@ -1118,7 +1154,7 @@ public class TortureTest extends ESTestWithSharedProject {
 		final Map<String, TestElement> elements = elements(client);
 		final TestElement element = action.element == null ? null : elements.get(action.element);
 		final TestElement other = action.other == null ? null : elements.get(action.other);
-		if (action.kind != Kind.CREATE && element == null || action.other != null && other == null) {
+		if (action.kind != Kind.CREATE && action.kind != Kind.CREATE_MIXED && element == null || action.other != null && other == null) {
 			// the element was deleted, here or by another client: nothing to do
 			return;
 		}
@@ -1141,11 +1177,15 @@ public class TortureTest extends ESTestWithSharedProject {
 
 	private static void change(TestClient client, Action action, TestElement element, TestElement other) {
 		switch (action.kind) {
-		case CREATE: {
-			final TestElement created = TestmodelFactory.eINSTANCE.createTestElement();
+		case CREATE:
+		case CREATE_MIXED: {
+			final TestElement created = action.kind == Kind.CREATE_MIXED ? MIXED.create(action.element)
+				: TestmodelFactory.eINSTANCE.createTestElement();
 			created.setName(action.element);
 			if (other == null) {
 				client.getProject().getModelElements().add(created);
+			} else if (MixedModel.CHILD.equals(action.value) || MixedModel.NOTE.equals(action.value)) {
+				MIXED.add(other, action.value, created);
 			} else if ("containedElement".equals(action.value)) { //$NON-NLS-1$
 				other.setContainedElement(created);
 			} else if ("containedElements2".equals(action.value)) { //$NON-NLS-1$
@@ -1215,7 +1255,7 @@ public class TortureTest extends ESTestWithSharedProject {
 			}
 			break;
 		default:
-			throw new IllegalArgumentException(action.toString());
+			MIXED.change(action, element, other);
 		}
 	}
 

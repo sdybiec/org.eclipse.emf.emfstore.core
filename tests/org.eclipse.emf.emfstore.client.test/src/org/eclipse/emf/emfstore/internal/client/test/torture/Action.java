@@ -21,7 +21,11 @@ final class Action {
 	/** What the step does. */
 	enum Kind {
 		CREATE, DELETE, REMOVE_FROM_CONTAINER, SET_DESCRIPTION, ADD_STRING, REMOVE_STRING, SET_REFERENCE,
-		ADD_REFERENCE, REMOVE_REFERENCE, SET_N_TO_1, ADD_N_TO_M, MOVE, UNDO, REDO, COMMIT, UPDATE, SYNC, REVERT,
+		ADD_REFERENCE, REMOVE_REFERENCE, SET_N_TO_1, ADD_N_TO_M,
+		/** Creates an element with a feature map, and steps on that map: see {@link MixedModel}. */
+		CREATE_MIXED, MAP_ADD_TEXT, MAP_ADD_EMPHASIS, MAP_ADD_LINK, MAP_PUT, MAP_MOVE, MAP_REMOVE, MAP_SET_TEXT,
+		MAP_CLEAR_LINKS,
+		MOVE, UNDO, REDO, COMMIT, UPDATE, SYNC, REVERT,
 		/** The client process stops without saving and starts again from its files. */
 		RESTART,
 		/** All clients sync and are compared. */

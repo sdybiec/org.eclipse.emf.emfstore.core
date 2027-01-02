@@ -228,7 +228,8 @@ public final class SlotFeatures {
 		}
 		final EReference reference = (EReference) feature;
 		if (reference.isContainment()) {
-			return reference.isMany() ? SlotFeature.containsMany(name) : SlotFeature.containsOne(name);
+			return reference.isMany() ? SlotFeature.containsMany(name)
+				: reference.isRequired() ? SlotFeature.containsRequired(name) : SlotFeature.containsOne(name);
 		}
 		final EReference opposite = savedOpposite(reference);
 		if (opposite != null && !isPrimary(reference, opposite)) {

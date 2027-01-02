@@ -35,6 +35,7 @@ import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelPackage;
 import org.eclipse.emf.emfstore.test.model.TestElement;
@@ -162,6 +163,25 @@ public class UndoAcrossSyncTest extends NamedWorkspacesTestCase {
 
 	private TestElement bobsCopy(TestElement alicesElement) {
 		return bob.client.find(alice.client.idOf(alicesElement));
+	}
+
+	@Test
+	public void undoDoesNotLogAUserOutOrIn() throws Exception {
+		openAliceAndBob();
+		final TestElement element = shared("a").get(0); //$NON-NLS-1$
+		inside(alice, new Callable<Void>() {
+			public Void call() throws Exception {
+				final Usersession usersession = alice.client.getProjectSpace().getUsersession();
+				stack(alice).execute(rename(alice, element, "b")); //$NON-NLS-1$
+				usersession.logIn();
+				stack(alice).undo();
+				assertEquals("a", element.getName()); //$NON-NLS-1$
+				assertTrue(usersession.isLoggedIn());
+				assertFalse(stack(alice).canUndo());
+				return null;
+			}
+		});
+		sync(alice);
 	}
 
 	@Test

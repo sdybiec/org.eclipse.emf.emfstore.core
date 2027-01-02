@@ -124,6 +124,7 @@ its name should start with `get`; `ServerCalls` takes any other new name for a c
 | `UpdateCommitSyncContractTest` | states what update, commit and sync do, one case at a time |
 | `SlotMergeTest`, `SlotMergeRandomTest` | the merge rules, and random models checked for lost changes |
 | `TortureTest` | random edits, syncs, faults, crashes and restarts of several clients, compared with `ReferenceModel` |
+| `DirectoryRandomTest` | random changes of three clients to one folder tree, offline and with undo; every document stays findable |
 | `ProjectInvariants` | not a test but a checker that others call: ids, references and saved files of a project agree |
 | `Emfstore1DataTest` | opens a server folder and a workspace that 1.9.0 wrote |
 | `ScenarioPerformanceTest` | time, memory and number of calls of typical actions, with limits |
@@ -134,4 +135,6 @@ To search for new problems, give the torture test more seeds:
 xvfb-run -a ./mvnw -o -f releng/emfstore-parent/pom.xml verify -pl :org.eclipse.emf.emfstore.client.test -Dtest=TortureTest -Demfstore.torture.args="-Demfstore.torture.seeds=100 -Demfstore.torture.steps=200"
 ```
 
-It prints the seed of a failure and shortens it to the fewest steps that still fail.
+It prints the seed of a failure and shortens it to the fewest steps that still fail. `-Demfstore.torture.featuremaps=50` makes
+half of the steps edits of feature maps; the default is 20 percent. `DirectoryRandomTest` takes `emfstore.folders.seed`,
+`emfstore.folders.seeds` and `emfstore.folders.steps` in `-Demfstore.folders.args`.

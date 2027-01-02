@@ -201,6 +201,9 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 			command.dispose();
 			return false;
 		}
+		// only this thread changes the history until the outermost command ends
+		final int topBefore = top;
+		final Command lastBefore = topBefore < 0 ? null : commandList.get(topBefore);
 		try {
 			command.execute();
 		} catch (final AbortExecutionException exception) {
@@ -226,6 +229,9 @@ public class EMFStoreBasicCommandStack extends BasicCommandStack implements ESCo
 			mostRecentCommand = command;
 			commandList.add(command);
 			++top;
+			if (topBefore < 0 || topBefore < top && commandList.get(topBefore) == lastBefore) {
+				top = UndoHistory.removeNested(commandList, top, topBefore, false);
+			}
 			if (saveIndex >= top) {
 				// the save point was in the redo part just cleared: it can no longer be reached
 				saveIndex = -2;

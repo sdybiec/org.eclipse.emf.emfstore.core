@@ -24,6 +24,7 @@ import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.command.CommandWrapper;
 import org.eclipse.emf.common.command.CompoundCommand;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
@@ -348,6 +349,24 @@ public final class UndoHistory {
 			}
 		}
 		return -1;
+	}
+
+	/**
+	 * Takes the commands that ran inside another one out of a history, if undoing that one also undoes them. They
+	 * are in front of it: otherwise the next undo would revert them a second time.
+	 *
+	 * @param commandList the history, with the outer command at the end of its undoable part
+	 * @param top the index of the outer command
+	 * @param topBefore the index of the last undoable command when the outer command started, -1 for none
+	 * @param isRecording whether the outer command is known to revert everything that happened while it ran
+	 * @return the new index of the outer command
+	 */
+	public static int removeNested(List<Command> commandList, int top, int topBefore, boolean isRecording) {
+		if (top <= topBefore + 1 || !isRecording && !(commandList.get(top) instanceof ChangeCommand)) {
+			return top;
+		}
+		commandList.subList(topBefore + 1, top).clear();
+		return topBefore + 1;
 	}
 
 	/**

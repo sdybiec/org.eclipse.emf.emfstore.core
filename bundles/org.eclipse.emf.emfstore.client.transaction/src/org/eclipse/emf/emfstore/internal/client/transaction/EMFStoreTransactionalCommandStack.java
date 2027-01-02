@@ -304,8 +304,17 @@ public class EMFStoreTransactionalCommandStack extends AbstractEMFStoreTransacti
 	}
 
 	private void executeAndNotify(Command command, boolean outermost) {
+		final int topBefore = top;
+		final Command lastBefore = topBefore < 0 ? null : commandList.get(topBefore);
 		try {
 			super.basicExecute(command);
+			if (mostRecentCommand == command && top > topBefore && commandList.get(top) == command
+				&& (topBefore < 0 || commandList.get(topBefore) == lastBefore)) {
+				top = UndoHistory.removeNested(commandList, top, topBefore, command instanceof RecordingCommand);
+				if (saveIndex >= top) {
+					saveIndex = -2;
+				}
+			}
 			if (UndoHistory.isOutsideHistory() && mostRecentCommand == command) {
 				addedOutsideHistory.add(command);
 			}
