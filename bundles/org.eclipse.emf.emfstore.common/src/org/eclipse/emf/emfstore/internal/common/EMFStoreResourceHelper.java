@@ -54,7 +54,7 @@ public class EMFStoreResourceHelper extends XMIHelperImpl {
 			return format((Double) value);
 		}
 
-		return super.convertToString(factory, dataType, value);
+		return ChecksumTimeZone.convert(value, super.convertToString(factory, dataType, value));
 	}
 
 	/**

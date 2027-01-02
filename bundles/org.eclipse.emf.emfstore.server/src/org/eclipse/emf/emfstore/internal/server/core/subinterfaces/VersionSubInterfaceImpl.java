@@ -460,7 +460,8 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 		}
 		try {
 			if (server == 0 && client == ModelUtil.computeChecksum(
-				getSubInterface(ProjectSubInterfaceImpl.class).getProject(baseVersion))) {
+				getSubInterface(ProjectSubInterfaceImpl.class).getProject(baseVersion),
+				ServerConfiguration.getChecksumTimeZone())) {
 				return;
 			}
 		} catch (final SerializationException ex) {
@@ -621,7 +622,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 
 		try {
 			if (ServerConfiguration.isComputeChecksumOnCommitActive()) {
-				computedChecksum = ModelUtil.computeChecksum(projectState);
+				computedChecksum = ModelUtil.computeChecksum(projectState, ServerConfiguration.getChecksumTimeZone());
 				ModelUtil.logProjectDetails(
 					MessageFormat.format("Checksum computation during version create: {0}", computedChecksum), //$NON-NLS-1$
 					user.getName(), projectHistory.getProjectName(), projectHistory.getProjectId().getId(), null, -1);

@@ -30,6 +30,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -65,6 +66,7 @@ import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPointException;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESPriorityComparator;
 import org.eclipse.emf.emfstore.common.model.ESSingletonIdResolver;
+import org.eclipse.emf.emfstore.internal.common.ChecksumTimeZone;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
 import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
 import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
@@ -378,6 +380,24 @@ public final class ModelUtil {
 	 */
 	public static long computeChecksum(IdEObjectCollection collection) throws SerializationException {
 		return computeChecksumInternal(collection, true);
+	}
+
+	/**
+	 * Computes the checksum for a given {@link IdEObjectCollection}, as a computer in another time zone does.
+	 *
+	 * @param collection
+	 *            the collection for which to compute a checksum
+	 * @param zone
+	 *            the time zone to write dates in, or <code>null</code> for that of this computer
+	 * @return the computed checksum
+	 *
+	 * @throws SerializationException
+	 *             in case any errors occur during computation of the checksum
+	 */
+	public static long computeChecksum(IdEObjectCollection collection, TimeZone zone) throws SerializationException {
+		try (ChecksumTimeZone.Scope scope = ChecksumTimeZone.use(zone)) {
+			return computeChecksum(collection);
+		}
 	}
 
 	private static long computeChecksumInternal(EObject eObject, boolean sort) throws SerializationException {

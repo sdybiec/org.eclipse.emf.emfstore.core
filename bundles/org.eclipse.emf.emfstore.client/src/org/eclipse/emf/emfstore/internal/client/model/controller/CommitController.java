@@ -578,7 +578,8 @@ public class CommitController extends ServerCall<PrimaryVersionSpec> {
 			getUsersession());
 
 		if (Configuration.getClientBehavior().isChecksumCheckActive()) {
-			final long computedChecksum = ModelUtil.computeChecksum(project);
+			final long computedChecksum = ModelUtil.computeChecksum(project,
+				getProjectSpace().getChecksumTimeZone());
 			EMFStoreClientUtil.logProjectDetails(
 				LOGGING_PREFIX, MessageFormat.format("Computed Checksum: {0} , ProjectState Checksum: {1}", //$NON-NLS-1$
 					computedChecksum, newBaseVersion.getProjectStateChecksum()),

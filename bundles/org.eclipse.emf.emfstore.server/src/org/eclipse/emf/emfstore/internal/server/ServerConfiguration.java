@@ -19,10 +19,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.TimeZone;
 
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPoint;
 import org.eclipse.emf.emfstore.common.extensionpoint.ESExtensionPointException;
+import org.eclipse.emf.emfstore.internal.common.ChecksumTimeZone;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.connection.http.WireFormat;
 import org.eclipse.emf.emfstore.internal.server.startup.PostStartupListener;
@@ -135,6 +137,34 @@ public final class ServerConfiguration {
 			return WireFormat.DEFAULT_COMPRESSION;
 		}
 		return level.intValue();
+	}
+
+	/**
+	 * Property for the time zone in which dates are written to compute checksums, such as {@code America/New_York}.
+	 */
+	public static final String CHECKSUM_TIME_ZONE = "emfstore.checksum.timezone"; //$NON-NLS-1$
+
+	/**
+	 * Returns the time zone from {@link #CHECKSUM_TIME_ZONE} as a system property or in the server's properties, else
+	 * that of the computer. Stored checksums are only right in the time zone they were computed in.
+	 *
+	 * @return the time zone
+	 * @throws IllegalArgumentException if the value isn't a time zone
+	 */
+	public static TimeZone getChecksumTimeZone() {
+		String id = System.getProperty(CHECKSUM_TIME_ZONE);
+		if (id == null) {
+			id = getProperties().getProperty(CHECKSUM_TIME_ZONE);
+		}
+		if (id == null || id.isBlank()) {
+			return TimeZone.getDefault();
+		}
+		final TimeZone zone = ChecksumTimeZone.find(id.trim());
+		if (zone == null) {
+			throw new IllegalArgumentException(
+				"Unknown time zone in " + CHECKSUM_TIME_ZONE + ": " + id + ". Use a name such as America/New_York."); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		}
+		return zone;
 	}
 
 	/**

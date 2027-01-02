@@ -478,6 +478,8 @@ public final class HttpWebServer {
 				response.getHeaders().put(HttpHeader.WWW_AUTHENTICATE, challenge(error));
 			}
 			response.getHeaders().put(HttpHeader.CONTENT_TYPE, WireFormat.CONTENT_TYPE);
+			response.getHeaders().put(WireFormat.CHECKSUM_TIME_ZONE_HEADER,
+				ServerConfiguration.getChecksumTimeZone().getID());
 			if (gzip) {
 				response.getHeaders().put(HttpHeader.CONTENT_ENCODING, GZIP);
 			}

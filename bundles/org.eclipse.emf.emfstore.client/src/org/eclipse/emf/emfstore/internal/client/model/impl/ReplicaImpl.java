@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +39,7 @@ import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ServerInfo;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.ServerTimeZones;
 import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -785,15 +787,22 @@ public final class ReplicaImpl implements ESReplica {
 		return first == second || !ReplicaFile.isKnown(first) || !ReplicaFile.isKnown(second);
 	}
 
+	/* of the server's checksums, or null if it isn't known */
+	private TimeZone getTimeZone() {
+		final TimeZone told = ServerTimeZones.get(serverInfo);
+		return told != null || file == null ? told : file.getTimeZone();
+	}
+
 	private void verify() throws ESException {
 		final ReplicaState current = state;
 		final PrimaryVersionSpec verified = version;
 		boolean right;
 		try {
 			// reads only, so others can read meanwhile
-			right = ReplicaFile.hasChecksum(current.getProject(), verified);
+			right = ReplicaFile.hasChecksum(current.getProject(), verified, getTimeZone());
 			final ReplicaState other = spare;
-			if (right && other != null && !other.isEdited() && !ReplicaFile.hasChecksum(other.getProject(), verified)) {
+			if (right && other != null && !other.isEdited()
+				&& !ReplicaFile.hasChecksum(other.getProject(), verified, getTimeZone())) {
 				WorkspaceUtil.logWarning(MessageFormat.format(
 					"The second copy of version {0} of a replica has a wrong checksum. It is made again.", //$NON-NLS-1$
 					verified.getIdentifier()), null);
@@ -826,7 +835,7 @@ public final class ReplicaImpl implements ESReplica {
 			return;
 		}
 		savedAt = System.nanoTime();
-		file.save(current.getProject(), version);
+		file.save(current.getProject(), version, ServerTimeZones.get(serverInfo));
 		savedVersion = version;
 	}
 

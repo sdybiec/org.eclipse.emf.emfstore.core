@@ -424,6 +424,8 @@ public class HttpClientManager {
 		try {
 			final int status = connection.getResponseCode();
 			trustNextCertificate(connection);
+			ServerTimeZones.put(connection.getURL().getHost(), connection.getURL().getPort(),
+				connection.getHeaderField(WireFormat.CHECKSUM_TIME_ZONE_HEADER));
 			if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
 				final ESException refusal = readRefusal(connection);
 				if (refusal != null) {

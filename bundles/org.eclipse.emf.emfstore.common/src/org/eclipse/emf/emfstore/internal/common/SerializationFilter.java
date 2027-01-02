@@ -65,6 +65,8 @@ public final class SerializationFilter implements ObjectInputFilter {
 
 	private static final Object INSTALL_LOCK = new Object();
 	private static boolean installed;
+	/* what install was given, which the server reads from its properties file */
+	private static volatile String installedPatterns;
 
 	private final ObjectInputFilter extra;
 
@@ -126,7 +128,7 @@ public final class SerializationFilter implements ObjectInputFilter {
 
 	/**
 	 * Decodes a value that EMF encoded as a hexadecimal string of Java serialization, applying the filter
-	 * built from the {@value #ALLOW_PROPERTY} system property.
+	 * built from the patterns given to {@link #install(String)}, or else the {@value #ALLOW_PROPERTY} system property.
 	 *
 	 * @param hexString the encoded value, may be {@code null}
 	 * @return the value
@@ -146,7 +148,7 @@ public final class SerializationFilter implements ObjectInputFilter {
 			bytes[i] = (byte) (high << 4 | low);
 		}
 		try (ObjectInputStream in = new ModelObjectInputStream(new ByteArrayInputStream(bytes))) {
-			in.setObjectInputFilter(create(null));
+			in.setObjectInputFilter(create(installedPatterns));
 			return in.readObject();
 		} catch (final ClassNotFoundException e) {
 			throw new InvalidClassException(e.getMessage());
@@ -156,13 +158,18 @@ public final class SerializationFilter implements ObjectInputFilter {
 	/**
 	 * Makes the filter the JVM-wide filter, used by every deserialization that sets none of its own. Does
 	 * nothing if this was already done; if another JVM-wide filter is already in place, it is kept and
-	 * {@code false} is returned.
+	 * {@code false} is returned. Values that EMFStore decodes itself are checked with these patterns in any case.
 	 *
 	 * @param patterns filter patterns of further allowed classes, or {@code null} to use the
 	 *            {@value #ALLOW_PROPERTY} system property
 	 * @return whether this filter is in place
 	 */
 	public static boolean install(String patterns) {
+		if (patterns != null) {
+			// fails here if they are malformed
+			create(patterns);
+			installedPatterns = patterns;
+		}
 		synchronized (INSTALL_LOCK) {
 			if (installed) {
 				return true;

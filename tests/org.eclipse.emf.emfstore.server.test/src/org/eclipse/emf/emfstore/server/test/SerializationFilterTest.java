@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InvalidClassException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.Serializable;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -172,6 +173,33 @@ public class SerializationFilterTest {
 		final EMFStoreResource in = new EMFStoreResource(URI.createURI("in.xmi")); //$NON-NLS-1$
 		in.load(new ByteArrayInputStream(bytes.toByteArray()), null);
 		return ((AttributeOperation) in.getContents().get(0)).getNewValue();
+	}
+
+	/** A class that an application lets the server accept. */
+	private static final class Course implements Serializable {
+		private static final long serialVersionUID = 1L;
+		private final int length = 2000;
+	}
+
+	@Test
+	public void installedPatternsApplyToStoredValues() throws IOException {
+		final String course = encode(new Course());
+		try {
+			SerializationFilter.decode(course);
+			fail("Decoded an application's class that isn't allowed"); //$NON-NLS-1$
+		} catch (final InvalidClassException expected) {
+			// not installed yet
+		}
+		// what a server does with the patterns in its properties file
+		SerializationFilter.install(Course.class.getName());
+		assertEquals(2000, ((Course) SerializationFilter.decode(course)).length);
+		assertEquals(2000, ((Course) loadAttributeValue(new Course())).length);
+		try {
+			SerializationFilter.decode(encode(new HashMap<Object, Object>()));
+			fail("Decoded another class"); //$NON-NLS-1$
+		} catch (final InvalidClassException expected) {
+			// still refused
+		}
 	}
 
 	@Test(expected = IOException.class)

@@ -1,5 +1,21 @@
 # Change log
 
+## 2.16.3 (2027-01-02)
+
+### Added
+
+- Setting `emfstore.checksum.timezone` for the server. A server that moves to a computer or container in another time zone needs
+  it if its models have dates. See [Time zone](docs/administration.md#time-zone).
+
+### Fixed
+
+- A server and its clients can be in different time zones. If a model had a date (`EDate`), its checksum depended on the time zone
+  of the computer. A commit then failed with "Commit cancelled by checksum error handler due to invalid checksum", though the
+  server had stored it, and updates failed too. 1.9.0 has the same mistake. Clients now compute checksums in the server's time
+  zone, which the server tells them, so the stored checksums stay valid. Both the server and the clients need this version.
+- `emfstore.serialization.allow` in the server's `es.properties` also applies to values in stored changes. The server read them
+  only if the classes were named in the system property, and otherwise reported versions as damaged.
+
 ## 2.16.2 (2027-01-01)
 
 ### Changed

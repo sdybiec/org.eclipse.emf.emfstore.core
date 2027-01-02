@@ -52,6 +52,7 @@ rights of project administrators.
 | `emfstore.connection.http.compression` | `6` | A gzip level from `0` to `9` that applies to clients that don't ask for one. A system property of this name wins. |
 | `emfstore.connection.maxrequestsize` | `0`, no limit | Largest request of a logged in user in bytes, after decompression. |
 | `emfstore.serialization.allow` | none | Further Java classes to accept, separated by `;`. |
+| `emfstore.checksum.timezone` | that of the computer | The [time zone](administration.md#time-zone) in which dates count in checksums, such as `America/New_York`. A system property of this name wins. |
 | `emfstore.events.maxStreams` | `256` | How many clients at once can wait for [news about projects](features.md#news-from-the-server). Others ask every few minutes. `0` turns news off. A system property of this name wins, also for the next one. |
 | `emfstore.events.heartbeat` | `20000` | After how many milliseconds a waiting client gets a sign of life, and its access is checked again. At most `20000`. |
 | `emfstore.lease.duration` | `30000` | After how many milliseconds a client that disappeared loses its lease. |
