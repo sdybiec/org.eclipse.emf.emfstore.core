@@ -19,6 +19,6 @@ import org.junit.runners.Suite.SuiteClasses;
  */
 @RunWith(Suite.class)
 @SuiteClasses({ ProjectDirectoriesTest.class, DirectoryMergeRulesTest.class,
-	PrototypeMigrationTest.class })
+	PrototypeMigrationTest.class, DirectoryRandomTest.class })
 public class AllDirectoryTests {
 }

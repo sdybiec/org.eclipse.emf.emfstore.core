@@ -205,6 +205,28 @@ public class DirectoryMergeRulesTest extends ESTestWithTwoClients {
 	}
 
 	@Test
+	public void anEntryMovedOutOfADeletedDirectoryKeepsItsDocument() throws Exception {
+		shareRoot();
+		final TestElement content = alice().addElement("doc"); //$NON-NLS-1$
+		final Element doc = ProjectDirectories.add(project(alice()),
+			ProjectDirectories.mkdirs(project(alice()), "/a"), "doc", content); //$NON-NLS-1$ //$NON-NLS-2$
+		ProjectDirectories.mkdirs(project(alice()), "/b"); //$NON-NLS-1$
+		alice().sync(ConflictPolicy.FAIL);
+		bob().sync(ConflictPolicy.FAIL);
+
+		ProjectDirectories.move(project(alice()), doc, (Directory) ProjectDirectories.find(project(alice()), "/b"), //$NON-NLS-1$
+			null);
+		ProjectDirectories.delete(project(bob()), ProjectDirectories.find(project(bob()), "/a")); //$NON-NLS-1$
+		bob().sync(ConflictPolicy.FAIL);
+		alice().sync(ConflictPolicy.MINE_WINS);
+		bob().sync(ConflictPolicy.FAIL);
+
+		final Element moved = (Element) ProjectDirectories.find(project(bob()), "/b/doc"); //$NON-NLS-1$
+		assertEquals("doc", ((TestElement) moved.getContent()).getName()); //$NON-NLS-1$
+		assertConverged();
+	}
+
+	@Test
 	public void moveIntoADirectoryDeletedOffline() throws Exception {
 		shareRoot();
 		final TestElement content = alice().addElement("doc"); //$NON-NLS-1$

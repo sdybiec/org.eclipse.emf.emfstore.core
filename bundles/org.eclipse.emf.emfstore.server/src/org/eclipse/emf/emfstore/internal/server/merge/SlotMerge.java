@@ -442,7 +442,28 @@ public final class SlotMerge {
 			return false;
 		}
 		final Side deleter = mine.exists(id) ? Side.THEIRS : Side.MINE;
-		return !base.exists(id) || !holds(deleter, Slot.existence(id));
+		return !base.exists(id) || !holds(deleter, Slot.existence(id)) || isPartOfKept(deleter, id);
+	}
+
+	/**
+	 * Whether an element went away only because its container did, and the container is kept but would be incomplete
+	 * without it. What is inside such an element stays as well.
+	 */
+	private boolean isPartOfKept(Side deleter, String id) {
+		final SlotState state = state(deleter.other());
+		String part = id;
+		while (part != null) {
+			final Place place = state.place(part);
+			final String container = place.container();
+			if (container == null || !isDeletedBy(deleter, container)) {
+				return false;
+			}
+			if (place.feature().required() && exists(container)) {
+				return true;
+			}
+			part = container;
+		}
+		return false;
 	}
 
 	/** The side that alone has an element, or {@code null} if both do. */

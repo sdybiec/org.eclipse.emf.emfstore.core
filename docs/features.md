@@ -544,6 +544,8 @@ ProjectDirectories.move(project, node, archive, null);
 - `add` moves the model element into the tree; it keeps its id and references. `getUnfiled` lists top-level elements that
   aren't in the tree.
 - Deleting a directory deletes the elements in it.
+- If one user deletes an entry and another moves or renames it, that is a conflict. If the change wins, the entry and its model
+  element stay.
 - If two users give the same name offline, the one who updates second gets their own entry renamed to `name (2)`, by
   `update()` as well as `sync()`. *Before 2.13 only `sync()` did this.* A clash between entries that are already committed is
   settled by the next `sync()`.

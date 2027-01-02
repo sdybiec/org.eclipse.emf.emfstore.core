@@ -35,6 +35,7 @@ import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
+import org.eclipse.emf.emfstore.internal.client.model.util.UndoHistory;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.ConnectionException;
@@ -599,7 +600,7 @@ public class UsersessionImpl extends EObjectImpl implements Usersession {
 			copy,
 			Configuration.getVersioningInfo().getClientVersion());
 		// the server call runs outside any transaction; only storing its result changes the model
-		RunESCommand.WithException.run(RuntimeException.class, new Callable<Void>() {
+		runOutsideUndoHistory(new Callable<Void>() {
 			public Void call() {
 				getServerInfo().setLastUsersession(UsersessionImpl.this);
 				setSessionId(authenticationInformation.getSessionId());
@@ -616,13 +617,23 @@ public class UsersessionImpl extends EObjectImpl implements Usersession {
 	public void logout() throws ESException {
 		final ConnectionManager connectionManager = ESWorkspaceProviderImpl.of(this).getConnectionManager();
 		connectionManager.logout(sessionId);
-		RunESCommand.WithException.run(RuntimeException.class, new Callable<Void>() {
+		runOutsideUndoHistory(new Callable<Void>() {
 			public Void call() {
 				setSessionId(null);
 				ESWorkspaceProviderImpl.getObserverBus().notify(ESLogoutObserver.class).logoutCompleted(toAPI());
 				return null;
 			}
 		});
+	}
+
+	/** Runs a command that undo does not revert: a user who undoes an edit stays logged in. */
+	private static void runOutsideUndoHistory(Callable<Void> change) {
+		UndoHistory.enterServerCall();
+		try {
+			RunESCommand.WithException.run(RuntimeException.class, change);
+		} finally {
+			UndoHistory.exitServerCall();
+		}
 	}
 
 	// end of custom code

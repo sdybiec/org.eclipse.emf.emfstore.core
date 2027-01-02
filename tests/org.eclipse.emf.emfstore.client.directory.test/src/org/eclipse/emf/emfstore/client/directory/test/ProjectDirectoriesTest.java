@@ -21,7 +21,9 @@ import static org.junit.Assert.fail;
 import java.util.List;
 import java.util.concurrent.Callable;
 
+import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.directory.Directory;
 import org.eclipse.emf.emfstore.client.directory.DirectoryException;
@@ -32,9 +34,12 @@ import org.eclipse.emf.emfstore.client.directory.ProjectDirectories;
 import org.eclipse.emf.emfstore.client.directory.ProjectDirectory;
 import org.eclipse.emf.emfstore.client.test.common.cases.ESTestWithTwoClients;
 import org.eclipse.emf.emfstore.client.test.common.util.TestClient;
+import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolicy;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.test.model.TestElement;
+import org.eclipse.emf.emfstore.test.model.TestmodelFactory;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -275,6 +280,51 @@ public class ProjectDirectoriesTest extends ESTestWithTwoClients {
 	/** A change expected to be refused. */
 	private interface Change {
 		void run() throws DirectoryException;
+	}
+
+	/** The folder API runs its own commands; inside an application's command they are part of it. */
+	@Test
+	public void undoRevertsAnApplicationCommandOnce() throws Exception {
+		shareRoot();
+		final CommandStack stack = ESWorkspaceProviderImpl.getInstance().getEditingDomain().getCommandStack();
+		stack.flush();
+		file(new String[] { "/a", "/b" }, stack); //$NON-NLS-1$ //$NON-NLS-2$
+		assertNotNull(ProjectDirectories.find(project(alice()), "/a/doc")); //$NON-NLS-1$
+		stack.undo();
+		assertNull(ProjectDirectories.find(project(alice()), "/b")); //$NON-NLS-1$
+		assertNotNull(ProjectDirectories.find(project(alice()), "/a/doc")); //$NON-NLS-1$
+		assertTrue(stack.canUndo());
+		stack.undo();
+		assertNull(ProjectDirectories.find(project(alice()), "/a")); //$NON-NLS-1$
+		assertTrue(ProjectDirectories.getUnfiled(project(alice())).isEmpty());
+		assertFalse(stack.canUndo());
+
+		stack.redo();
+		stack.redo();
+		assertFalse(stack.canRedo());
+		assertNotNull(ProjectDirectories.find(project(alice()), "/a/doc")); //$NON-NLS-1$
+		assertNotNull(ProjectDirectories.find(project(alice()), "/b/doc")); //$NON-NLS-1$
+		alice().sync(ConflictPolicy.FAIL);
+		bob().sync(ConflictPolicy.FAIL);
+		assertNotNull(ProjectDirectories.find(project(bob()), "/b/doc")); //$NON-NLS-1$
+	}
+
+	private void file(String[] directories, CommandStack stack) {
+		for (final String directory : directories) {
+			stack.execute(new ChangeCommand(alice().getInternalProject()) {
+				@Override
+				protected void doExecute() {
+					try {
+						final TestElement content = TestmodelFactory.eINSTANCE.createTestElement();
+						project(alice()).getModelElements().add(content);
+						ProjectDirectories.add(project(alice()), ProjectDirectories.mkdirs(project(alice()), directory),
+							"doc", content); //$NON-NLS-1$
+					} catch (final DirectoryException ex) {
+						throw new IllegalStateException(ex);
+					}
+				}
+			});
+		}
 	}
 
 	private static void assertRefused(Change change) {

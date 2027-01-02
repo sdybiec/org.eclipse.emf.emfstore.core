@@ -30,6 +30,8 @@ import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapOperation;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureMapValue;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.MultiReferenceOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.SingleReferenceOperation;
@@ -199,6 +201,17 @@ final class ReferenceModel {
 			}
 			return;
 		}
+		if (operation instanceof FeatureMapOperation) {
+			final FeatureMapOperation map = (FeatureMapOperation) operation;
+			final List<FeatureMapValue> values = new ArrayList<FeatureMapValue>(map.getOldValues());
+			values.addAll(map.getNewValues());
+			for (final FeatureMapValue value : values) {
+				if (value.getElementId() != null) {
+					mark(changed, value.getElementId(), value.isContainment() ? CONTAINER : OTHER);
+				}
+			}
+			return;
+		}
 		final EStructuralFeature feature = TestmodelPackage.Literals.TEST_ELEMENT.getEStructuralFeature(featureName);
 		if (DESCRIPTION.equals(featureName)) {
 			mark(changed, operation.getModelElementId(), DESCRIPTION);
@@ -231,13 +244,16 @@ final class ReferenceModel {
 	}
 
 	private static void mark(Map<String, Set<String>> changed, ModelElementId id, String property) {
-		if (id == null) {
-			return;
+		if (id != null) {
+			mark(changed, id.getId(), property);
 		}
-		Set<String> properties = changed.get(id.getId());
+	}
+
+	private static void mark(Map<String, Set<String>> changed, String id, String property) {
+		Set<String> properties = changed.get(id);
 		if (properties == null) {
 			properties = new TreeSet<String>();
-			changed.put(id.getId(), properties);
+			changed.put(id, properties);
 		}
 		properties.add(property);
 	}
@@ -285,8 +301,10 @@ final class ReferenceModel {
 		}
 		final String place = wanted.get(CONTAINER);
 		final int dot = place.indexOf('.');
-		if (dot < 0 || TestmodelPackage.Literals.TEST_ELEMENT.getEStructuralFeature(place.substring(dot + 1))
-			.isMany()) {
+		final EStructuralFeature feature = dot < 0 ? null
+			: TestmodelPackage.Literals.TEST_ELEMENT.getEStructuralFeature(place.substring(dot + 1));
+		// a feature of no TestElement is one of a feature map, which has room for many
+		if (feature == null || feature.isMany()) {
 			return false;
 		}
 		for (final String id : undecided) {

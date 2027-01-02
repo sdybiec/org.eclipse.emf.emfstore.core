@@ -1,5 +1,22 @@
 # Change log
 
+## 2.16.4 (unreleased)
+
+### Fixed
+
+- **Folders:** if one user moved or renamed an entry while another deleted it or its directory, and the move won, the entry came
+  back without its document. Now the document comes back with it.
+- The same goes for any model: if a merge keeps an element that one side deleted, it also keeps what the element must contain,
+  that is the contents of a containment reference with `lowerBound="1"` and `upperBound="1"`. Nothing else changes: other
+  contents that only the deletion touched stay deleted.
+- **Undo:** EMFStore commands that ran inside a `ChangeCommand` or `RecordingCommand`, such as `ProjectDirectories.add` or
+  `RunESCommand.run`, were in the undo history by themselves too. With a transactional editing domain the second undo reverted
+  the same changes again; without one, older commands could no longer be undone. They are now part of the outer command.
+- **Undo** no longer reverts a login or logout. With a transactional editing domain, Undo after signing in signed the user out.
+- **Feature maps:** replacing an entry of a feature map by one of another feature could leave the old element in EMFStore's id
+  maps, and links to it in the model. EMF reports such a change wrongly. With a `ChangeCommand`, EMF itself still fails for
+  this; remove the entry and add another one there.
+
 ## 2.16.3 (2027-01-02)
 
 ### Added

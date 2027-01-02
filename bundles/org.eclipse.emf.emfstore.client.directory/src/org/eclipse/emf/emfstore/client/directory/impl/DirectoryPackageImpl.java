@@ -141,7 +141,7 @@ public class DirectoryPackageImpl extends EPackageImpl implements DirectoryPacka
 
 		initEClass(elementEClass, Element.class, "Element", !IS_ABSTRACT, !IS_INTERFACE, //$NON-NLS-1$
 			IS_GENERATED_INSTANCE_CLASS);
-		initEReference(getElement_Content(), ecorePackage.getEObject(), null, "content", null, 0, 1, //$NON-NLS-1$
+		initEReference(getElement_Content(), ecorePackage.getEObject(), null, "content", null, 1, 1, //$NON-NLS-1$
 			Element.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, IS_COMPOSITE, !IS_RESOLVE_PROXIES,
 			!IS_UNSETTABLE, IS_UNIQUE, !IS_DERIVED, IS_ORDERED);
 

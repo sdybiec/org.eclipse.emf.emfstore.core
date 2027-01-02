@@ -45,6 +45,7 @@ public class SlotMergeTest {
 	private static final SlotFeature TEXT = SlotFeature.attribute("text");
 	private static final SlotFeature PARTS = SlotFeature.containsMany("parts");
 	private static final SlotFeature ONE = SlotFeature.containsOne("one");
+	private static final SlotFeature REQUIRED = SlotFeature.containsRequired("required");
 	private static final SlotFeature REF = SlotFeature.reference("ref");
 	private static final SlotFeature REFS = SlotFeature.references("refs");
 	private static final SlotFeature USERS = SlotFeature.oppositeMany("users", "ref");
@@ -164,6 +165,39 @@ public class SlotMergeTest {
 		final Result result = merge(chapter(), chapter().value("section", NAME, "mine"), model().root("chapter"));
 		assertEquals(set("chapter", "section"), result.state().elements());
 		assertOneConflict(result, "section");
+	}
+
+	/** A folder with an entry, whose document has a paragraph. */
+	private static Builder folder() {
+		return model().root("folder").root("other").contained("entry", "folder", PARTS)
+			.contained("document", "entry", REQUIRED).contained("paragraph", "document", PARTS);
+	}
+
+	@Test
+	public void aKeptElementKeepsItsRequiredContents() {
+		final Builder moved = model().root("folder").root("other").contained("entry", "other", PARTS)
+			.contained("document", "entry", REQUIRED).contained("paragraph", "document", PARTS);
+		final Builder deleted = model().root("other");
+		for (final boolean moveIsMine : new boolean[] { true, false }) {
+			winner = moveIsMine ? Side.MINE : Side.THEIRS;
+			final Result result = merge(folder(), moveIsMine ? moved : deleted, moveIsMine ? deleted : moved);
+			assertEquals(set("other", "entry", "document", "paragraph"), result.state().elements());
+			assertEquals(new Place("other", PARTS), result.state().place("entry"));
+			assertEquals(new Place("entry", REQUIRED), result.state().place("document"));
+			assertEquals(new Place("document", PARTS), result.state().place("paragraph"));
+			assertOneConflict(result, "entry");
+		}
+	}
+
+	@Test
+	public void requiredContentsGoWithTheirContainer() {
+		final Result unchanged = merge(folder(), folder().value("other", NAME, "mine"), model().root("other"));
+		assertEquals(set("other"), unchanged.state().elements());
+		assertNoConflict(unchanged);
+
+		winner = Side.THEIRS;
+		final Result lost = merge(folder(), folder().value("entry", NAME, "mine"), model().root("other"));
+		assertEquals(set("other"), lost.state().elements());
 	}
 
 	@Test

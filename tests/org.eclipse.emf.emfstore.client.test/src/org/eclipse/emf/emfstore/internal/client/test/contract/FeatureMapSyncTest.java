@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -54,12 +55,14 @@ import org.eclipse.emf.emfstore.client.test.common.util.TestClient.ConflictPolic
 import org.eclipse.emf.emfstore.internal.client.configuration.Behavior.MergeMode;
 import org.eclipse.emf.emfstore.internal.client.model.Configuration;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.util.ProjectInvariants;
 import org.eclipse.emf.emfstore.internal.common.ResourceFactoryRegistry;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.junit.After;
 import org.junit.AfterClass;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -224,6 +227,102 @@ public class FeatureMapSyncTest extends ESTestWithTwoClients {
 		share();
 		assertEquals("", print(bob(), his(a))); //$NON-NLS-1$
 		assertEquals(2, bob().getInternalProject().getAllModelElements().size());
+	}
+
+	/** Replacing an entry that contains an element, by a link or another element, deletes that element. */
+	@Test
+	public void replacingAnEntryDeletesItsElement() throws ESException {
+		final EObject a = shared("A"); //$NON-NLS-1$
+		final EObject b = shared("B"); //$NON-NLS-1$
+		final FeatureMap.Entry[] replacements = { FeatureMapUtil.createEntry(link, b),
+			FeatureMapUtil.createEntry(child, create("other")), FeatureMapUtil.createEntry(note, create("another")) }; //$NON-NLS-1$
+		final String[] expected = { "link:B", "child:other", "note:another" }; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		for (int i = 0; i < replacements.length; i++) {
+			final FeatureMap.Entry replacement = replacements[i];
+			change(alice(), new Runnable() {
+				public void run() {
+					map(a).clear();
+					map(a).add(child, create("inside")); //$NON-NLS-1$
+				}
+			});
+			share();
+			final Project before = ModelUtil.clone(alice().getInternalProject());
+			final CommandStack stack = execute(alice(), new Runnable() {
+				public void run() {
+					map(a).set(0, replacement);
+				}
+			});
+			assertEquals(expected[i], print(alice(), a));
+			assertConsistent(alice());
+			stack.undo();
+			assertSameProject("undone", before, alice().getInternalProject()); //$NON-NLS-1$
+			assertConsistent(alice());
+			stack.redo();
+			assertConsistent(alice());
+			share();
+			assertEquals(expected[i], print(bob(), his(a)));
+			assertConsistent(bob());
+		}
+	}
+
+	/**
+	 * Replacing an element by text needs an edit that nothing records for an undo: EMF's ChangeRecorder fails, because
+	 * EMF reports the text as a contained element. Removing the entry and adding another one always works.
+	 */
+	@Test
+	public void replacingAnElementByTextDeletesIt() throws ESException {
+		Assume.assumeFalse(ESWorkspaceProviderImpl.getInstance().getEditingDomain().getClass().getName()
+			.contains("Transactional")); //$NON-NLS-1$
+		final EObject a = shared("A"); //$NON-NLS-1$
+		final EObject b = shared("B"); //$NON-NLS-1$
+		change(alice(), new Runnable() {
+			public void run() {
+				map(a).add(child, create("inside")); //$NON-NLS-1$
+				map(a).add(link, b);
+			}
+		});
+		share();
+		change(alice(), new Runnable() {
+			public void run() {
+				map(a).set(0, FeatureMapUtil.createTextEntry("one")); //$NON-NLS-1$
+				map(a).set(1, FeatureMapUtil.createTextEntry("two")); //$NON-NLS-1$
+			}
+		});
+		assertConsistent(alice());
+		share();
+		assertEquals("one|two", print(bob(), his(a))); //$NON-NLS-1$
+		assertConsistent(bob());
+	}
+
+	/** An element that replaced a link is tracked like any other: deleting it removes the links to it. */
+	@Test
+	public void linksToAnElementThatReplacedALinkAreRemovedWithIt() throws ESException {
+		final EObject a = shared("A"); //$NON-NLS-1$
+		final EObject b = shared("B"); //$NON-NLS-1$
+		final EObject inside = create("inside"); //$NON-NLS-1$
+		change(alice(), new Runnable() {
+			public void run() {
+				map(a).add(link, b);
+				map(a).set(0, FeatureMapUtil.createEntry(child, inside));
+				map(b).add(link, a);
+				map(inside).add(link, b);
+			}
+		});
+		share();
+		change(alice(), new Runnable() {
+			public void run() {
+				alice().getInternalProject().deleteModelElement(b);
+			}
+		});
+		assertEquals("", print(inside)); //$NON-NLS-1$
+		assertConsistent(alice());
+		share();
+		assertEquals("child:inside", print(bob(), his(a))); //$NON-NLS-1$
+		assertConsistent(bob());
+	}
+
+	private static void assertConsistent(TestClient client) {
+		assertEquals(Collections.emptyList(), ProjectInvariants.check(client.getProjectSpace(), true));
 	}
 
 	@Test
