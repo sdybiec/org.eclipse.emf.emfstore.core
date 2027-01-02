@@ -1,6 +1,6 @@
 {
   "name": "emfstore-web-client",
-  "version": "2.16.4",
+  "version": "2.16.5",
   "private": true,
   "description": "Opens and edits EMFStore projects in a browser and follows their changes, with Sapwood as the live model.",
   "license": "EPL-1.0",

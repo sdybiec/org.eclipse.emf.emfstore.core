@@ -46,6 +46,7 @@ public class SlotMergeTest {
 	private static final SlotFeature PARTS = SlotFeature.containsMany("parts");
 	private static final SlotFeature ONE = SlotFeature.containsOne("one");
 	private static final SlotFeature REQUIRED = SlotFeature.containsRequired("required");
+	private static final SlotFeature KEPT = SlotFeature.keepsMany("kept");
 	private static final SlotFeature REF = SlotFeature.reference("ref");
 	private static final SlotFeature REFS = SlotFeature.references("refs");
 	private static final SlotFeature USERS = SlotFeature.oppositeMany("users", "ref");
@@ -187,6 +188,55 @@ public class SlotMergeTest {
 			assertEquals(new Place("document", PARTS), result.state().place("paragraph"));
 			assertOneConflict(result, "entry");
 		}
+	}
+
+	/** A folder in a folder, both with an entry. */
+	private static Builder tree(String placeOfInner) {
+		return model().root("outer").root("other").contained("inner", placeOfInner, KEPT).contained("sub", "inner", KEPT)
+			.contained("entry", "sub", KEPT).contained("document", "entry", REQUIRED).contained("sibling", "outer", KEPT);
+	}
+
+	@Test
+	public void aMovedElementKeepsTheContentsItsFeatureKeeps() {
+		for (final boolean moveIsMine : new boolean[] { true, false }) {
+			winner = moveIsMine ? Side.MINE : Side.THEIRS;
+			final Builder deleted = model().root("other");
+			final Result result = merge(tree("outer"), moveIsMine ? tree("other") : deleted,
+				moveIsMine ? deleted : tree("other"));
+			assertEquals(set("other", "inner", "sub", "entry", "document"), result.state().elements());
+			assertEquals(new Place("other", KEPT), result.state().place("inner"));
+			assertEquals(new Place("sub", KEPT), result.state().place("entry"));
+			assertOneConflict(result, "inner");
+		}
+	}
+
+	@Test
+	public void aRenamedElementKeepsTheContentsItsFeatureKeeps() {
+		final Result result = merge(tree("outer"), tree("outer").value("inner", NAME, "mine"), model().root("other"));
+		// its container is needed, but was not changed itself
+		assertEquals(set("other", "outer", "inner", "sub", "entry", "document"), result.state().elements());
+	}
+
+	@Test
+	public void aMovedElementLosesWhatTheOtherSideDeletedInIt() {
+		final Builder deleted = model().root("outer").root("other").contained("inner", "outer", KEPT)
+			.contained("sub", "inner", KEPT).contained("sibling", "outer", KEPT);
+		final Result result = merge(tree("outer"), tree("other"), deleted);
+		assertEquals(set("outer", "other", "inner", "sub", "sibling"), result.state().elements());
+		assertNoConflict(result);
+	}
+
+	@Test
+	public void newContentsDontBringBackTheOthers() {
+		final Result result = merge(tree("outer"), tree("outer").contained("new", "inner", KEPT), model().root("other"));
+		assertEquals(set("other", "outer", "inner", "new"), result.state().elements());
+	}
+
+	@Test
+	public void aLostMoveKeepsNothing() {
+		winner = Side.THEIRS;
+		final Result result = merge(tree("outer"), tree("other"), model().root("other"));
+		assertEquals(set("other"), result.state().elements());
 	}
 
 	@Test

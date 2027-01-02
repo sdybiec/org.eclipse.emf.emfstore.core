@@ -18,7 +18,9 @@ package org.eclipse.emf.emfstore.internal.server.merge;
  * @param reference whether the values are ids of elements
  * @param exclusive whether at most one element may have a given value, as for a one-to-one opposite reference
  * @param opposite for {@link Kind#OPPOSITE_MANY}, the name of the feature that holds the references; else {@code null}
- * @param required for {@link Kind#CONTAINS_ONE}, whether the container is incomplete without the element
+ * @param required for {@link Kind#CONTAINS_ONE}, whether the container is incomplete without the element; for
+ *            {@link Kind#CONTAINS_MANY}, whether the elements stay if one side deletes the container and the other changes
+ *            or moves it
  */
 public record SlotFeature(String name, Kind kind, boolean reference, boolean exclusive, String opposite,
 	SlotFeature map, boolean required) {
@@ -154,6 +156,15 @@ public record SlotFeature(String name, Kind kind, boolean reference, boolean exc
 	 */
 	public static SlotFeature containsMany(String name) {
 		return new SlotFeature(name, Kind.CONTAINS_MANY, true, false, null, null, false);
+	}
+
+	/**
+	 * @param name the feature's name
+	 * @return a containment with room for many elements, which stay with a container that only one side deleted and the
+	 *         other changed or moved
+	 */
+	public static SlotFeature keepsMany(String name) {
+		return new SlotFeature(name, Kind.CONTAINS_MANY, true, false, null, null, true);
 	}
 
 	/**

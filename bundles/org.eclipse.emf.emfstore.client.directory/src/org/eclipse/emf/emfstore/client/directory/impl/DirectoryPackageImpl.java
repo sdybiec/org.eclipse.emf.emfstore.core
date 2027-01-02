@@ -149,5 +149,9 @@ public class DirectoryPackageImpl extends EPackageImpl implements DirectoryPacka
 			!IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS);
 
 		createResource(eNS_URI);
+
+		// a directory that a merge keeps because it was moved or renamed keeps its entries
+		addAnnotation(getDirectory_Children(), "http://eclipse.org/emf/emfstore/merge", //$NON-NLS-1$
+			new String[] { "keepContents", "true" }); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 }

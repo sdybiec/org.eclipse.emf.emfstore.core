@@ -21,6 +21,7 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.util.FeatureMapUtil;
 
@@ -29,6 +30,15 @@ import org.eclipse.emf.ecore.util.FeatureMapUtil;
  * of a two-way reference whose other end has the slots.
  */
 public final class SlotFeatures {
+
+	/**
+	 * The source of an annotation on a containment reference with many values. Its detail {@link #KEEP_CONTENTS}, set to
+	 * {@code true}, makes the contents stay if one side deletes their container and the other changes or moves it.
+	 */
+	public static final String ANNOTATION = "http://eclipse.org/emf/emfstore/merge"; //$NON-NLS-1$
+
+	/** See {@link #ANNOTATION}. */
+	public static final String KEEP_CONTENTS = "keepContents"; //$NON-NLS-1$
 
 	/** A feature of a class and its slot feature. */
 	public record Entry(SlotFeature slotFeature, EStructuralFeature feature) {
@@ -228,7 +238,8 @@ public final class SlotFeatures {
 		}
 		final EReference reference = (EReference) feature;
 		if (reference.isContainment()) {
-			return reference.isMany() ? SlotFeature.containsMany(name)
+			return reference.isMany()
+				? keepsContents(reference) ? SlotFeature.keepsMany(name) : SlotFeature.containsMany(name)
 				: reference.isRequired() ? SlotFeature.containsRequired(name) : SlotFeature.containsOne(name);
 		}
 		final EReference opposite = savedOpposite(reference);
@@ -241,6 +252,10 @@ public final class SlotFeatures {
 		return reference.getEOpposite() != null && !reference.getEOpposite().isMany()
 			? SlotFeature.exclusiveReference(name)
 			: SlotFeature.reference(name);
+	}
+
+	private static boolean keepsContents(EReference reference) {
+		return Boolean.parseBoolean(EcoreUtil.getAnnotation(reference, ANNOTATION, KEEP_CONTENTS));
 	}
 
 	/** Whether the first end of a two-way reference has the slots: the single-valued end, else the first by name. */

@@ -447,7 +447,8 @@ public final class SlotMerge {
 
 	/**
 	 * Whether an element went away only because its container did, and the container is kept but would be incomplete
-	 * without it. What is inside such an element stays as well.
+	 * without it, or keeps its contents because the other side changed or moved it. What is inside such an element stays
+	 * as well.
 	 */
 	private boolean isPartOfKept(Side deleter, String id) {
 		final SlotState state = state(deleter.other());
@@ -458,10 +459,24 @@ public final class SlotMerge {
 			if (container == null || !isDeletedBy(deleter, container)) {
 				return false;
 			}
-			if (place.feature().required() && exists(container)) {
+			if (place.feature().required() && exists(container)
+				&& (place.feature().kind() == SlotFeature.Kind.CONTAINS_ONE || isChanged(deleter.other(), container))) {
 				return true;
 			}
 			part = container;
+		}
+		return false;
+	}
+
+	/** Whether a side moved an element or changed its values, and has not lost that. New contents don't count. */
+	private boolean isChanged(Side side, String id) {
+		if (holds(side, Slot.place(id))) {
+			return true;
+		}
+		for (final SlotFeature feature : state(side).element(id).values().keySet()) {
+			if (holds(side, Slot.value(id, feature))) {
+				return true;
+			}
 		}
 		return false;
 	}

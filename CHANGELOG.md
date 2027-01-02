@@ -1,5 +1,12 @@
 # Change log
 
+## 2.16.5 (unreleased)
+
+### Changed
+
+- **Folders:** if one user moves or renames a directory while another deletes it or a directory around it, and the move wins, the
+  directory now keeps everything in it. Before, it came back empty.
+
 ## 2.16.4 (2027-01-02)
 
 ### Added

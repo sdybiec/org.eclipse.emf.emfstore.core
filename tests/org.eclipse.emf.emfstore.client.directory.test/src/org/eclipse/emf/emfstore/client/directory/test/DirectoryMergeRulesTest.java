@@ -227,6 +227,42 @@ public class DirectoryMergeRulesTest extends ESTestWithTwoClients {
 	}
 
 	@Test
+	public void aDirectoryMovedOutOfADeletedDirectoryKeepsItsDocuments() throws Exception {
+		aKeptDirectoryKeepsItsDocuments(true);
+	}
+
+	@Test
+	public void aRenamedDirectoryKeepsItsDocuments() throws Exception {
+		aKeptDirectoryKeepsItsDocuments(false);
+	}
+
+	private void aKeptDirectoryKeepsItsDocuments(boolean move) throws Exception {
+		shareRoot();
+		ProjectDirectories.add(project(alice()), ProjectDirectories.mkdirs(project(alice()), "/a/sub/deep"), "doc", //$NON-NLS-1$ //$NON-NLS-2$
+			alice().addElement("doc")); //$NON-NLS-1$
+		ProjectDirectories.mkdirs(project(alice()), "/b"); //$NON-NLS-1$
+		alice().sync(ConflictPolicy.FAIL);
+		bob().sync(ConflictPolicy.FAIL);
+
+		final Node sub = ProjectDirectories.find(project(alice()), "/a/sub"); //$NON-NLS-1$
+		if (move) {
+			ProjectDirectories.move(project(alice()), sub,
+				(Directory) ProjectDirectories.find(project(alice()), "/b"), null); //$NON-NLS-1$
+		} else {
+			ProjectDirectories.rename(project(alice()), sub, "new"); //$NON-NLS-1$
+		}
+		ProjectDirectories.delete(project(bob()), ProjectDirectories.find(project(bob()), "/a")); //$NON-NLS-1$
+		bob().sync(ConflictPolicy.FAIL);
+		alice().sync(ConflictPolicy.MINE_WINS);
+		bob().sync(ConflictPolicy.FAIL);
+
+		final Element kept = (Element) ProjectDirectories.find(project(bob()),
+			move ? "/b/sub/deep/doc" : "/a/new/deep/doc"); //$NON-NLS-1$ //$NON-NLS-2$
+		assertEquals("doc", ((TestElement) kept.getContent()).getName()); //$NON-NLS-1$
+		assertConverged();
+	}
+
+	@Test
 	public void moveIntoADirectoryDeletedOffline() throws Exception {
 		shareRoot();
 		final TestElement content = alice().addElement("doc"); //$NON-NLS-1$
