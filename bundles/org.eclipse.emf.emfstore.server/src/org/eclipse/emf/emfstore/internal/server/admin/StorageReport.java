@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.emfstore.internal.admin.Json;
+import org.eclipse.emf.emfstore.internal.common.model.util.CompressedFiles;
 import org.eclipse.emf.emfstore.internal.server.core.MonitorProvider;
 import org.eclipse.emf.emfstore.internal.server.core.subinterfaces.FileTransferSubInterfaceImpl;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
@@ -44,17 +45,21 @@ final class StorageReport {
 		private long states;
 		private long changes;
 		private long attachments;
+		private long compressed;
 	}
 
 	private final Path home;
 	private final ServerSpace serverSpace;
+	private final boolean countCompressed;
 	private final Map<String, Sizes> projects = new LinkedHashMap<String, Sizes>();
 	private long used;
 	private long trash;
 
-	StorageReport(Path home, ServerSpace serverSpace) {
+	/* To count the compressed files, each has to be opened. */
+	StorageReport(Path home, ServerSpace serverSpace, boolean countCompressed) {
 		this.home = home;
 		this.serverSpace = serverSpace;
+		this.countCompressed = countCompressed;
 	}
 
 	/**
@@ -69,7 +74,7 @@ final class StorageReport {
 		Files.walkFileTree(home, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
 			new SimpleFileVisitor<Path>() {
 				@Override
-				public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+				public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
 					if (attributes.isRegularFile()) {
 						count(home.relativize(file), attributes.size());
 					}
@@ -89,7 +94,7 @@ final class StorageReport {
 			"diskFreeBytes", Files.getFileStore(home).getUsableSpace(), "projects", getProjects()); //$NON-NLS-1$ //$NON-NLS-2$
 	}
 
-	private void count(Path file, long size) {
+	private void count(Path file, long size) throws IOException {
 		used += size;
 		final String folder = file.getName(0).toString();
 		trash += folder.equals(Trash.FOLDER) ? size : 0;
@@ -106,6 +111,18 @@ final class StorageReport {
 			sizes.changes += size;
 		} else if (name.equals(FileTransferSubInterfaceImpl.ATTACHMENT_FOLDER)) {
 			sizes.attachments += size;
+		}
+		if (countCompressed && StorageConverter.isConvertible(name) && isCompressed(home.resolve(file))) {
+			sizes.compressed++;
+		}
+	}
+
+	private static boolean isCompressed(Path file) throws IOException {
+		try {
+			return CompressedFiles.isCompressed(file);
+		} catch (final NoSuchFileException ex) {
+			// deleted meanwhile
+			return false;
 		}
 	}
 
@@ -130,6 +147,7 @@ final class StorageReport {
 	private static Map<String, Object> row(String name, String id, Sizes sizes, Integer latest, Integer completeFrom) {
 		return Json.object("name", name, "bytes", sizes.all, "statesBytes", sizes.states, //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 			"changesBytes", sizes.changes, "attachmentsBytes", sizes.attachments, //$NON-NLS-1$ //$NON-NLS-2$
+			"compressedFiles", sizes.compressed, //$NON-NLS-1$
 			"latest", latest, "completeFrom", completeFrom, "id", id); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
 	}
 }

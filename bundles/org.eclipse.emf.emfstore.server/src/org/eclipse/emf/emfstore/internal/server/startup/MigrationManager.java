@@ -15,6 +15,8 @@ package org.eclipse.emf.emfstore.internal.server.startup;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +41,7 @@ import org.eclipse.emf.emfstore.internal.admin.BackupArchive;
 import org.eclipse.emf.emfstore.internal.common.ChecksumTimeZone;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
+import org.eclipse.emf.emfstore.internal.common.model.util.CompressedFiles;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
@@ -295,11 +298,16 @@ public final class MigrationManager {
 		return Path.of(resourceSet.getURIConverter().normalize(uri).toFileString()).toAbsolutePath();
 	}
 
-	/* Not the folders in it, which hold attachments: no migrator needs them, and they can be large. */
+	/*
+	 * Not the folders in it, which hold attachments: no migrator needs them, and they can be large. Uncompressed, so that
+	 * migrators don't have to know that files can be compressed.
+	 */
 	private static void copyFiles(Path from, Path to) throws IOException {
 		Files.createDirectory(to);
 		for (final Path file : files(from)) {
-			Files.copy(file, to.resolve(file.getFileName()), StandardCopyOption.COPY_ATTRIBUTES);
+			try (InputStream in = CompressedFiles.open(file)) {
+				Files.copy(in, to.resolve(file.getFileName()));
+			}
 		}
 	}
 
@@ -453,14 +461,26 @@ public final class MigrationManager {
 		}
 	}
 
+	/* A file that was compressed is compressed again, even if the setting has changed since. */
+	private static void replace(Path file, File target) throws IOException {
+		if (!target.exists() || !CompressedFiles.isCompressed(target.toPath())) {
+			AtomicFileGroup.copy(file.toFile(), target);
+			return;
+		}
+		try (OutputStream out = CompressedFiles.compress(AtomicFileGroup.openOutputStream(target),
+			Math.max(1, ServerConfiguration.getStorageCompression()))) {
+			Files.copy(file, out);
+		}
+	}
+
 	private static void replace(List<StagedProject> projects, Object backup) throws FatalESException {
 		int done = 0;
 		for (final StagedProject project : projects) {
 			try (AtomicFileGroup group = AtomicFileGroup.begin(project.folder.toFile())) {
 				for (final Path file : files(project.copy)) {
 					final File target = project.folder.resolve(file.getFileName()).toFile();
-					if (!target.exists() || Files.mismatch(file, target.toPath()) >= 0) {
-						AtomicFileGroup.copy(file.toFile(), target);
+					if (!target.exists() || !CompressedFiles.hasSameContent(file, target.toPath())) {
+						replace(file, target);
 					}
 				}
 				group.commit();

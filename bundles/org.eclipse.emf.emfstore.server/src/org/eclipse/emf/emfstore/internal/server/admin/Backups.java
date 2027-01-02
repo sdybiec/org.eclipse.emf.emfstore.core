@@ -223,7 +223,7 @@ public class Backups {
 	/* A backup that fills the disk would keep the server from accepting changes. */
 	private void checkSpace() throws AdminException, IOException {
 		final long needed = serverSpace == null ? 0
-			: (Long) new StorageReport(home, serverSpace).create(0).get("usedBytes") - getBytesIn(home); //$NON-NLS-1$
+			: (Long) new StorageReport(home, serverSpace, false).create(0).get("usedBytes") - getBytesIn(home); //$NON-NLS-1$
 		final long free = DiskSpace.getFree(folder);
 		if (free < needed + DiskSpace.getMinimum()) {
 			throw new AdminException(INSUFFICIENT_STORAGE, "There is not enough space in " + folder + ": the backup needs " //$NON-NLS-1$ //$NON-NLS-2$

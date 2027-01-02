@@ -53,6 +53,7 @@ isn't `~/.emfstore/server/profiles/default`, name it with `--home FOLDER` or the
 | `verify FILE`, `restore FILE --home FOLDER` | checks or restores a backup, without a server |
 | `storage` | shows what takes up space, for each project |
 | `history-trim PROJECT-ID\|all [--keep-days DAYS] [--keep-versions COUNT] [--force] [--yes]` | deletes the content of old versions |
+| `storage-convert PROJECT-ID\|all` | [compresses](#less-space-for-the-same-history) the stored files, or uncompresses them, as the setting says |
 | `check [PROJECT-ID\|all] [--backup NAME\|latest]` | reads every version of the projects on the server or in a backup; exit code 1 if something is damaged |
 | `project-restore NAME\|latest PROJECT-ID [--copy] [--name TEXT] [--force]` | brings one project back from a backup, while the server runs |
 | `trash`, `trash-restore ENTRY`, `trash-purge ENTRY\|all` | lists deleted projects, brings one back, or deletes it for good |
@@ -346,7 +347,8 @@ With less than 100 MB of free space (`emfstore.disk.minFree`), the server refuse
 finish a sync that has begun. `/readyz` answers with 503, and `status` shows `acceptsChanges: false`. The server accepts changes
 again as soon as there is enough space.
 
-To get space, delete old backups or move them to another disk, purge the trash, and [trim the history](#storage-and-history).
+To get space, delete old backups or move them to another disk, purge the trash, [compress the stored files](#less-space-for-the-same-history), and
+[trim the history](#storage-and-history).
 
 ## Upgrading stored models
 
@@ -392,6 +394,7 @@ A server with a database can't be migrated this way.
 
 `storage` lists the projects by size: their stored project states, their changes and their attachments. It also shows projects
 that were deleted without their attachments, the size of the trash and of all backups, and the free disk space.
+`compressedFiles` counts the files that are [compressed](#less-space-for-the-same-history).
 
 The server keeps every version, so a project only grows. `history-trim` deletes the content of old versions:
 
@@ -422,6 +425,55 @@ So the command deletes nothing that somebody still needs, and says so under `hel
 
 `--force` ignores both. To trim regularly, run it as a cron job after the backup. After trimming, EMFStore 2.0 can no longer open
 the server's data.
+
+### Less space for the same history
+
+A project's folder has a small file for each version (`version-N.upv`), a file with its changes (`changepackage-N.ucp`), and for
+some versions the whole project (`projectstate-N.ups`). Two settings decide how much space they take.
+
+**How often the whole project is saved**, `emfstore.persistence.version.projectstate.everyxversions`. Look at this one first. One
+saved project is as large as tens to thousands of typical changes. New servers save every 50th version. **If the line is missing,
+the server saves every version.** A project of 10,000 elements with 1,000 versions of 10 edits each then takes about 2.5 GB
+instead of 70 MB. The price of a larger number: to open an old version, the server replays the changes since the saved one. A new
+value applies to new versions only. What is saved already stays until you trim the history.
+
+**Compression**, `emfstore.persistence.compression`. Level `1` makes saved projects about 4 times smaller, and changes 3 to 8
+times, more if the edits resemble each other. Higher levels save about 10% of the space more for saved projects and take four
+times as long. [What we measured, and why it works like this](../releng/performance/README.md#stored-files-and-compression)
+
+A new server compresses. A server that was there before doesn't, because older versions of EMFStore can't read compressed files.
+To turn it on:
+
+1. Add this to `es.properties` and restart the server. From now on it compresses new files.
+
+   ```properties
+   emfstore.persistence.compression = 1
+   ```
+
+2. Compress what is there already. Clients can go on working: the server does this in small steps, with pauses. It compares each
+   file with the original before it replaces it, and a crash leaves one or the other.
+
+   ```bash
+   java -jar org.eclipse.emf.emfstore.server.admin_*.jar storage-convert all
+   ```
+
+The command ends with exit code 1 if it couldn't read a file. It names the file and leaves it as it is.
+
+Good to know:
+
+- **Names stay the same.** The server sees from the first two bytes whether a file is compressed, so both kinds can be in one
+  folder, and you can change the setting at any time. To read a compressed file:
+
+  ```bash
+  gzip -dc < changepackage-12.ucp
+  ```
+
+- The latest version's saved project stays uncompressed, because the next commit usually replaces it.
+- Servers that keep changes in files of their own (`emfstore.server.fileBasedChangePackage`) compress only the saved projects.
+- Backups barely get smaller, because they were compressed already.
+- **To go back to EMFStore 2.16.3 or older,** set the level to `0`, restart, and run `storage-convert all` before you install it.
+  This needs as much free space as the files take uncompressed. An older server reports compressed versions as damaged. Backups with
+  compressed files have the same problem.
 
 ### Many projects
 
@@ -649,6 +701,7 @@ and password, or `Session` with the id of a client's session. `GET` reads `statu
 | `/admin/maintenance` | `{"on": true, "message": "...", "wait": 30}` |
 | `/admin/backups` | `{"keep": 14}` |
 | `/admin/history/trim` | `{"project": "...", "keepDays": 90, "keepVersions": 100, "force": false, "run": true}`; `"all": true` instead of a project; without `run` it only tells |
+| `/admin/storage/convert` | `{"project": "..."}` or `{"all": true}` |
 | `/admin/check` | `{"project": "...", "backup": "latest"}`; both can be left out |
 | `/admin/projects/restore` | `{"backup": "latest", "project": "...", "copy": false, "name": "...", "force": false}` |
 | `/admin/trash/restore` | `{"entry": "..."}` |

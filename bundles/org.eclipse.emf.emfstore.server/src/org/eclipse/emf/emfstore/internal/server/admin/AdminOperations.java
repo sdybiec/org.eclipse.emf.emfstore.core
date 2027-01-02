@@ -65,6 +65,7 @@ class AdminOperations {
 	private final Path home;
 	private final Trash trash;
 	private final StoredProjects storedProjects;
+	private final StorageConverter storageConverter;
 	private final Instant started = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
 	// BEGIN COMPLEX CODE
@@ -81,6 +82,7 @@ class AdminOperations {
 		users = new AdminUsers(accessControl, serverSpace, adminEmfStore);
 		trash = new Trash(home, serverSpace);
 		storedProjects = new StoredProjects(home, serverSpace, backups, trash, leases);
+		storageConverter = new StorageConverter(home, serverSpace);
 	}
 
 	/**
@@ -110,7 +112,7 @@ class AdminOperations {
 		case "/admin/backups": //$NON-NLS-1$
 			return backups.list();
 		case "/admin/storage": //$NON-NLS-1$
-			return new StorageReport(home, serverSpace).create(backups.getBytes());
+			return new StorageReport(home, serverSpace, true).create(backups.getBytes());
 		case "/admin/trash": //$NON-NLS-1$
 			return trash.list();
 		case "/admin/diagnosis": //$NON-NLS-1$
@@ -150,6 +152,8 @@ class AdminOperations {
 			return Json.object("released", body.get("project")); //$NON-NLS-1$ //$NON-NLS-2$
 		case "/admin/history/trim": //$NON-NLS-1$
 			return trimHistory(body);
+		case "/admin/storage/convert": //$NON-NLS-1$
+			return storageConverter.convert(flag(body, "all") ? null : text(body, "project")); //$NON-NLS-1$ //$NON-NLS-2$
 		case "/admin/trash/restore": //$NON-NLS-1$
 			final String entry = text(body, "entry"); //$NON-NLS-1$
 			return StoredProjects.runAlone(() -> trash.restore(entry));

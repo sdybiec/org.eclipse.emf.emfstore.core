@@ -140,6 +140,30 @@ public final class ServerConfiguration {
 	}
 
 	/**
+	 * Server property with the gzip level, 0 to 9, for stored changes and project states. 0 stores them uncompressed.
+	 */
+	public static final String STORAGE_COMPRESSION = "emfstore.persistence.compression"; //$NON-NLS-1$
+
+	/**
+	 * Returns the gzip level from {@link #STORAGE_COMPRESSION} as a system property or in the server's properties. It
+	 * applies to what is written. What is stored can be read either way.
+	 * <p>
+	 * Without the setting it is 0, because servers up to 2.16.3 can't read compressed files: whoever installs this version
+	 * on existing data can go back until they decide otherwise.
+	 *
+	 * @return the level, 0 to 9
+	 */
+	public static int getStorageCompression() {
+		final String value = getAdminSetting(STORAGE_COMPRESSION, "0"); //$NON-NLS-1$
+		final Integer level = WireFormat.parseCompression(value, 0);
+		if (level == null) {
+			ModelUtil.logWarning("Ignoring invalid " + STORAGE_COMPRESSION + ": " + value); //$NON-NLS-1$ //$NON-NLS-2$
+			return 0;
+		}
+		return level.intValue();
+	}
+
+	/**
 	 * Property for the time zone in which dates are written to compute checksums, such as {@code America/New_York}.
 	 */
 	public static final String CHECKSUM_TIME_ZONE = "emfstore.checksum.timezone"; //$NON-NLS-1$

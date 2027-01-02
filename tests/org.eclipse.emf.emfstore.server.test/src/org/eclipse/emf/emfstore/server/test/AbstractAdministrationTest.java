@@ -17,6 +17,7 @@ import static org.junit.Assert.fail;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -49,6 +50,7 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.Htt
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
+import org.eclipse.emf.emfstore.internal.common.model.util.CompressedFiles;
 import org.eclipse.emf.emfstore.internal.server.PropertiesFile;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.connection.ServerKeyStoreManager;
@@ -132,6 +134,13 @@ public abstract class AbstractAdministrationTest {
 		System.clearProperty(ServerConfiguration.ADMIN_PORT);
 		deleteServer();
 		FileUtils.deleteDirectory(temp.toFile());
+	}
+
+	/** Reads a stored file, which can be compressed. */
+	protected static String read(Path file) throws IOException {
+		try (InputStream in = CompressedFiles.open(file)) {
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		}
 	}
 
 	protected void start() throws Exception {

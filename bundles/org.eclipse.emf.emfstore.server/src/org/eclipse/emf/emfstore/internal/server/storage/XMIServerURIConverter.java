@@ -13,12 +13,14 @@ package org.eclipse.emf.emfstore.internal.server.storage;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.HashSet;
 import java.util.Map;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
+import org.eclipse.emf.emfstore.internal.common.model.util.CompressedFiles;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.impl.VersionImpl;
 import org.eclipse.emf.emfstore.server.ESAbstractServerURIConverter;
@@ -87,11 +89,35 @@ public class XMIServerURIConverter extends ESAbstractServerURIConverter {
 	/**
 	 * {@inheritDoc}
 	 * <p>
+	 * Changes and project states can be compressed, whatever {@link ServerConfiguration#STORAGE_COMPRESSION} says now.
+	 */
+	@Override
+	public InputStream createInputStream(URI uri, Map<?, ?> options) throws IOException {
+		final InputStream in = super.createInputStream(uri, options);
+		final String extension = "." + normalize(uri).fileExtension(); //$NON-NLS-1$
+		return FILE_EXTENSION_CHANGEPACKAGE.equals(extension) || FILE_EXTENSION_PROJECTSTATE.equals(extension)
+			? CompressedFiles.uncompress(in)
+			: in;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Changes are compressed if {@link ServerConfiguration#STORAGE_COMPRESSION} says so. Project states aren't yet: most
+	 * of them are deleted with the next commit.
+	 * <p>
 	 * A file written while a save group is open on its directory is staged, so that the group's files land together;
 	 * see {@link AtomicFileGroup}.
 	 */
 	@Override
 	public OutputStream createOutputStream(URI uri, Map<?, ?> options) throws IOException {
+		final int level = FILE_EXTENSION_CHANGEPACKAGE.equals("." + normalize(uri).fileExtension()) //$NON-NLS-1$
+			&& !ServerConfiguration.useFileBasedChangePackageOnServer() ? ServerConfiguration.getStorageCompression() : 0;
+		final OutputStream out = createFile(uri, options);
+		return level > 0 ? CompressedFiles.compress(out, level) : out;
+	}
+
+	private OutputStream createFile(URI uri, Map<?, ?> options) throws IOException {
 		final URI normalized = normalize(uri);
 		if (normalized.isFile()) {
 			final File file = new File(normalized.toFileString());

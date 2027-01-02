@@ -301,6 +301,7 @@ final class HistoryTrimmer {
 				}
 				helper.createResourceForProject(state, version.getPrimarySpec(), id);
 				version.setProjectStateResource(state.eResource());
+				helper.compressProjectState(version);
 			}
 			project.setTrimmedTo(plan.target);
 			helper.save(project);

@@ -386,7 +386,7 @@ public class DataProtectionTest extends AbstractAdministrationTest {
 	// ---- check
 
 	private static void change(Path file, String from, String to) throws IOException {
-		final String text = Files.readString(file);
+		final String text = AbstractAdministrationTest.read(file);
 		assertTrue(text, text.contains(from));
 		Files.writeString(file, text.replace(from, to));
 	}

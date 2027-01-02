@@ -701,7 +701,7 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	}
 
 	/**
-	 * Deletes projectstate from last revision depending on persistence policy.
+	 * Deletes projectstate from last revision depending on persistence policy, or compresses it if it stays.
 	 *
 	 * @param projectId
 	 *            project id
@@ -711,6 +711,8 @@ public class VersionSubInterfaceImpl extends AbstractSubEmfstoreInterface {
 	private void deleteOldProjectStateAccordingToOptions(ProjectId projectId, Version previousHeadVersion) {
 		if (shouldDeleteOldProjectStateAccordingToOptions(projectId, previousHeadVersion, getResourceHelper())) {
 			getResourceHelper().deleteProjectState(previousHeadVersion, projectId);
+		} else {
+			getResourceHelper().compressProjectState(previousHeadVersion);
 		}
 	}
 
