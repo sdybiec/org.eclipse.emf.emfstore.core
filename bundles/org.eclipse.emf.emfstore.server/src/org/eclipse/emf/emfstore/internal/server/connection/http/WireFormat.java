@@ -121,6 +121,12 @@ public final class WireFormat {
 	public static final String NEXT_CERTIFICATE_HEADER = "X-EMFStore-Next-Certificate"; //$NON-NLS-1$
 
 	/**
+	 * Header of every answer with the id of the time zone in which the server writes dates to compute checksums. A client
+	 * has to do the same to get the same checksums.
+	 */
+	public static final String CHECKSUM_TIME_ZONE_HEADER = "X-EMFStore-Checksum-Time-Zone"; //$NON-NLS-1$
+
+	/**
 	 * Parses a gzip level.
 	 *
 	 * @param value the text, may be {@code null}

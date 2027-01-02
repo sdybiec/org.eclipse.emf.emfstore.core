@@ -29,6 +29,7 @@ import java.nio.file.StandardOpenOption;
 import java.text.MessageFormat;
 import java.util.Collections;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -40,6 +41,7 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.client.exceptions.ESReplicaFolderException;
+import org.eclipse.emf.emfstore.internal.common.ChecksumTimeZone;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -124,6 +126,13 @@ final class ReplicaFile implements AutoCloseable {
 	}
 
 	/**
+	 * @return the time zone of the server's checksums, or <code>null</code> if it isn't known
+	 */
+	TimeZone getTimeZone() {
+		return ChecksumTimeZone.read(folder.toPath());
+	}
+
+	/**
 	 * @return the saved model, or <code>null</code> if there is none that can be used
 	 */
 	Saved load() {
@@ -146,7 +155,7 @@ final class ReplicaFile implements AutoCloseable {
 					(Integer) get(replica, VERSION));
 				version.setProjectStateChecksum((Long) get(replica, CHECKSUM));
 				final Project project = (Project) get(replica, PROJECT);
-				if (!hasChecksum(project, version)) {
+				if (!hasChecksum(project, version, getTimeZone())) {
 					// for example because the application has another version of its metamodel now
 					return null;
 				}
@@ -189,12 +198,14 @@ final class ReplicaFile implements AutoCloseable {
 	/**
 	 * @param project a model
 	 * @param version its version
+	 * @param zone the time zone of the server's checksums, or <code>null</code> for that of this computer
 	 * @return whether the model has the checksum of the version, or that isn't known
 	 * @throws SerializationException if the checksum can't be computed
 	 */
-	static boolean hasChecksum(Project project, PrimaryVersionSpec version) throws SerializationException {
+	static boolean hasChecksum(Project project, PrimaryVersionSpec version, TimeZone zone)
+		throws SerializationException {
 		return !isKnown(version.getProjectStateChecksum())
-			|| ModelUtil.computeChecksum(project) == version.getProjectStateChecksum();
+			|| ModelUtil.computeChecksum(project, zone) == version.getProjectStateChecksum();
 	}
 
 	/**
@@ -210,9 +221,13 @@ final class ReplicaFile implements AutoCloseable {
 	 *
 	 * @param project the model
 	 * @param version its version
+	 * @param zone the time zone of the server's checksums, or <code>null</code> if it isn't known
 	 * @throws IOException if that fails
 	 */
-	void save(Project project, PrimaryVersionSpec version) throws IOException {
+	void save(Project project, PrimaryVersionSpec version, TimeZone zone) throws IOException {
+		if (zone != null) {
+			ChecksumTimeZone.write(folder.toPath(), zone);
+		}
 		final Path target = folder.toPath().resolve(NAME);
 		final Path written = folder.toPath().resolve(NEW_NAME);
 		final EObject replica = EcoreUtil.create(replicaClass());

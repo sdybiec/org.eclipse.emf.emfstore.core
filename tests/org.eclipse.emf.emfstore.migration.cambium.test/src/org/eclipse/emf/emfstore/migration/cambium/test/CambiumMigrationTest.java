@@ -149,6 +149,8 @@ public class CambiumMigrationTest {
 	@Before
 	public void before() throws Exception {
 		CommonUtil.setTesting(true);
+		// dates count in checksums, and clients can be in another time zone
+		System.setProperty(ServerConfiguration.CHECKSUM_TIME_ZONE, "Pacific/Kiritimati");
 		tracker = TrackerEvolution.get();
 		old = tracker.version(TrackerEvolution.OLD);
 		current = tracker.version(TrackerEvolution.NEW);
@@ -177,6 +179,7 @@ public class CambiumMigrationTest {
 		ServerUtil.stopServer();
 		deleteServer();
 		TrackerEvolution.computing = false;
+		System.clearProperty(ServerConfiguration.CHECKSUM_TIME_ZONE);
 		FileUtils.deleteDirectory(backups.toFile());
 	}
 

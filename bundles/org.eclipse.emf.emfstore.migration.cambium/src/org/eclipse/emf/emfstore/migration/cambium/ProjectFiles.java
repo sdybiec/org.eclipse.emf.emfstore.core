@@ -59,6 +59,7 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.XMLResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
+import org.eclipse.emf.emfstore.internal.common.ChecksumTimeZone;
 import org.eclipse.emf.emfstore.internal.common.FeatureMaps;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
 import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
@@ -993,9 +994,9 @@ final class ProjectFiles {
 		return (Project) ((NotifiableIdEObjectCollectionImpl) state).copy();
 	}
 
-	private static long checksum(Project state) throws IOException {
+	private long checksum(Project state) throws IOException {
 		try {
-			return ModelUtil.computeChecksum(state);
+			return ModelUtil.computeChecksum(state, ChecksumTimeZone.read(folder));
 		} catch (SerializationException e) {
 			throw new IOException("The upgraded state's checksum can't be worked out: " + e.getMessage(), e);
 		}

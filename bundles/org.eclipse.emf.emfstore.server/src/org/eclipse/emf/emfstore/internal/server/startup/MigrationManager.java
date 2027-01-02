@@ -36,6 +36,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.common.ESResourceSetProvider;
 import org.eclipse.emf.emfstore.common.ESSystemOutProgressMonitor;
 import org.eclipse.emf.emfstore.internal.admin.BackupArchive;
+import org.eclipse.emf.emfstore.internal.common.ChecksumTimeZone;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
@@ -43,6 +44,7 @@ import org.eclipse.emf.emfstore.internal.common.model.util.SerializationExceptio
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigratorUtil;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.admin.AdminException;
 import org.eclipse.emf.emfstore.internal.server.admin.Backups;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FatalESException;
@@ -370,7 +372,13 @@ public final class MigrationManager {
 		if (outdated.isEmpty()) {
 			return false;
 		}
-		migrator.migrate(outdated, new ESSystemOutProgressMonitor());
+		// tells the migrator how to compute checksums
+		ChecksumTimeZone.write(project.copy, ServerConfiguration.getChecksumTimeZone());
+		try {
+			migrator.migrate(outdated, new ESSystemOutProgressMonitor());
+		} finally {
+			Files.deleteIfExists(project.copy.resolve(ChecksumTimeZone.FILE));
+		}
 		// the migrator deletes operations that have no meaning any more
 		project.files.removeIf(uri -> !Files.exists(Path.of(uri.toFileString())));
 		project.operationFiles.values().forEach(uris -> uris.retainAll(project.files));
@@ -426,7 +434,8 @@ public final class MigrationManager {
 		final long expected = spec == null ? ModelUtil.NO_CHECKSUM : spec.getProjectStateChecksum();
 		try {
 			// the first version of a project never gets a checksum, and has 0
-			return expected == ModelUtil.NO_CHECKSUM || expected == 0 || expected == ModelUtil.computeChecksum(project);
+			return expected == ModelUtil.NO_CHECKSUM || expected == 0
+				|| expected == ModelUtil.computeChecksum(project, ServerConfiguration.getChecksumTimeZone());
 		} catch (final SerializationException ex) {
 			throw new IOException(state.lastSegment() + " can't be saved after the upgrade.", ex); //$NON-NLS-1$
 		}

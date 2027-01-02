@@ -25,6 +25,7 @@ import org.eclipse.emf.emfstore.internal.client.test.contract.UndoDeleteTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncByOperationContractTest;
 import org.eclipse.emf.emfstore.internal.client.test.contract.UpdateCommitSyncContractTest;
 import org.eclipse.emf.emfstore.internal.client.test.persistence.AllPersistenceTests;
+import org.eclipse.emf.emfstore.internal.client.test.sync.ChecksumTimeZoneTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.CommitWhileEditingTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.ForeignChangeGuardTest;
 import org.eclipse.emf.emfstore.internal.client.test.sync.RecordingFailureTest;
@@ -65,6 +66,7 @@ import org.junit.runners.Suite;
 	ProjectWatchTest.class,
 	ReadOnlyProxyTest.class,
 	ReplicaTest.class,
+	ChecksumTimeZoneTest.class,
 	ReplicaViewCacheTest.class,
 	SyncLeaseTest.class,
 	ApplicationApiTest.class,

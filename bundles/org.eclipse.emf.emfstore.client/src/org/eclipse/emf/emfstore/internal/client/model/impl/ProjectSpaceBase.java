@@ -15,6 +15,7 @@ package org.eclipse.emf.emfstore.internal.client.model.impl;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -88,6 +90,7 @@ import org.eclipse.emf.emfstore.internal.client.model.changeTracking.merging.Con
 import org.eclipse.emf.emfstore.internal.client.model.changeTracking.notification.recording.NotificationRecorder;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.ServerCall;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.ServerTimeZones;
 import org.eclipse.emf.emfstore.internal.client.model.controller.CommitController;
 import org.eclipse.emf.emfstore.internal.client.model.controller.ShareController;
 import org.eclipse.emf.emfstore.internal.client.model.controller.UpdateController;
@@ -110,6 +113,7 @@ import org.eclipse.emf.emfstore.internal.client.model.util.WorkspaceUtil;
 import org.eclipse.emf.emfstore.internal.client.observers.DeleteProjectSpaceObserver;
 import org.eclipse.emf.emfstore.internal.client.properties.PropertyManager;
 import org.eclipse.emf.emfstore.internal.client.startup.WorkspaceMigrator;
+import org.eclipse.emf.emfstore.internal.common.ChecksumTimeZone;
 import org.eclipse.emf.emfstore.internal.common.ESDisposable;
 import org.eclipse.emf.emfstore.internal.common.ExtensionRegistry;
 import org.eclipse.emf.emfstore.internal.common.FeatureMapResource;
@@ -170,6 +174,8 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 
 	private boolean initCompleted;
 	private boolean isTransient;
+	/* what is in the file, if this client wrote it */
+	private TimeZone savedChecksumTimeZone;
 	private boolean disposed;
 
 	private final AtomicInteger serverActions = new AtomicInteger();
@@ -792,7 +798,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		if (Configuration.getClientBehavior().isChecksumCheckActive()) {
 			final long expectedChecksum = baseVersion.getProjectStateChecksum();
 			try {
-				final long computedChecksum = ModelUtil.computeChecksum(project);
+				final long computedChecksum = ModelUtil.computeChecksum(project, getChecksumTimeZone());
 				return expectedChecksum == computedChecksum;
 			} catch (final SerializationException e) {
 				WorkspaceUtil.logWarning(Messages.ProjectSpaceBase_Cannot_Compute_Checksum, e);
@@ -1438,6 +1444,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 		getProject().delete();
 
 		deleteUpgradeBackup();
+		deleteChecksumTimeZone();
 
 		// remove resources from resource set and delete them
 		deleteResource(getProject().eResource());
@@ -1471,12 +1478,62 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	}
 
 	private void deleteUpgradeBackup() throws IOException {
-		if (eResource() == null || getResourceSet() == null) {
+		final File folder = getFolder();
+		if (folder != null) {
+			WorkspaceMigrator.deleteBackup(folder);
+		}
+	}
+
+	private void deleteChecksumTimeZone() throws IOException {
+		final File folder = getFolder();
+		if (folder != null) {
+			Files.deleteIfExists(folder.toPath().resolve(ChecksumTimeZone.FILE));
+		}
+	}
+
+	/* The folder with this project space's files, or null if it has none. */
+	private File getFolder() {
+		final Resource resource = eResource();
+		if (isTransient || resource == null || resource.getURI() == null || resource.getResourceSet() == null) {
+			return null;
+		}
+		final URI uri = resource.getResourceSet().getURIConverter().normalize(resource.getURI());
+		return uri.isFile() ? new File(uri.toFileString()).getAbsoluteFile().getParentFile() : null;
+	}
+
+	/**
+	 * Returns the time zone in which the server of this project writes dates to compute checksums.
+	 *
+	 * @return the time zone, or <code>null</code> if it isn't known, which means that of this computer
+	 */
+	public TimeZone getChecksumTimeZone() {
+		final TimeZone told = toldChecksumTimeZone();
+		if (told != null) {
+			return told;
+		}
+		final File folder = getFolder();
+		return folder == null ? null : ChecksumTimeZone.read(folder.toPath());
+	}
+
+	private TimeZone toldChecksumTimeZone() {
+		return getUsersession() == null ? null : ServerTimeZones.get(getUsersession().getServerInfo());
+	}
+
+	/* An upgrade of this copy may run before the server can be asked again. */
+	private void saveChecksumTimeZone() {
+		final TimeZone zone = toldChecksumTimeZone();
+		if (zone == null || zone.equals(savedChecksumTimeZone)) {
 			return;
 		}
-		final URI uri = getResourceSet().getURIConverter().normalize(eResource().getURI());
-		if (uri.isFile()) {
-			WorkspaceMigrator.deleteBackup(new File(uri.toFileString()).getAbsoluteFile().getParentFile());
+		final File folder = getFolder();
+		if (folder != null && folder.isDirectory()) {
+			try {
+				ChecksumTimeZone.write(folder.toPath(), zone);
+				savedChecksumTimeZone = zone;
+			} catch (final IOException ex) {
+				// the next save tries again
+				WorkspaceUtil.logException("The time zone of the server's checksums could not be saved", ex); //$NON-NLS-1$
+			}
 		}
 	}
 
@@ -1876,15 +1933,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	 * @return the group, to commit with {@link #commitSave(AtomicFileGroup)} and then close
 	 */
 	public AtomicFileGroup beginSave() {
-		final Resource resource = eResource();
-		if (isTransient || resource == null || resource.getURI() == null || resource.getResourceSet() == null) {
-			return AtomicFileGroup.begin(null);
-		}
-		final URI uri = resource.getResourceSet().getURIConverter().normalize(resource.getURI());
-		if (!uri.isFile()) {
-			return AtomicFileGroup.begin(null);
-		}
-		return AtomicFileGroup.begin(new File(uri.toFileString()).getAbsoluteFile().getParentFile());
+		return AtomicFileGroup.begin(getFolder());
 	}
 
 	/**
@@ -1897,6 +1946,7 @@ public abstract class ProjectSpaceBase extends IdentifiableElementImpl
 	public boolean commitSave(AtomicFileGroup group) {
 		try {
 			group.commit();
+			saveChecksumTimeZone();
 			return true;
 		} catch (final IOException e) {
 			WorkspaceUtil.logException(Messages.ProjectSpaceBase_Error_During_Save

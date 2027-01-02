@@ -12,6 +12,7 @@ package org.eclipse.emf.emfstore.migration.cambium.test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 
@@ -79,6 +80,7 @@ final class TrackerEvolution {
 
 		EObject newBoard(String name, String... titles) {
 			EObject root = EcoreUtil.create(board);
+			root.eSet(root.eClass().getEStructuralFeature("start"), new Date(0));
 			root.eSet(boardName, name);
 			for (String text : titles) {
 				issuesOf(root).add(newIssue(text));
@@ -221,7 +223,10 @@ final class TrackerEvolution {
 		issues.setEType(issue);
 		issues.setContainment(true);
 		issues.setUpperBound(-1);
-		board.getEStructuralFeatures().addAll(List.of(name, issues));
+		EAttribute start = f.createEAttribute();
+		start.setName("start");
+		start.setEType(EcorePackage.Literals.EDATE);
+		board.getEStructuralFeatures().addAll(List.of(name, issues, start));
 		Path file = model.resolve("emfstore.test").resolve("Tracker").resolve(version).resolve("Tracker.ecore");
 		Files.createDirectories(file.getParent());
 		Resource resource = new XMIResourceImpl(URI.createFileURI(file.toString()));

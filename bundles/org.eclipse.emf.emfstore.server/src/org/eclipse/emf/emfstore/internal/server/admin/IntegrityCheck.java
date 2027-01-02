@@ -23,6 +23,7 @@ import org.eclipse.emf.emfstore.internal.admin.Json;
 import org.eclipse.emf.emfstore.internal.common.model.Project;
 import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.SerializationException;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectHistory;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.BranchInfo;
@@ -181,7 +182,7 @@ final class IntegrityCheck {
 		}
 		final int number = version.getPrimarySpec().getIdentifier();
 		try {
-			if (ModelUtil.computeChecksum(project) == expected) {
+			if (ModelUtil.computeChecksum(project, ServerConfiguration.getChecksumTimeZone()) == expected) {
 				return true;
 			}
 			report("version " + number + ": " + what + " doesn't match the checksum"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$

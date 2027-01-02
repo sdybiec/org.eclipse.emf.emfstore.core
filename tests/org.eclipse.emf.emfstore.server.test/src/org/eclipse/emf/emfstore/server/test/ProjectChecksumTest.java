@@ -14,8 +14,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Random;
+import java.util.TimeZone;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -105,6 +107,27 @@ public class ProjectChecksumTest {
 		assertEquals(alone, assertComputedDirectly());
 		new EMFStoreResource(URI.createURI("some/project.xmi")).getContents().add(project); //$NON-NLS-1$
 		assertEquals(alone, assertComputedDirectly());
+	}
+
+	@Test
+	public void datesAreWrittenInTheGivenTimeZone() throws SerializationException {
+		final EAttribute start = EcoreFactory.eINSTANCE.createEAttribute();
+		start.setName("start"); //$NON-NLS-1$
+		start.setEType(EcorePackage.Literals.EDATE);
+		final EObject element = EcoreUtil.create(eClass(start));
+		project.addModelElement(element);
+		final TimeZone here = TimeZone.getDefault();
+		final TimeZone there = TimeZone.getTimeZone("Pacific/Kiritimati"); //$NON-NLS-1$
+		assertEquals("no date", ModelUtil.computeChecksum(project), ModelUtil.computeChecksum(project, there)); //$NON-NLS-1$
+		// one in summer and one in winter
+		for (final long time : new long[] { 1436954524404L, 1421229724007L }) {
+			element.eSet(start, new Date(time));
+			final long own = assertComputedDirectly();
+			assertEquals(own, ModelUtil.computeChecksum(project, here));
+			assertEquals(own, ModelUtil.computeChecksum(project, null));
+			assertNotEquals(own, ModelUtil.computeChecksum(project, there));
+			assertEquals("the time zone is used for one checksum", own, ModelUtil.computeChecksum(project)); //$NON-NLS-1$
+		}
 	}
 
 	@Test

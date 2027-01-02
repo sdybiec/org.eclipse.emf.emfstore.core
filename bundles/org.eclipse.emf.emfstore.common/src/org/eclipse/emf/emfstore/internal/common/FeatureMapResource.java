@@ -134,8 +134,8 @@ public class FeatureMapResource extends XMIResourceImpl {
 	 */
 	public static String toText(EObject owner, FeatureMap.Entry entry) {
 		return FeatureMaps.nameOf(owner.eClass(), entry.getEStructuralFeature()) + SEPARATOR
-			+ EcoreUtil.convertToString(((EAttribute) entry.getEStructuralFeature()).getEAttributeType(),
-				entry.getValue());
+			+ ChecksumTimeZone.convert(entry.getValue(), EcoreUtil.convertToString(
+				((EAttribute) entry.getEStructuralFeature()).getEAttributeType(), entry.getValue()));
 	}
 
 	/**

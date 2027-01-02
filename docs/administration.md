@@ -302,8 +302,27 @@ It runs on copies, one project at a time, so commits only wait while the files o
 large projects with many versions; run it at night, for example once a week. It doesn't look into attachments. If the
 server is told not to compute checksums, it only finds what can't be read.
 
+If nearly every version of the projects with dates is reported to have a wrong checksum, the data is probably fine, and the server's
+[time zone](#time-zone) has changed.
+
 If a version on the server is damaged, check your backups. The latest one in which the project is healthy is the one to
 [restore](#one-project).
+
+## Time zone
+
+If your models have dates, a project's checksum depends on a time zone, because EMF writes dates in local time. The server uses
+that of its computer, and tells it to the clients, which can be anywhere. At its start it writes the time zone to the log.
+
+Keep it when you move the server, or when somebody changes the time zone of its computer. Otherwise `check` reports wrong
+checksums, and local copies may fail to update. Containers usually run in UTC. Set the old time zone in `es.properties`:
+
+```properties
+emfstore.checksum.timezone = America/New_York
+```
+
+In a container, this is the variable `EMFSTORE_CHECKSUM_TIMEZONE`. The setting changes nothing but checksums.
+
+Clients before 2.16.3 don't ask for the server's time zone. They need to be in the same one.
 
 ## Deleted projects
 

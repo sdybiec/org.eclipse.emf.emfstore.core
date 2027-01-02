@@ -193,6 +193,13 @@ public class EMFStoreController implements IApplication, Runnable {
 
 		installSerializationFilter(properties);
 
+		try {
+			ModelUtil.logInfo("Checksums are computed in the time zone " //$NON-NLS-1$
+				+ ServerConfiguration.getChecksumTimeZone().getID());
+		} catch (final IllegalArgumentException ex) {
+			throw new FatalESException(ex.getMessage(), ex);
+		}
+
 		logGeneralInformation();
 
 		registerDynamicModels();

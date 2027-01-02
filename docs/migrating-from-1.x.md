@@ -23,7 +23,11 @@ opens real 1.9.0 data in every build. Data of older versions may work too, but t
 5. **Models with Java objects:** if attribute values are instances of your own serializable classes, or if you attach
    such objects, name the classes in `emfstore.serialization.allow`. The server refuses others. Set the same system
    property on the clients.
-6. Start the server and read its log.
+6. **Models with dates:** if the new server is on a computer or in a container with another time zone than the old one, set
+   `emfstore.checksum.timezone` to the old one, such as `America/New_York`. [Why](administration.md#time-zone)
+7. Start the server and read its log.
+
+To be sure that all went well, [check the data](administration.md#checking-the-data).
 
 The server changes these things itself:
 
