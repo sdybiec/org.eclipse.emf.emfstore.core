@@ -17,6 +17,7 @@ import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,6 +53,7 @@ import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.Htt
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.http.HttpConnectionManager;
 import org.eclipse.emf.emfstore.internal.common.CommonUtil;
 import org.eclipse.emf.emfstore.internal.common.model.util.AtomicFileGroup;
+import org.eclipse.emf.emfstore.internal.common.model.util.CompressedFiles;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
 import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
@@ -228,8 +230,20 @@ public class MigrationTest {
 			for (final Path file : files.filter(Files::isRegularFile).toList()) {
 				final String path = home.relativize(file).toString();
 				if (path.startsWith("project-") || path.startsWith("storage.uss")) {
-					result.put(path, new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+					try (InputStream in = CompressedFiles.open(file)) {
+						result.put(path, new String(in.readAllBytes(), StandardCharsets.UTF_8));
+					}
 				}
+			}
+		}
+		return result;
+	}
+
+	private static List<String> compressed() throws IOException {
+		final List<String> result = new ArrayList<String>();
+		for (final String file : content(home().toPath()).keySet()) {
+			if (CompressedFiles.isCompressed(home().toPath().resolve(file))) {
+				result.add(file);
 			}
 		}
 		return result;
@@ -266,8 +280,13 @@ public class MigrationTest {
 		ServerUtil.stopServer();
 		final Map<String, String> before = content(home().toPath());
 
+		final List<String> compressed = compressed();
+		assertEquals(ServerConfiguration.useFileBasedChangePackageOnServer(), compressed.stream()
+			.noneMatch(file -> file.endsWith("changepackage-1.ucp")));
+
 		final List<String> upgraded = migrate(new Migrator(), false);
 
+		assertEquals("what was compressed still is", compressed, compressed());
 		assertEquals(1, upgraded.size());
 		assertTrue(upgraded.get(0), upgraded.get(0).contains("outdated"));
 		assertFalse(contains(content(home().toPath()), OLD));

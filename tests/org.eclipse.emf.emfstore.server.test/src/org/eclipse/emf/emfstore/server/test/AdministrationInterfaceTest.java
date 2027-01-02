@@ -20,7 +20,6 @@ import static org.junit.Assume.assumeFalse;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -613,6 +612,17 @@ public class AdministrationInterfaceTest extends AbstractAdministrationTest {
 		assertNotNull(object("status").get("lastBackup"));
 	}
 
+	private static Map<String, String> files(Path folder) throws IOException {
+		final Map<String, String> result = new java.util.TreeMap<String, String>();
+		try (java.util.stream.Stream<Path> files = Files.walk(folder)) {
+			for (final Path file : files.filter(Files::isRegularFile).toList()) {
+				result.put(folder.relativize(file).toString(),
+					new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.ISO_8859_1));
+			}
+		}
+		return result;
+	}
+
 	/**
 	 * Damage is found before anything is restored.
 	 *
@@ -631,22 +641,34 @@ public class AdministrationInterfaceTest extends AbstractAdministrationTest {
 		assertEquals("mine", Files.readString(target.resolve("mine.txt")));
 		Files.delete(target.resolve("mine.txt"));
 
-		final long size = Files.size(archive);
-		for (final long position : new long[] { 100, size / 4, size / 2, size - 30 }) {
-			final Path copy = temp.resolve("copy" + position);
-			Files.copy(archive, copy);
-			try (RandomAccessFile file = new RandomAccessFile(copy.toFile(), "rw")) {
-				file.seek(position);
-				final int old = file.read();
-				file.seek(position);
-				file.write(old ^ 0x55);
+		final byte[] content = Files.readAllBytes(archive);
+		final int size = content.length;
+		final Path original = temp.resolve("original");
+		BackupArchive.restore(archive, original, null);
+		final Path copy = temp.resolve("copy");
+		int refused = 0;
+		int harmless = 0;
+		for (int position = 10; position < size; position += 97) {
+			final byte[] damaged = content.clone();
+			damaged[position] ^= 0x55;
+			Files.write(copy, damaged);
+			final Path restored = temp.resolve("restored" + position);
+			try {
+				BackupArchive.restore(copy, restored, null);
+				// nothing reads some bytes of a zip file, like the date in front of each entry
+				assertEquals("position " + position, files(original), files(restored));
+				harmless++;
+			} catch (final IOException ex) {
+				assertFalse("position " + position, Files.exists(restored));
+				if (refused++ == 0) {
+					assertEquals(AdminCli.FAILED, run("restore", copy.toString(), "--home", target.toString()));
+					assertEquals(0, target.toFile().list().length);
+				}
 			}
-			assertEquals("position " + position, AdminCli.FAILED,
-				run("restore", copy.toString(), "--home", target.toString()));
-			assertEquals(0, target.toFile().list().length);
 		}
+		assertTrue(refused + " refused, " + harmless + " harmless", refused > harmless);
 		final Path shorter = temp.resolve("shorter");
-		Files.write(shorter, java.util.Arrays.copyOf(Files.readAllBytes(archive), (int) (size / 2)));
+		Files.write(shorter, java.util.Arrays.copyOf(content, size / 2));
 		assertEquals(AdminCli.FAILED, run("verify", shorter.toString()));
 	}
 
@@ -911,7 +933,7 @@ public class AdministrationInterfaceTest extends AbstractAdministrationTest {
 
 	private void changeStoredChanges(int version, String from, String to) throws IOException {
 		final File file = new File(home(), "project-" + storage().get("id") + "/changepackage-" + version + ".ucp");
-		final String text = FileUtils.readFileToString(file, "UTF-8");
+		final String text = read(file.toPath());
 		assertTrue(text, java.util.regex.Pattern.compile(from).matcher(text).find());
 		FileUtils.writeStringToFile(file, text.replaceAll(from, to), "UTF-8");
 	}

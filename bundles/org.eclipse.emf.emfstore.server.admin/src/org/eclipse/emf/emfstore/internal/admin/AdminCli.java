@@ -82,6 +82,9 @@ public final class AdminCli {
 		                                  tell what deleting the content of old versions frees, and
 		                                  delete it with --yes; keeps 90 days if not said otherwise;
 		                                  --force ignores users and branches that still need it
+		  storage-convert PROJECT-ID|all  compress the stored files, or uncompress them, as the setting
+		                                  emfstore.persistence.compression says; the server goes on
+		                                  working meanwhile
 		  trash-restore ENTRY             bring a deleted project back
 		  trash-purge ENTRY|all           delete it for good; otherwise the server does that after 30 days,
 		                                  or what emfstore.trash.keepDays says
@@ -244,6 +247,8 @@ public final class AdminCli {
 				"name", options.get("--name"), "force", options.containsKey("--force"))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 		case "history-trim": //$NON-NLS-1$
 			return trimHistory();
+		case "storage-convert": //$NON-NLS-1$
+			return convertStorage();
 		case "audit": //$NON-NLS-1$
 			return show("/admin/audit?limit=" + (words.isEmpty() ? 20 : number("COUNT", words.removeFirst()))); //$NON-NLS-1$ //$NON-NLS-2$
 		case "maintenance": //$NON-NLS-1$
@@ -378,6 +383,17 @@ public final class AdminCli {
 			out.println("Nothing was deleted. Repeat the command with --yes to delete it."); //$NON-NLS-1$
 		}
 		return result;
+	}
+
+	private int convertStorage() throws IOException {
+		final String project = word("PROJECT-ID or all"); //$NON-NLS-1$
+		noMoreWords();
+		final Map<?, ?> answer = (Map<?, ?>) connect().post("/admin/storage/convert", //$NON-NLS-1$
+			"all".equals(project) ? Json.object("all", true) : Json.object("project", project)); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		printProjects(answer);
+		final boolean ok = ((List<?>) answer.get("projects")).stream() //$NON-NLS-1$
+			.allMatch(row -> ((List<?>) ((Map<?, ?>) row).get("failed")).isEmpty()); //$NON-NLS-1$
+		return ok ? OK : FAILED;
 	}
 
 	/* a table, and then what applies to all */
