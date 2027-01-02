@@ -201,6 +201,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 			} catch (final RuntimeException e) {
 				// END SURPRESS CATCH EXCEPTION
 				ModelUtil.logException(Messages.ESWorkspaceProviderImpl_WorkspaceInit_Failed, e);
+				WorkspaceLock.release(this);
 				disposed = true;
 				WorkspaceLocator.remove(this);
 				throw e;
@@ -501,6 +502,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 			} catch (final RuntimeException e) {
 				// END SURPRESS CATCH EXCEPTION
 				ModelUtil.logException(Messages.ESWorkspaceProviderImpl_WorkspaceInit_Failed, e);
+				WorkspaceLock.release(created);
 				binding.close();
 				throw e;
 			}
@@ -616,6 +618,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 			}
 		} finally {
 			binding.close();
+			WorkspaceLock.release(this);
 			if (directoryName != null) {
 				// a named workspace is gone for good; the default one can be loaded again
 				disposed = true;
@@ -706,6 +709,7 @@ public final class ESWorkspaceProviderImpl implements ESWorkspaceProvider, ESCom
 			final File workspaceDirectory = new File(normalizedWorkspaceURI.toFileString()).getAbsoluteFile()
 				.getParentFile();
 			if (workspaceDirectory != null) {
+				WorkspaceLock.acquire(workspaceDirectory, this);
 				AtomicFileGroup.recoverSubdirectories(workspaceDirectory);
 			}
 		}

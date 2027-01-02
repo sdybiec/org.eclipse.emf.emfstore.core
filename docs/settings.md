@@ -40,6 +40,7 @@ point `org.eclipse.emf.emfstore.client.changeRecordingOptions`; if both are set,
 | Name | Values | Default | Meaning |
 |---|---|---|---|
 | `org.eclipse.emf.emfstore.client.multipleWorkspaces` | `true`, `false` | `false` | Whether a thread without a workspace gets an error, not the default workspace. |
+| `emfstore.workspace.lock` | `true`, `false` | `true` | Whether a program [refuses a workspace directory](features.md#several-programs-on-one-computer) that another program uses. With `false`, one of them can lose local projects. |
 
 ## Server
 

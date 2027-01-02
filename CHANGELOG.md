@@ -1,5 +1,14 @@
 # Change log
 
+## 2.16.5 (unreleased)
+
+### Fixed
+
+- Two programs, or two runs of one, with the same client workspace directory lost local projects and their uncommitted changes:
+  the one that saved last dropped what the other had added. The second program now gets an error that names the directory. If
+  yours share one, [give each its own](docs/features.md#several-programs-on-one-computer). `-Demfstore.workspace.lock=false`
+  brings the old behavior back.
+
 ## 2.16.4 (2027-01-02)
 
 ### Added

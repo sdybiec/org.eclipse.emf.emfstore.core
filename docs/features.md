@@ -16,6 +16,7 @@
 - [Directories in a project](#directories-in-a-project)
 - [Roles of a project's users](#roles-of-a-projects-users)
 - [Several workspaces in one process](#several-workspaces-in-one-process)
+- [Several programs on one computer](#several-programs-on-one-computer)
 - [Slow networks and troubleshooting](#slow-networks-and-troubleshooting)
 - [When something goes wrong](#when-something-goes-wrong)
 
@@ -651,6 +652,19 @@ workspace.close();                                                // at logout
 - `ESWorkspaceProvider.disposeUnused(idleMillis)` removes workspaces from memory that no session has open. Call it now and
   then.
 - Let only one thread at a time change a workspace, or use a transactional editing domain.
+
+## Several programs on one computer
+
+Each program needs a workspace directory of its own. A program keeps the list of its local projects in memory and writes it as a
+whole, so with a shared directory the one that saves last would drop the projects that the other one added, and with them their
+uncommitted changes. Two programs of the same user share `~/.emfstore/client/profiles/default` unless you give them
+
+- another profile, with the argument `-profile=<name>`, or another path, with `-EMFStoreHome=<path>`, or
+- a location provider, with the extension point `org.eclipse.emf.emfstore.client.workspaceLocationProvider`.
+
+*Since 2.16.5*, a program can't open a workspace that another one uses. It gets an `IllegalStateException` with the directory in its
+message. This is also so if the same program is started twice. The lock ends with the program, also after a crash. Where the file
+system has no locks, a warning is logged instead.
 
 ## Slow networks and troubleshooting
 
