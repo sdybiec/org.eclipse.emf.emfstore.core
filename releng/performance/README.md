@@ -228,7 +228,7 @@ descriptions are random words, because repeated text would flatter the compressi
 
 | Whole project | Uncompressed | Level 1 | Level 6 | Time to compress, level 1 / 6 |
 |---|---|---|---|---|
-| 1,000 elements | 0.26 MB | 0.07 MB | 0.06 MB | 2 / 6 ms |
+| 1,000 elements | 0.26 MB | 0.06 MB | 0.06 MB | 1 / 5 ms |
 | 10,000 elements | 2.5 MB | 0.64 MB | 0.56 MB | 15 / 56 ms |
 | 100,000 elements | 25 MB | 6.5 MB | 5.7 MB | 150 / 570 ms |
 
